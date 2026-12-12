@@ -1,0 +1,1 @@
+{"expo":{"name":"Discord Desk","slug":"discord-desk","version":"1.0.0","orientation":"portrait","userInterfaceStyle":"dark","android":{"package":"com.personal.discorddesk","allowBackup":false},"plugins":["expo-secure-store"]}}
