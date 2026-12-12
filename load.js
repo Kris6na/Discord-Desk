@@ -1,38 +1,99 @@
 const hex = (n) => (n == null ? '' : n.toString(16).padStart(6, '0').toUpperCase());
-const no = () => { throw new Error('This message has parts the app can’t edit yet, such as menus, action buttons or files.'); };
+const no = () => {
+  throw new Error('This message has parts the app can’t edit yet, such as menus, action buttons or files.');
+};
+
 const line = (b) => {
   if (b.style !== 5) no();
   const e = b.emoji;
   const emoji = e ? (e.id ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : e.name) : '';
   return [b.label || '', b.url, emoji].join(' | ');
 };
+
 function block(p, i) {
   const id = `${Date.now()}-${i}-${Math.random()}`;
-  if (p.type === 17) return { id, kind: 'Container', color: hex(p.accent_color), spoiler: !!p.spoiler, blocks: p.components.map(block) };
+  if (p.type === 17) {
+    return {
+      id,
+      kind: 'Container',
+      color: hex(p.accent_color),
+      spoiler: !!p.spoiler,
+      blocks: (p.components || []).map(block),
+    };
+  }
   if (p.type === 10) return { id, kind: 'Text', text: p.content };
   if (p.type === 14) return { id, kind: 'Separator', line: p.divider !== false, large: p.spacing === 2 };
-  if (p.type === 12) return { id, kind: 'Gallery', images: p.items.map((x) => x.media.url).join('\n') };
-  if (p.type === 1) return { id, kind: 'Buttons', buttons: p.components.map(line).join('\n') };
+  if (p.type === 12) return { id, kind: 'Gallery', images: (p.items || []).map((x) => x.media.url).join('\n') };
+  if (p.type === 1) return { id, kind: 'Buttons', buttons: (p.components || []).map(line).join('\n') };
   if (p.type === 9) {
     const a = p.accessory;
-    return { id, kind: 'Text', text: p.components.map((x) => x.content).join('\n'),
-      ...(a.type === 11 ? { side: 'thumb', thumb: a.media.url } : { side: 'button', buttons: line(a) }) };
+    return {
+      id,
+      kind: 'Text',
+      text: (p.components || []).map((x) => x.content).join('\n'),
+      ...(a.type === 11 ? { side: 'thumb', thumb: a.media.url } : { side: 'button', buttons: line(a) }),
+    };
   }
   return no();
 }
+
 export function fromMessage(m) {
-  const silent = false;
-  if (m.flags & 32768) return { type: 'Components', f: { silent, blocks: m.components.map(block) } };
+  const silent = !!(m.flags & 4096);
+  const profile = {
+    username: m.username || '',
+    avatar: m.avatar_url || '',
+    threadName: m.thread_name || '',
+  };
+  if (m.flags & 32768) {
+    return { type: 'Components', f: { silent, ...profile, blocks: (m.components || []).map(block) } };
+  }
   const embeds = [];
   for (const [i, e] of (m.embeds || []).filter((x) => !x.type || x.type === 'rich').entries()) {
     const last = embeds[embeds.length - 1];
     const extra = last && e.url && last.link === e.url && e.image && !e.title && !e.description;
-    if (extra) { last.images += `\n${e.image.url}`; continue; }
-    embeds.push({ id: `${Date.now()}-${i}`, link: e.url, title: e.title, url: e.url, body: e.description, color: hex(e.color),
-      author: e.author?.name, authorUrl: e.author?.url, authorIcon: e.author?.icon_url,
-      thumb: e.thumbnail?.url, images: e.image?.url || '', fields: (e.fields || []).map((x, n) => ({ ...x, id: `f${i}-${n}` })),
-      footer: e.footer?.text, footerIcon: e.footer?.icon_url, time: e.timestamp });
+    if (extra) {
+      last.images += `\n${e.image.url}`;
+      continue;
+    }
+    embeds.push({
+      id: `${Date.now()}-${i}`,
+      link: e.url,
+      title: e.title,
+      url: e.url,
+      body: e.description,
+      color: hex(e.color),
+      author: e.author?.name,
+      authorUrl: e.author?.url,
+      authorIcon: e.author?.icon_url,
+      thumb: e.thumbnail?.url,
+      images: e.image?.url || '',
+      fields: (e.fields || []).map((x, n) => ({ ...x, id: `f${i}-${n}` })),
+      footer: e.footer?.text,
+      footerIcon: e.footer?.icon_url,
+      time: e.timestamp,
+    });
   }
-  if (embeds.length) return { type: 'Embed', f: { silent, above: m.content, embeds } };
-  return { type: 'Plain', f: { silent, body: m.content, noPreview: !!(m.flags & 4) } };
+  if (embeds.length) return { type: 'Embed', f: { silent, ...profile, above: m.content || '', embeds } };
+  return { type: 'Plain', f: { silent, ...profile, body: m.content || '', noPreview: !!(m.flags & 4) } };
+}
+
+export function parseDiscohookJson(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Invalid JSON format. Check for missing brackets or quotes.');
+  }
+  if (parsed && Array.isArray(parsed.messages)) {
+    const list = parsed.messages.map((x) => x?.data || x).filter((x) => x && typeof x === 'object');
+    if (!list.length) throw new Error('No messages found in this Discohook backup.');
+    return list;
+  }
+  if (Array.isArray(parsed)) {
+    const list = parsed.filter((x) => x && typeof x === 'object');
+    if (!list.length) throw new Error('JSON array has no message objects.');
+    return list;
+  }
+  if (parsed && typeof parsed === 'object') return [parsed];
+  throw new Error('Paste a valid JSON message object.');
 }
