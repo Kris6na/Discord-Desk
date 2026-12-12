@@ -1,34 +1,153 @@
 name: Build APK
+
 on:
   workflow_dispatch:
-#  push:
-#    branches: [main]
+    inputs:
+      publish_release:
+        description: 'Publish GitHub Release with APK attached'
+        type: boolean
+        default: false
+      custom_version:
+        description: 'Custom version (optional, e.g. 1.2.0 — blank = auto)'
+        type: string
+        required: false
+        default: ''
+      release_notes:
+        description: 'Release notes (optional — blank = auto-generated)'
+        type: string
+        required: false
+        default: ''
+      draft_release:
+        description: 'Save GitHub Release as draft'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with:
+          node-version: 20
+
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - name: Set automatic build version
+        id: version
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+          CUSTOM_VERSION: ${{ inputs.custom_version }}
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+
+          const app = JSON.parse(fs.readFileSync('app.json', 'utf8'));
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+
+          const runNumber = Number(process.env.RUN_NUMBER) || 1;
+          const custom = (process.env.CUSTOM_VERSION || '').trim().replace(/^v/i, '');
+
+          const baseParts = String(app.expo?.version || '1.0.0').split('.');
+          const major = baseParts[0] || '1';
+          const minor = baseParts[1] || '0';
+          const version = custom || `${major}.${minor}.${runNumber}`;
+
+          const baseCode = Number(app.expo?.android?.versionCode || 1);
+          const versionCode = baseCode + runNumber;
+
+          app.expo = app.expo || {};
+          app.expo.version = version;
+          app.expo.android = app.expo.android || {};
+          app.expo.android.versionCode = versionCode;
+          pkg.version = version;
+
+          fs.writeFileSync('app.json', JSON.stringify(app, null, 2) + '\n');
+          fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2) + '\n');
+
+          const tag = `v${version}`;
+          const apkName = `discord-desk-${tag}.apk`;
+
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `version=${version}\nversion_code=${versionCode}\ntag=${tag}\napk_name=${apkName}\n`
+          );
+          console.log(`Building Discord Desk ${tag} (Android versionCode ${versionCode})`);
+          EOF
+
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
+        with:
+          distribution: temurin
+          java-version: 17
+
       - uses: gradle/actions/setup-gradle@v4
+
       - run: npm install
+
       - run: npx expo prebuild --platform android --no-install
+
       - run: cd android && ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
-      - name: Sign with my key
+
+      - name: Sign and verify APK
         env:
           KS: ${{ secrets.KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
           ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+          APK_NAME: ${{ steps.version.outputs.apk_name }}
         run: |
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
           TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $TOOLS/apksigner sign --ks "$RUNNER_TEMP/release.keystore" \
-            --ks-key-alias "$ALIAS" --ks-pass env:KS_PASS --key-pass env:KEY_PASS \
-            android/app/build/outputs/apk/release/app-release.apk
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          "$TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/release.keystore" \
+            --ks-key-alias "$ALIAS" \
+            --ks-pass env:KS_PASS \
+            --key-pass env:KEY_PASS \
+            "$APK"
+          "$TOOLS/apksigner" verify --verbose "$APK"
+          rm -f "$RUNNER_TEMP/release.keystore"
+          mkdir -p dist
+          cp "$APK" "dist/$APK_NAME"
+
       - uses: actions/upload-artifact@v4
         with:
           name: discord-desk-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: dist/${{ steps.version.outputs.apk_name }}
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_PATH: dist/${{ steps.version.outputs.apk_name }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" --clobber
+          else
+            ARGS=(release create "$TAG" "$APK_PATH" --target "$GITHUB_SHA" --title "Discord Desk v$VERSION (Build $VERSION_CODE)")
+            if [ "$DRAFT_RELEASE" = "true" ]; then
+              ARGS+=(--draft)
+            fi
+            if [ -n "$RELEASE_NOTES" ]; then
+              ARGS+=(--notes "$RELEASE_NOTES")
+            else
+              ARGS+=(--generate-notes)
+            fi
+            gh "${ARGS[@]}"
+          fi
+          
