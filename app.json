@@ -4,11 +4,19 @@
     "slug": "discord-desk",
     "version": "1.1.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#14181F"
+    },
     "android": {
       "package": "com.personal.discorddesk",
       "versionCode": 2,
-      "allowBackup": false
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#EEF0F5"
+      }
     },
     "plugins": [
       "expo-secure-store",
