@@ -7,11 +7,6 @@ on:
         description: 'Publish GitHub Release with APK attached'
         type: boolean
         default: false
-      custom_version:
-        description: 'Custom version (optional, e.g. 1.2.0 — blank = auto)'
-        type: string
-        required: false
-        default: ''
       release_notes:
         description: 'Release notes (optional — blank = auto-generated)'
         type: string
@@ -47,7 +42,6 @@ jobs:
         id: version
         env:
           RUN_NUMBER: ${{ github.run_number }}
-          CUSTOM_VERSION: ${{ inputs.custom_version }}
         run: |
           node <<'EOF'
           const fs = require('fs');
@@ -56,12 +50,17 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 
           const runNumber = Number(process.env.RUN_NUMBER) || 1;
-          const custom = (process.env.CUSTOM_VERSION || '').trim().replace(/^v/i, '');
 
-          const baseParts = String(app.expo?.version || '1.0.0').split('.');
+          let baseRaw = String(app.expo?.version || '1.0');
+          if (fs.existsSync('VERSION')) {
+            const fileVal = fs.readFileSync('VERSION', 'utf8').trim();
+            if (fileVal) baseRaw = fileVal;
+          }
+          const cleanBase = baseRaw.replace(/^v/i, '');
+          const baseParts = cleanBase.split('.').filter(Boolean);
           const major = baseParts[0] || '1';
           const minor = baseParts[1] || '0';
-          const version = custom || `${major}.${minor}.${runNumber}`;
+          const version = `${major}.${minor}.${runNumber}`;
 
           const baseCode = Number(app.expo?.android?.versionCode || 1);
           const versionCode = baseCode + runNumber;
