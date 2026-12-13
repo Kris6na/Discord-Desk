@@ -129,6 +129,7 @@ export default function List({
   render,
   addMenuTitle,
   addButtonLabel,
+  hideAdd = false,
 }) {
   const [sheetOpen, setSheetOpen] = useState(false);
 
@@ -181,7 +182,7 @@ export default function List({
         );
       })}
 
-      {items.length < max ? (
+      {!hideAdd && items.length < max ? (
         useSheet ? (
           <View style={{ marginTop: 10 }}>
             <Button
@@ -190,6 +191,16 @@ export default function List({
               icon="plus"
               title={addButtonLabel || `Add ${name}`}
               onPress={() => setSheetOpen(true)}
+            />
+          </View>
+        ) : adds.length === 1 ? (
+          <View style={{ marginTop: 10 }}>
+            <Button
+              compact
+              quiet
+              icon="plus"
+              title={addButtonLabel || `Add ${adds[0][0]}`}
+              onPress={() => add(adds[0][1])}
             />
           </View>
         ) : (

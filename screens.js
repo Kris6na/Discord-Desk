@@ -102,7 +102,6 @@ export function Compose({
   const [channel, setChannel] = useState('');
   const [list, setList] = useState([]);
   const [roles, setRoles] = useState([]);
-  const [emojis, setEmojis] = useState([]);
   const [members, setMembers] = useState([]);
 
   const [f, setF] = useState(() => defaultFormFromCfg(cfg));
@@ -149,12 +148,11 @@ export function Compose({
     setOpenOption((prev) => (prev === key ? null : key));
   };
 
-  // Load cached server data (channels, threads, roles, emojis, members)
+  // Load cached server data (channels, threads, roles, members)
   useEffect(() => {
     if (!bot) {
       setList([]);
       setRoles([]);
-      setEmojis([]);
       setMembers([]);
       return;
     }
@@ -164,7 +162,6 @@ export function Compose({
         if (saved && saved.bot === bot) {
           setList(Array.isArray(saved.list) ? saved.list : []);
           setRoles(Array.isArray(saved.roles) ? saved.roles : []);
-          setEmojis(Array.isArray(saved.emojis) ? saved.emojis : []);
           setMembers(Array.isArray(saved.members) ? saved.members : []);
         }
       })
@@ -1508,7 +1505,6 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         bot,
         list: res.list,
         roles: res.roles,
-        emojis: res.emojis,
         members: res.members,
         time: Date.now(),
       };
@@ -1636,7 +1632,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
             </Text>
           ) : (
             <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
-              Refreshes channels, threads, roles, members, and emojis in one step.
+              Refreshes channels, threads, roles, and members in one step.
             </Text>
           )}
         </Section>

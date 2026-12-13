@@ -100,7 +100,7 @@ export async function fetchServerData(token) {
   if (!clean) throw new Error('Enter a bot token first.');
   const guilds = await discord(clean, '/users/@me/guilds');
   if (!Array.isArray(guilds) || !guilds.length) {
-    return { list: [], roles: [], emojis: [], members: [] };
+    return { list: [], roles: [], members: [] };
   }
 
   const results = new Array(guilds.length);
@@ -112,11 +112,10 @@ export async function fetchServerData(token) {
       const i = nextIdx;
       nextIdx += 1;
       const g = guilds[i];
-      const [chs, active, gRoles, gEmojis, gMembers] = await Promise.all([
+      const [chs, active, gRoles, gMembers] = await Promise.all([
         discord(clean, `/guilds/${g.id}/channels`).catch(() => []),
         discord(clean, `/guilds/${g.id}/threads/active`).catch(() => ({ threads: [] })),
         discord(clean, `/guilds/${g.id}/roles`).catch(() => []),
-        discord(clean, `/guilds/${g.id}/emojis`).catch(() => []),
         discord(clean, `/guilds/${g.id}/members?limit=200`).catch(() => []),
       ]);
 
@@ -155,14 +154,6 @@ export async function fetchServerData(token) {
         .sort((a, b) => (b.position ?? 0) - (a.position ?? 0))
         .map((r) => ({ id: r.id, name: r.name, guild: g.name, guildId: g.id }));
 
-      const emojis = (Array.isArray(gEmojis) ? gEmojis : []).map((e) => ({
-        id: e.id,
-        name: e.name,
-        animated: !!e.animated,
-        guild: g.name,
-        guildId: g.id,
-      }));
-
       const members = (Array.isArray(gMembers) ? gMembers : [])
         .filter((m) => m?.user?.id)
         .map((m) => ({
@@ -173,7 +164,7 @@ export async function fetchServerData(token) {
           guildId: g.id,
         }));
 
-      results[i] = { list, roles, emojis, members };
+      results[i] = { list, roles, members };
     }
   }
 
@@ -182,16 +173,14 @@ export async function fetchServerData(token) {
 
   const list = [];
   const roles = [];
-  const emojis = [];
   const members = [];
   for (const r of results) {
     if (!r) continue;
     list.push(...r.list);
     roles.push(...r.roles);
-    emojis.push(...r.emojis);
     members.push(...r.members);
   }
-  return { list, roles, emojis, members };
+  return { list, roles, members };
 }
 
 export const isWebhook = (u) =>

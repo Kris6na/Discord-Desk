@@ -656,43 +656,39 @@ export function Field({ label, value, onChangeText, style, ...rest }) {
   );
 }
 
-export function Section({ title, children, start }) {
+export function Section({ title, children, start, action }) {
   const [open, setOpen] = useState(!!start);
   const toggle = () => {
     easeLayout();
     setOpen((v) => !v);
   };
+  const openSection = () => {
+    if (!open) {
+      easeLayout();
+      setOpen(true);
+    }
+  };
   return (
     <View style={s.card}>
-      <Pressable
-        onPress={toggle}
+      <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingVertical: 2,
+          gap: 8,
         }}
       >
-        <Text style={s.medium}>{title}</Text>
-        <View
+        <Pressable
+          onPress={toggle}
           style={{
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-            borderRadius: 6,
-            backgroundColor: open ? c.accent : c.cardAlt,
+            flex: 1,
+            paddingVertical: 4,
           }}
         >
-          <Text
-            style={{
-              fontFamily: FONT.medium,
-              fontSize: SIZE.small,
-              color: open ? '#0D1418' : c.muted,
-            }}
-          >
-            {open ? 'Open' : 'Closed'}
-          </Text>
-        </View>
-      </Pressable>
+          <Text style={s.medium}>{title}</Text>
+        </Pressable>
+        {typeof action === 'function' ? action({ open, openSection }) : action || null}
+      </View>
       {open ? <View style={{ marginTop: 10 }}>{children}</View> : null}
     </View>
   );
