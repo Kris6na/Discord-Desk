@@ -1,5 +1,5 @@
 import { View, Text, Switch } from 'react-native';
-import { Field, Button, Section, s, c } from './ui';
+import { Field, Button, Section, Dropdown, s, c } from './ui';
 import List from './list';
 import ColorField from './color';
 
@@ -8,7 +8,7 @@ const input = (item, set) => (k, label, extra) => (
 );
 
 const toggle = (item, set, k, label) => (
-  <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginVertical: 8 }}>
+  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
     <Text style={s.text}>{label}</Text>
     <Switch value={!!item[k]} onValueChange={(v) => set(k, v)} trackColor={{ true: c.accent }} />
   </View>
@@ -25,8 +25,9 @@ function AttachmentChips({ imageFiles, label, onPick }) {
         {imageFiles.map((file) => (
           <Button
             key={file.id}
+            compact
             quiet
-            title={`📎 ${file.name}`}
+            title={file.name}
             onPress={() => onPick(`attachment://${file.name}`)}
           />
         ))}
@@ -35,7 +36,7 @@ function AttachmentChips({ imageFiles, label, onPick }) {
   );
 }
 
-export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
+export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, onOpenWindow }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -43,29 +44,37 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
       onChange={onChange}
       name="Embed"
       max={autoSplit ? 25 : 10}
-      adds={[['Add embed', {}]]}
+      adds={[['Embed', {}]]}
       render={(e, set) => {
         const f = input(e, set);
         return (
           <View>
-            <Section title="Author">
+            <Section title="Author" summary={e.author || 'None'}>
               {f('author', 'Name', { maxLength: 256 })}
               {f('authorUrl', 'Link')}
               {f('authorIcon', 'Icon URL')}
             </Section>
-            <Section title="Body" start>
+            <Section title="Body" summary={e.title || 'Title, description & color'} start>
               {f('title', 'Title', { maxLength: 256 })}
-              {f('body', 'Description', { ...long, ...(autoSplit ? {} : { maxLength: 4096 }) })}
+              {f('body', 'Description', {
+                ...long,
+                meterSoft: 4096,
+                meterMax: autoSplit ? 40000 : 4096,
+              })}
               {f('url', 'Title link')}
-              <ColorField value={e.color} onChange={(v) => set('color', v)} />
+              <ColorField
+                value={e.color}
+                onChange={(v) => set('color', v)}
+                onOpenWindow={onOpenWindow}
+              />
             </Section>
-            <Section title="Fields">
+            <Section title="Fields" summary={`${(e.fields || []).length} field(s)`}>
               <List
                 items={e.fields || []}
                 onChange={(v) => set('fields', v)}
                 name="Field"
                 max={25}
-                adds={[['Add field', {}]]}
+                adds={[['Field', {}]]}
                 render={(x, put) => (
                   <View>
                     {input(x, put)('name', 'Name', { maxLength: 256 })}
@@ -75,7 +84,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 )}
               />
             </Section>
-            <Section title="Images" start={imageFiles.length > 0}>
+            <Section title="Images" summary={e.images || e.thumb ? 'Configured' : 'None'} start={imageFiles.length > 0}>
               {f('images', 'Image URLs, one per line (up to 4)', { multiline: true })}
               <AttachmentChips
                 imageFiles={imageFiles}
@@ -89,7 +98,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 onPick={(ref) => set('thumb', ref)}
               />
             </Section>
-            <Section title="Footer">
+            <Section title="Footer" summary={e.footer || 'None'}>
               {f('footer', 'Footer text', { maxLength: 2048 })}
               {f('footerIcon', 'Footer icon URL')}
               {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
@@ -101,21 +110,21 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
   );
 };
 
-const buttonsHint = { multiline: true, placeholder: 'Label | https://… | 📰' };
+const buttonsHint = { multiline: true, placeholder: 'Label | https://...' };
 const inner = [
   ['Text', { kind: 'Text' }],
   ['Gallery', { kind: 'Gallery' }],
-  ['Link buttons', { kind: 'Buttons' }],
+  ['Link Buttons', { kind: 'Buttons' }],
   ['Separator', { kind: 'Separator', line: true }],
 ];
 const outer = [['Container', { kind: 'Container' }], ...inner];
 const sides = [
-  ['', 'None'],
-  ['thumb', 'Thumbnail'],
-  ['button', 'Link button'],
+  { value: '', label: 'None' },
+  { value: 'thumb', label: 'Thumbnail' },
+  { value: 'button', label: 'Link button' },
 ];
 
-export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
+export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true, onOpenWindow }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -129,7 +138,11 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
         if (x.kind === 'Container') {
           return (
             <View>
-              <ColorField value={x.color} onChange={(v) => put('color', v)} />
+              <ColorField
+                value={x.color}
+                onChange={(v) => put('color', v)}
+                onOpenWindow={onOpenWindow}
+              />
               {toggle(x, put, 'spoiler', 'Mark as spoiler')}
               <Blocks
                 blocks={x.blocks || []}
@@ -137,6 +150,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                 files={files}
                 autoSplit={autoSplit}
                 onChange={(v) => put('blocks', v)}
+                onOpenWindow={onOpenWindow}
               />
             </View>
           );
@@ -164,16 +178,18 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
         }
         return (
           <View>
-            {f('text', 'Content', { ...long, ...(autoSplit ? {} : { maxLength: 4000 }) })}
-            <Text style={s.muted}>Accessory</Text>
-            <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
-              {sides.map(([v, label]) => (
-                <View key={label} style={{ flex: 1 }}>
-                  <Button quiet={(x.side || '') !== v} title={label} onPress={() => put('side', v)} />
-                </View>
-              ))}
-            </View>
-            {x.side === 'thumb' && (
+            {f('text', 'Content', {
+              ...long,
+              meterSoft: 4000,
+              meterMax: autoSplit ? 40000 : 4000,
+            })}
+            <Dropdown
+              label="Side accessory"
+              value={x.side || ''}
+              options={sides}
+              onSelect={(v) => put('side', v)}
+            />
+            {x.side === 'thumb' ? (
               <>
                 {f('thumb', 'Thumbnail URL')}
                 <AttachmentChips
@@ -182,8 +198,8 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                   onPick={(ref) => put('thumb', ref)}
                 />
               </>
-            )}
-            {x.side === 'button' && f('buttons', 'Button', buttonsHint)}
+            ) : null}
+            {x.side === 'button' ? f('buttons', 'Button', buttonsHint) : null}
           </View>
         );
       }}

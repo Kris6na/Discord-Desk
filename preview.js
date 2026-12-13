@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { View, Text, Image } from 'react-native';
-import { s, c } from './ui';
+import { s, c, fonts } from './ui';
 
-const white = { color: '#DBDEE1', fontSize: 15, lineHeight: 21 };
-const code = { fontFamily: 'monospace', backgroundColor: '#1E1F22' };
-const pill = { color: '#C9CDFB', backgroundColor: '#3C4270' };
+const white = { color: '#DBDEE1', fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 };
+const mediumText = [white, { fontFamily: fonts.medium }];
+const code = { fontFamily: fonts.mono, backgroundColor: '#1E1F22' };
+const pill = { color: '#C9CDFB', backgroundColor: '#3C4270', fontFamily: fonts.medium };
 const link = { color: '#00A8FC' };
-const TOKEN = /(`[^`]+`|\|\|.+?\|\||\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
+
+const TOKEN =
+  /(`[^`]+`|\|\|.+?\|\||\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
 
 function formatRelativeTime(diffSec) {
   const abs = Math.abs(diffSec);
@@ -120,7 +123,7 @@ function inline(line, ch, roles) {
     let m;
     if (p[0] === '`') return <Text key={i} style={code}>{p.slice(1, -1)}</Text>;
     if (p.startsWith('||')) return <Spoiler key={i}>{p.slice(2, -2)}</Spoiler>;
-    if (p.startsWith('**')) return wrap(2, { fontWeight: '700' });
+    if (p.startsWith('**')) return wrap(2, { fontFamily: fonts.medium });
     if (p.startsWith('__')) return wrap(2, { textDecorationLine: 'underline' });
     if (p.startsWith('~~')) return wrap(2, { textDecorationLine: 'line-through' });
     if (p[0] === '*' || p[0] === '_') return wrap(1, { fontStyle: 'italic' });
@@ -130,7 +133,7 @@ function inline(line, ch, roles) {
         <Image
           key={i}
           source={{ uri: `https://cdn.discordapp.com/emojis/${m[2]}.${m[1] ? 'gif' : 'png'}` }}
-          style={{ width: 20, height: 20 }}
+          style={{ width: 18, height: 18 }}
         />
       );
     }
@@ -174,18 +177,18 @@ function Markdown({ text = '', ch, roles }) {
         line = line.slice(2);
       }
       if ((m = line.match(/^(#{1,3}) (.*)/))) {
-        style = [white, { fontWeight: '700', fontSize: 24 - m[1].length * 3, lineHeight: 28 }];
+        style = [white, { fontFamily: fonts.medium, fontSize: 22 - m[1].length * 2, lineHeight: 26 }];
         line = m[2];
       } else if (line.startsWith('-# ')) {
         style = [white, { fontSize: 12, color: '#949BA4' }];
         line = line.slice(3);
       } else {
-        line = line.replace(/^(\s*)[-*] /, '$1• ');
+        line = line.replace(/^(\s*)[-*] /, '$1- ');
       }
       return (
         <View
           key={`${n}-${i}`}
-          style={quote && { borderLeftWidth: 4, borderColor: '#4E5058', paddingLeft: 8 }}
+          style={quote ? { borderLeftWidth: 4, borderColor: '#4E5058', paddingLeft: 8 } : undefined}
         >
           <Text style={style}>{inline(line, ch, roles)}</Text>
         </View>
@@ -216,19 +219,16 @@ const Row = ({ children }) => (
   </View>
 );
 
-const bold = [white, { fontWeight: '700' }];
-
 const Btn = ({ b }) => (
   <Text style={[white, { backgroundColor: '#4E5058', borderRadius: 8, padding: 10 }]}>
-    {b.emoji && !b.emoji.id ? b.emoji.name + ' ' : ''}
     {b.emoji?.id ? (
       <Image
         source={{ uri: `https://cdn.discordapp.com/emojis/${b.emoji.id}.${b.emoji.animated ? 'gif' : 'png'}` }}
-        style={{ width: 18, height: 18 }}
+        style={{ width: 16, height: 16 }}
       />
     ) : null}
     {b.emoji?.id ? ' ' : ''}
-    {b.label} ↗
+    {b.label}
   </Text>
 );
 
@@ -242,30 +242,30 @@ function SenderHeader({ sender }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
       {validAvatar ? (
-        <Image source={{ uri: avatarUrl }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+        <Image source={{ uri: avatarUrl }} style={{ width: 34, height: 34, borderRadius: 17 }} />
       ) : (
         <View
           style={{
-            width: 36,
-            height: 36,
-            borderRadius: 18,
+            width: 34,
+            height: 34,
+            borderRadius: 17,
             backgroundColor: '#5865F2',
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
-          <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}>
+          <Text style={{ color: '#FFFFFF', fontFamily: fonts.medium, fontSize: 15 }}>
             {(displayName[0] || 'W').toUpperCase()}
           </Text>
         </View>
       )}
       <View style={{ flex: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-          <Text style={[white, { fontWeight: '700', fontSize: 15 }]}>{displayName}</Text>
+          <Text style={[white, { fontFamily: fonts.medium, fontSize: 14 }]}>{displayName}</Text>
           <View style={{ backgroundColor: '#5865F2', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 }}>
-            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '700' }}>APP</Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 10, fontFamily: fonts.medium }}>APP</Text>
           </View>
-          <Text style={{ color: '#949BA4', fontSize: 12 }}>Today at {nowStr}</Text>
+          <Text style={{ color: '#949BA4', fontFamily: fonts.regular, fontSize: 12 }}>Today at {nowStr}</Text>
         </View>
       </View>
     </View>
@@ -287,7 +287,8 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
     />
   );
 
-  const Icon = ({ url }) => (url ? <Picture url={url} style={{ width: 22, height: 22, borderRadius: 11 }} /> : null);
+  const Icon = ({ url }) =>
+    url ? <Picture url={url} style={{ width: 20, height: 20, borderRadius: 10 }} /> : null;
 
   const usedInBody = new Set();
   const track = (u) => {
@@ -317,7 +318,11 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
       return (
         <View
           key={i}
-          style={{ height: 1, backgroundColor: p.divider ? '#4E5058' : 'transparent', marginVertical: p.spacing * 4 }}
+          style={{
+            height: 1,
+            backgroundColor: p.divider ? '#4E5058' : 'transparent',
+            marginVertical: p.spacing * 4,
+          }}
         />
       );
     }
@@ -325,7 +330,11 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
       return (
         <Row key={i}>
           {p.items.map((x, n) => (
-            <Picture key={n} url={x.media.url} style={p.items.length > 1 && { width: '48%', height: 110 }} />
+            <Picture
+              key={n}
+              url={x.media.url}
+              style={p.items.length > 1 ? { width: '48%', height: 110 } : undefined}
+            />
           ))}
         </Row>
       );
@@ -343,7 +352,11 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
     return (
       <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>{p.components.map(part)}</View>
-        {a?.type === 11 ? <Picture url={a.media.url} style={{ width: 80, height: 80 }} /> : a ? <Btn b={a} /> : null}
+        {a?.type === 11 ? (
+          <Picture url={a.media.url} style={{ width: 80, height: 80 }} />
+        ) : a ? (
+          <Btn b={a} />
+        ) : null}
       </View>
     );
   };
@@ -359,19 +372,19 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
               {e.author && (
                 <Row>
                   <Icon url={e.author.icon_url} />
-                  <Text style={bold}>{e.author.name}</Text>
+                  <Text style={mediumText}>{e.author.name}</Text>
                 </Row>
               )}
-              {e.title && <Text style={[bold, e.url && link]}>{e.title}</Text>}
+              {e.title && <Text style={[mediumText, e.url && link]}>{e.title}</Text>}
               {e.description && <View>{md(e.description)}</View>}
             </View>
-            {e.thumbnail && <Picture url={e.thumbnail.url} style={{ width: 70, height: 70 }} />}
+            {e.thumbnail && <Picture url={e.thumbnail.url} style={{ width: 68, height: 68 }} />}
           </View>
           {e.fields && e.fields.length > 0 && (
             <Row>
               {e.fields.map((x, i) => (
                 <View key={i} style={{ width: x.inline ? '30%' : '100%' }}>
-                  <Text style={bold}>{x.name}</Text>
+                  <Text style={mediumText}>{x.name}</Text>
                   {md(x.value)}
                 </View>
               ))}
@@ -430,7 +443,7 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
                   borderColor: '#3F4147',
                 }}
               >
-                <Text style={[white, { fontWeight: '700' }]}>📎 {file.name}</Text>
+                <Text style={mediumText}>File: {file.name}</Text>
                 {file.description ? (
                   <Text style={[white, { fontSize: 12, color: '#949BA4' }]}>{file.description}</Text>
                 ) : null}
@@ -446,23 +459,14 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
 export default function Preview({ message, parts, channels = [], roles = [], files = [], sender = null }) {
   const list = parts && parts.length ? parts : [{ message, files }];
   return (
-    <View>
+    <View style={{ marginBottom: 12 }}>
       <Text style={s.muted}>
         {list.length > 1
           ? `Preview — Auto-splits into ${list.length} sequential messages`
           : 'Preview (approximate)'}
       </Text>
       {list.length > 1 && (
-        <View
-          style={{
-            backgroundColor: c.card,
-            borderLeftWidth: 4,
-            borderLeftColor: c.accent,
-            borderRadius: 10,
-            padding: 10,
-            marginBottom: 8,
-          }}
-        >
+        <View style={[s.card, { borderColor: c.accent }]}>
           <Text style={s.text}>Your message will be sent in {list.length} parts in exact order.</Text>
         </View>
       )}
@@ -470,7 +474,7 @@ export default function Preview({ message, parts, channels = [], roles = [], fil
         {list.map((p, idx) => (
           <View key={idx}>
             {list.length > 1 && (
-              <Text style={[s.muted, { fontWeight: '700', color: c.accent }]}>
+              <Text style={[s.muted, { color: c.accent, fontFamily: fonts.medium }]}>
                 Message {idx + 1} of {list.length}
               </Text>
             )}

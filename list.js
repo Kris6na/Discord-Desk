@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View, Text, Pressable } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { Button, s, c } from './ui';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -20,33 +21,59 @@ function Card({ item, title, actions, children }) {
   return (
     <View
       style={{
-        backgroundColor: '#1A202A',
+        backgroundColor: open ? c.cardOpen : c.card,
+        borderWidth: 1,
+        borderColor: open ? c.accent : c.border,
         borderLeftWidth: 4,
-        borderLeftColor: item.color ? '#' + item.color : '#35404F',
+        borderLeftColor: item.color ? '#' + item.color : open ? c.accent : c.border,
         borderRadius: 10,
         padding: 10,
-        marginTop: 10,
+        marginTop: 8,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Pressable onPress={() => setOpen(!open)} style={{ flex: 1, paddingVertical: 8 }}>
-          <Text numberOfLines={1} style={s.text}>
-            {open ? '⌄' : '›'}  {title}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
+        }}
+      >
+        <Pressable
+          onPress={() => setOpen(!open)}
+          style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 }}
+        >
+          <Feather
+            name={open ? 'chevron-down' : 'chevron-right'}
+            size={15}
+            color={open ? c.accent : c.muted}
+          />
+          <Text numberOfLines={1} style={[s.heading, { flex: 1 }]}>
+            {title}
           </Text>
         </Pressable>
-        {actions.map(([icon, label, go, off]) => (
-          <Pressable
-            key={label}
-            accessibilityLabel={label}
-            onPress={go}
-            disabled={off}
-            style={{ padding: 9, opacity: off ? 0.25 : 1 }}
-          >
-            <Text style={{ color: c.text, fontSize: 18 }}>{icon}</Text>
-          </Pressable>
-        ))}
+
+        {/* Discohook-style compact header icons */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          {actions.map(([iconName, label, go, off]) => (
+            <Pressable
+              key={label}
+              accessibilityLabel={label}
+              onPress={go}
+              disabled={off}
+              style={{
+                padding: 6,
+                borderRadius: 6,
+                opacity: off ? 0.28 : 1,
+              }}
+            >
+              <Feather name={iconName} size={15} color={c.text} />
+            </Pressable>
+          ))}
+        </View>
       </View>
-      {open && children}
+
+      {open ? <View style={{ marginTop: 8 }}>{children}</View> : null}
     </View>
   );
 }
@@ -74,10 +101,10 @@ export default function List({ items, onChange, name, adds, max, render }) {
             item={item}
             title={`${item.kind || name} ${i + 1}${hint ? ' — ' + hint : ''}`}
             actions={[
-              ['↑', 'Move up', () => move(i, i - 1), !i],
-              ['↓', 'Move down', () => move(i, i + 1), i === items.length - 1],
-              ['⧉', 'Duplicate', () => duplicate(i), items.length >= max],
-              ['✕', 'Remove', () => onChange(items.filter((_, n) => n !== i))],
+              ['arrow-up', 'Move up', () => move(i, i - 1), !i],
+              ['arrow-down', 'Move down', () => move(i, i + 1), i === items.length - 1],
+              ['copy', 'Duplicate', () => duplicate(i), items.length >= max],
+              ['trash-2', 'Delete', () => onChange(items.filter((_, n) => n !== i)), false],
             ]}
           >
             {render(item, (k, v) =>
@@ -86,13 +113,13 @@ export default function List({ items, onChange, name, adds, max, render }) {
           </Card>
         );
       })}
-      {items.length < max && (
+      {items.length < max ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
           {adds.map(([title, from]) => (
-            <Button key={title} title={`+ ${title}`} onPress={() => add(from)} />
+            <Button key={title} compact quiet title={`Add ${title}`} onPress={() => add(from)} />
           ))}
         </View>
-      )}
+      ) : null}
     </View>
   );
 }
