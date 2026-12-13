@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, TextInput } from 'react-native';
+import { View, Text, Pressable, ScrollView, TextInput } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, s, c, BTN_HEIGHT } from './ui';
+import { Button, CenterModal, s, c, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
 
 export function getWebhooks(cfg) {
@@ -43,115 +43,113 @@ export function SearchablePickerModal({
     : items || [];
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: '#000B', justifyContent: 'center', padding: 18 }}>
+    <CenterModal visible={visible} onClose={onClose} padding={18}>
+      <View
+        style={{
+          backgroundColor: c.card,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: c.border,
+          padding: 16,
+          maxHeight: '82%',
+        }}
+      >
         <View
           style={{
-            backgroundColor: c.card,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: c.border,
-            padding: 16,
-            maxHeight: '82%',
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
           }}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <Text style={s.title}>{title}</Text>
-            <Pressable onPress={onClose} style={{ padding: 6 }}>
-              <Feather name="x" size={20} color={c.muted} />
-            </Pressable>
-          </View>
-
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search..."
-            placeholderTextColor={c.muted}
-            style={[s.input, { marginBottom: 10 }]}
-          />
-
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 360 }}>
-            {allowClear ? (
-              <Pressable
-                onPress={() => {
-                  setQuery('');
-                  onSelect('');
-                  onClose();
-                }}
-                style={{
-                  minHeight: BTN_HEIGHT,
-                  borderRadius: 10,
-                  paddingHorizontal: 12,
-                  marginBottom: 6,
-                  backgroundColor: !selectedId ? '#19292D' : c.bg,
-                  borderWidth: 1,
-                  borderColor: !selectedId ? c.accent : c.border,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Text style={s.muted}>None (Clear selection)</Text>
-                {!selectedId ? <Feather name="check" size={16} color={c.accent} /> : null}
-              </Pressable>
-            ) : null}
-
-            {filtered.length === 0 ? (
-              <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>
-                {emptyText}
-              </Text>
-            ) : (
-              filtered.map((item) => {
-                const active = item.id === selectedId;
-                return (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => {
-                      setQuery('');
-                      onSelect(item.id);
-                      onClose();
-                    }}
-                    style={{
-                      minHeight: BTN_HEIGHT,
-                      borderRadius: 10,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      marginBottom: 6,
-                      backgroundColor: active ? '#19292D' : c.bg,
-                      borderWidth: 1,
-                      borderColor: active ? c.accent : c.border,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={s.medium}>
-                        {item.name}
-                      </Text>
-                      {item.subtitle ? (
-                        <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                          {item.subtitle}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {active ? <Feather name="check" size={16} color={c.accent} /> : null}
-                  </Pressable>
-                );
-              })
-            )}
-          </ScrollView>
+          <Text style={s.title}>{title}</Text>
+          <Pressable onPress={onClose} style={{ padding: 6 }}>
+            <Feather name="x" size={20} color={c.muted} />
+          </Pressable>
         </View>
+
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search..."
+          placeholderTextColor={c.muted}
+          style={[s.input, { marginBottom: 10 }]}
+        />
+
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 360 }}>
+          {allowClear ? (
+            <Pressable
+              onPress={() => {
+                setQuery('');
+                onSelect('');
+                onClose();
+              }}
+              style={{
+                minHeight: BTN_HEIGHT,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                marginBottom: 6,
+                backgroundColor: !selectedId ? '#19292D' : c.bg,
+                borderWidth: 1,
+                borderColor: !selectedId ? c.accent : c.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={[s.muted, { marginBottom: 0 }]}>None</Text>
+              {!selectedId ? <Feather name="check" size={16} color={c.accent} /> : null}
+            </Pressable>
+          ) : null}
+
+          {filtered.length === 0 ? (
+            <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>
+              {emptyText}
+            </Text>
+          ) : (
+            filtered.map((item) => {
+              const active = item.id === selectedId;
+              return (
+                <Pressable
+                  key={item.id}
+                  onPress={() => {
+                    setQuery('');
+                    onSelect(item.id);
+                    onClose();
+                  }}
+                  style={{
+                    minHeight: BTN_HEIGHT,
+                    borderRadius: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 8,
+                    marginBottom: 6,
+                    backgroundColor: active ? '#19292D' : c.bg,
+                    borderWidth: 1,
+                    borderColor: active ? c.accent : c.border,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={s.medium}>
+                      {item.name}
+                    </Text>
+                    {item.subtitle ? (
+                      <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                        {item.subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {active ? <Feather name="check" size={16} color={c.accent} /> : null}
+                </Pressable>
+              );
+            })
+          )}
+        </ScrollView>
       </View>
-    </Modal>
+    </CenterModal>
   );
 }
 
@@ -251,7 +249,7 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
                 <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
                   {item.title || 'Untitled Message'}
                 </Text>
-                <Text style={[s.mono, { color: c.accent }]}>{item.type || 'Plain'}</Text>
+                <Text style={[s.smallMedium, { color: c.accent }]}>{item.type || 'Plain'}</Text>
               </View>
               <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
                 {item.snippet || '(No text content)'}

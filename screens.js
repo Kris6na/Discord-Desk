@@ -10,11 +10,25 @@ import {
   Pressable,
   TextInput,
   Share,
-  Modal,
   ScrollView,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Field, Button, IconButton, Section, s, c, FONT, BTN_HEIGHT } from './ui';
+import {
+  Field,
+  Button,
+  IconButton,
+  Section,
+  PressScale,
+  SegmentedTabs,
+  SlideView,
+  CenterModal,
+  easeLayout,
+  s,
+  c,
+  FONT,
+  SIZE,
+  BTN_HEIGHT,
+} from './ui';
 import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
 import {
@@ -83,6 +97,7 @@ export function Compose({
   const [type, setType] = useState('Plain');
   const [mode, setMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
   const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
+  const [slideDir, setSlideDir] = useState(0);
 
   const [channel, setChannel] = useState('');
   const [list, setList] = useState([]);
@@ -128,6 +143,11 @@ export function Compose({
     () => (useHook ? hooks.find((h) => h.id === hookId) || null : null),
     [useHook, hooks, hookId]
   );
+
+  const toggleOption = (key) => {
+    easeLayout();
+    setOpenOption((prev) => (prev === key ? null : key));
+  };
 
   // Load cached server data (channels, threads, roles, emojis, members)
   useEffect(() => {
@@ -197,6 +217,7 @@ export function Compose({
     const { pageX, pageY } = e.nativeEvent;
     const start = touchStartRef.current;
     if (Math.hypot(pageX - start.x, pageY - start.y) > 10) return;
+    easeLayout();
     setOpenOption(null);
   };
 
@@ -216,9 +237,7 @@ export function Compose({
     Math.max(1, splitOpts.maxParts || 10),
     HARD_LIMITS.maxPartsCap
   );
-  const maxLimit = splitting
-    ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars)
-    : 2000;
+  const maxLimit = splitting ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars) : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
   const parts = useMemo(
@@ -227,8 +246,7 @@ export function Compose({
   );
   const message = parts[0]?.message || buildMessage(type, f, mentions, files);
 
-  const overCharLimit =
-    mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
+  const overCharLimit = mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
 
   // JSON mode shows the whole, unsplit message so that Apply can't lose text
   const currentPayloadObject = useMemo(() => {
@@ -251,7 +269,17 @@ export function Compose({
     setJsonBaseline(formatted);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
+    setSlideDir(0);
     setMode('JSON');
+  };
+
+  const handleModeChange = (tab) => {
+    if (tab === 'JSON') {
+      enterJsonMode();
+    } else {
+      setSlideDir(0);
+      setMode(tab);
+    }
   };
 
   const handleJsonChange = (nextText) => {
@@ -333,6 +361,7 @@ export function Compose({
     setJsonText(jsonBaseline);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
+    setSlideDir(0);
     setMode('Normal');
   };
 
@@ -405,6 +434,7 @@ export function Compose({
       mimeType: a.mimeType || 'image/jpeg',
       isImage: true,
     }));
+    easeLayout();
     setFiles((prev) => [...prev, ...next].slice(0, 10));
   };
 
@@ -418,6 +448,7 @@ export function Compose({
       mimeType: a.mimeType || 'application/octet-stream',
       isImage: (a.mimeType || '').startsWith('image/'),
     }));
+    easeLayout();
     setFiles((prev) => [...prev, ...next].slice(0, 10));
   };
 
@@ -431,6 +462,7 @@ export function Compose({
       }
     }
     setOpenOption(null);
+    setSlideDir(1);
     setLayoutEditorOpen(true);
   };
 
@@ -443,12 +475,14 @@ export function Compose({
       }
     }
     setOpenOption(null);
+    setSlideDir(1);
     setLayoutEditorOpen(true);
   };
 
   const disableLayoutMode = () => {
     setType('Plain');
     setF((old) => ({ ...old, embeds: [], blocks: [] }));
+    setSlideDir(-1);
     setLayoutEditorOpen(false);
     setMode('Normal');
   };
@@ -600,8 +634,8 @@ export function Compose({
       editing
         ? 'This replaces the message on Discord.'
         : parts.length > 1
-        ? `This posts ${parts.length} messages to Discord.`
-        : 'This posts the message to Discord.',
+          ? `This posts ${parts.length} messages to Discord.`
+          : 'This posts the message to Discord.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: action, onPress: performSend },
@@ -643,17 +677,20 @@ export function Compose({
       ? 'Embed Editor'
       : 'Components V2'
     : editing
-    ? 'Editing Message'
-    : savedTitle || 'New Message';
+      ? 'Editing Message'
+      : savedTitle || 'New Message';
 
   const handleHeaderBack = () => {
     if (inLayoutEditor) {
+      setSlideDir(-1);
       setLayoutEditorOpen(false);
       setMode('Normal');
       return;
     }
     onBackHome();
   };
+
+  const contentKey = `${mode}-${inLayoutEditor ? type : 'main'}`;
 
   return (
     <View
@@ -704,49 +741,18 @@ export function Compose({
           )}
         </View>
 
-        {/* Persistent 3-Mode Toggle: Normal | JSON | Preview */}
-        <View
-          style={{
-            flexDirection: 'row',
-            backgroundColor: c.card,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: c.border,
-            padding: 3,
-            marginBottom: 12,
-          }}
-        >
-          {['Normal', 'JSON', 'Preview'].map((tab) => {
-            const active = mode === tab;
-            return (
-              <Pressable
-                key={tab}
-                onPress={() => {
-                  if (tab === 'JSON') enterJsonMode();
-                  else setMode(tab);
-                }}
-                style={{
-                  flex: 1,
-                  height: 38,
-                  borderRadius: 9,
-                  backgroundColor: active ? c.accent : 'transparent',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Text
-                  style={{
-                    fontFamily: FONT.medium,
-                    fontSize: 13,
-                    color: active ? '#0D1418' : c.text,
-                  }}
-                >
-                  {tab}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* Persistent 3-Mode Sliding Toggle: Normal | JSON | Preview */}
+        <SegmentedTabs
+          options={['Normal', 'JSON', 'Preview']}
+          value={mode}
+          onChange={handleModeChange}
+          height={38}
+          bg={c.card}
+          radius={12}
+          innerRadius={9}
+          fontSize={SIZE.body}
+          style={{ marginBottom: 12 }}
+        />
       </View>
 
       <ScrollView
@@ -754,507 +760,532 @@ export function Compose({
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12 }}
         keyboardShouldPersistTaps="handled"
       >
-        {/* MODE 1: JSON WINDOW */}
-        {mode === 'JSON' ? (
-          <View>
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: 8,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={s.medium}>JSON Payload</Text>
-                <View
-                  style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 2,
-                    borderRadius: 6,
-                    backgroundColor: jsonValid ? '#19292D' : c.dangerBg,
-                  }}
-                >
-                  <Text
+        <SlideView
+          transitionKey={contentKey}
+          direction={slideDir}
+          duration={slideDir ? 190 : 150}
+        >
+          {/* MODE 1: JSON WINDOW */}
+          {mode === 'JSON' ? (
+            <View>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={s.medium}>JSON Payload</Text>
+                  <View
                     style={{
-                      fontFamily: FONT.mono,
-                      fontSize: 11,
-                      color: jsonValid ? c.accent : '#FF9E9E',
+                      paddingHorizontal: 8,
+                      paddingVertical: 2,
+                      borderRadius: 6,
+                      backgroundColor: jsonValid ? '#19292D' : c.dangerBg,
                     }}
                   >
-                    {jsonValid ? 'Valid' : 'Syntax error'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <IconButton
-                  compact
-                  icon="rotate-ccw"
-                  accessibilityLabel="Undo JSON edit"
-                  disabled={!jsonUndoStack.length}
-                  onPress={handleJsonUndo}
-                />
-                <IconButton
-                  compact
-                  icon="rotate-cw"
-                  accessibilityLabel="Redo JSON edit"
-                  disabled={!jsonRedoStack.length}
-                  onPress={handleJsonRedo}
-                />
-              </View>
-            </View>
-
-            <TextInput
-              value={jsonText}
-              onChangeText={handleJsonChange}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-              textAlignVertical="top"
-              style={{
-                fontFamily: FONT.mono,
-                fontSize: 12,
-                color: c.text,
-                backgroundColor: c.card,
-                borderWidth: 1,
-                borderColor: jsonValid ? c.border : c.danger,
-                borderRadius: 12,
-                padding: 12,
-                minHeight: 300,
-                marginBottom: 12,
-              }}
-            />
-
-            {/* 4-button row below the editor box: Import | Export | Apply | Cancel */}
-            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  compact
-                  quiet
-                  title="Import"
-                  onPress={() => {
-                    setImportDraft('');
-                    setImportModalOpen(true);
-                  }}
-                  style={{ paddingHorizontal: 6 }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  compact
-                  quiet
-                  title="Export"
-                  onPress={handleJsonExport}
-                  style={{ paddingHorizontal: 6 }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  compact
-                  title="Apply"
-                  disabled={!jsonValid}
-                  onPress={handleJsonApply}
-                  style={{ paddingHorizontal: 6 }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  compact
-                  quiet
-                  title="Cancel"
-                  onPress={handleJsonCancel}
-                  style={{ paddingHorizontal: 6 }}
-                />
-              </View>
-            </View>
-          </View>
-        ) : null}
-
-        {/* MODE 2: PREVIEW WINDOW */}
-        {mode === 'Preview' ? (
-          <View style={{ marginBottom: 16 }}>
-            <Preview
-              message={message}
-              parts={parts}
-              channels={list}
-              roles={roles}
-              files={files}
-              sender={
-                activeHook
-                  ? { name: f.username || activeHook.name, avatar: f.avatar }
-                  : null
-              }
-            />
-          </View>
-        ) : null}
-
-        {/* MODE 3: NORMAL COMPOSER OR EMBED / COMPONENTS EDITOR */}
-        {mode === 'Normal' && inLayoutEditor ? (
-          <LayoutEditorWindow
-            mode={type}
-            f={f}
-            setF={setF}
-            files={files}
-            autoSplit={splitting}
-          />
-        ) : null}
-
-        {mode === 'Normal' && !inLayoutEditor ? (
-          <View>
-            {/* Full-Width Channel Button */}
-            {!editing ? (
-              <View style={{ marginBottom: 10 }}>
-                <Pressable
-                  onPress={() => {
-                    if (!useHook) setPickerModal('channel');
-                  }}
-                  style={{
-                    width: '100%',
-                    height: BTN_HEIGHT,
-                    borderRadius: 10,
-                    backgroundColor: c.card,
-                    borderWidth: 1,
-                    borderColor: channel ? c.accent : c.border,
-                    paddingHorizontal: 14,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      s.text,
-                      { flex: 1, color: channel || activeHook ? c.text : c.muted },
-                    ]}
-                  >
-                    {selectedChannelLabel}
-                  </Text>
-                  <Feather name="chevron-down" size={16} color={c.muted} />
-                </Pressable>
-
-                {/* Full-Width + Thread / Webhook Button */}
-                <Pressable
-                  onTouchEnd={markInsidePanel}
-                  onPress={() => {
-                    setOpenOption(openOption === 'dest' ? null : 'dest');
-                  }}
-                  style={{
-                    width: '100%',
-                    height: BTN_HEIGHT,
-                    borderRadius: 10,
-                    backgroundColor: c.card,
-                    borderWidth: 1,
-                    borderColor:
-                      openOption === 'dest' || activeHook || f.threadId || f.threadName
-                        ? c.accent
-                        : c.border,
-                    paddingHorizontal: 14,
-                    marginTop: 8,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                    <Feather name="plus" size={16} color={c.accent} />
-                    <Text numberOfLines={1} style={s.medium}>
-                      {destSummary}
+                    <Text
+                      style={[
+                        s.smallMedium,
+                        { color: jsonValid ? c.accent : '#FF9E9E' },
+                      ]}
+                    >
+                      {jsonValid ? 'Valid' : 'Syntax error'}
                     </Text>
                   </View>
-                  <Feather
-                    name={openOption === 'dest' ? 'chevron-up' : 'chevron-down'}
-                    size={16}
-                    color={c.muted}
-                  />
-                </Pressable>
-
-                {openOption === 'dest' ? (
-                  <View
-                    onTouchEnd={markInsidePanel}
-                    style={[s.card, { marginTop: 8, marginBottom: 0 }]}
-                  >
-                    <Text style={s.muted}>Saved Webhook (auto-fills channel)</Text>
-                    <Button
-                      compact
-                      quiet
-                      icon="link"
-                      title={activeHook ? activeHook.name : 'Select saved webhook...'}
-                      onPress={() => {
-                        setPickerModal('webhook');
-                      }}
-                      style={{ justifyContent: 'space-between', marginBottom: 10 }}
-                    />
-
-                    <Text style={s.muted}>Active Thread (optional)</Text>
-                    <Button
-                      compact
-                      quiet
-                      icon="hash"
-                      title={
-                        f.threadId
-                          ? channelDisplay(threadChannels, f.threadId)
-                          : 'Select active thread...'
-                      }
-                      onPress={() => {
-                        setPickerModal('thread');
-                      }}
-                      style={{ justifyContent: 'space-between', marginBottom: 10 }}
-                    />
-
-                    {activeHook ? (
-                      <Field
-                        label="New Forum Post Title (optional)"
-                        value={f.threadName || ''}
-                        onChangeText={(v) => setF((old) => ({ ...old, threadName: v }))}
-                        placeholder="Creates a new forum thread when sending"
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-
-            {/* Message Text Box */}
-            {type !== 'Components' ? (
-              <View style={{ marginBottom: 10 }}>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    justifyContent: 'space-between',
-                    marginBottom: 4,
-                  }}
-                >
-                  <Text style={s.muted}>
-                    {type === 'Embed' ? 'Message (above embed)' : 'Message'}
-                  </Text>
-                  <Text style={[s.mono, overCharLimit && { color: '#FF9E9E' }]}>
-                    {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
-                    {splitting
-                      ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
-                      : ''}
-                  </Text>
                 </View>
-                <TextInput
-                  value={mainText}
-                  onChangeText={(v) =>
-                    setF((old) =>
-                      type === 'Embed' ? { ...old, above: v } : { ...old, body: v }
-                    )
-                  }
-                  multiline
-                  textAlignVertical="top"
-                  placeholder="Write a message..."
-                  placeholderTextColor={c.muted}
-                  style={[s.input, { minHeight: 112, marginBottom: 0 }]}
-                />
-              </View>
-            ) : (
-              <View style={s.card}>
-                <Text style={s.medium}>Components V2 Mode Active</Text>
-                <Text style={[s.muted, { marginBottom: 0 }]}>
-                  Tap the Components tile below to edit your layout blocks.
-                </Text>
-              </View>
-            )}
 
-            {/* Symmetrical 2x3 Configuration Grid */}
-            <View style={{ gap: 8, marginBottom: 10 }}>
-              {/* Row 1: Attachments | Mentions */}
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable
-                  onTouchEnd={markInsidePanel}
-                  onPress={() => {
-                    setOpenOption(openOption === 'attachments' ? null : 'attachments');
-                  }}
-                  style={[
-                    s.tile,
-                    (openOption === 'attachments' || files.length > 0) && s.tileActive,
-                  ]}
-                >
-                  <Text style={s.medium}>Attachments</Text>
-                  <Text style={[s.mono, files.length > 0 && { color: c.accent }]}>
-                    {files.length}/10
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => setMentions((v) => !v)}
-                  style={[s.tile, mentions && s.tileActive]}
-                >
-                  <Text style={s.medium}>Mentions</Text>
-                  <Text style={[s.mono, mentions && { color: c.accent }]}>
-                    {mentions ? 'On' : 'Off'}
-                  </Text>
-                </Pressable>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <IconButton
+                    compact
+                    icon="rotate-ccw"
+                    accessibilityLabel="Undo JSON edit"
+                    disabled={!jsonUndoStack.length}
+                    onPress={handleJsonUndo}
+                  />
+                  <IconButton
+                    compact
+                    icon="rotate-cw"
+                    accessibilityLabel="Redo JSON edit"
+                    disabled={!jsonRedoStack.length}
+                    onPress={handleJsonRedo}
+                  />
+                </View>
               </View>
 
-              {/* Row 2: Split | Flags */}
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable
-                  onPress={() => setSplitEnabled((v) => !v)}
-                  disabled={!!editing}
-                  style={[s.tile, splitting && s.tileActive, editing && s.tileDisabled]}
-                >
-                  <Text style={s.medium}>Split</Text>
-                  <Text style={[s.mono, splitting && { color: c.accent }]}>
-                    {splitting ? 'On' : 'Off'}
-                  </Text>
-                </Pressable>
+              <TextInput
+                value={jsonText}
+                onChangeText={handleJsonChange}
+                multiline
+                autoCapitalize="none"
+                autoCorrect={false}
+                textAlignVertical="top"
+                style={{
+                  fontFamily: FONT.mono,
+                  fontSize: SIZE.small,
+                  color: c.text,
+                  backgroundColor: c.card,
+                  borderWidth: 1,
+                  borderColor: jsonValid ? c.border : c.danger,
+                  borderRadius: 12,
+                  padding: 12,
+                  minHeight: 300,
+                  marginBottom: 12,
+                }}
+              />
 
-                <Pressable
-                  onTouchEnd={markInsidePanel}
-                  onPress={() => {
-                    setOpenOption(openOption === 'flags' ? null : 'flags');
-                  }}
-                  style={[s.tile, (openOption === 'flags' || flagsActive) && s.tileActive]}
-                >
-                  <Text style={s.medium}>Flags</Text>
-                  <Text style={[s.mono, flagsActive && { color: c.accent }]}>
-                    {flagsActive ? 'On' : 'Off'}
-                  </Text>
-                </Pressable>
-              </View>
-
-              {/* Row 3: Embed | Components */}
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <Pressable
-                  disabled={type === 'Components'}
-                  onPress={openEmbedWindow}
-                  style={[
-                    s.tile,
-                    type === 'Embed' && s.tileActive,
-                    type === 'Components' && s.tileDisabled,
-                  ]}
-                >
-                  <Text style={s.medium}>Embed</Text>
-                  <Text style={[s.mono, type === 'Embed' && { color: c.accent }]}>
-                    {type === 'Embed' ? 'Enabled' : 'Off'}
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  disabled={type === 'Embed'}
-                  onPress={openComponentsWindow}
-                  style={[
-                    s.tile,
-                    type === 'Components' && s.tileActive,
-                    type === 'Embed' && s.tileDisabled,
-                  ]}
-                >
-                  <Text style={s.medium}>Components</Text>
-                  <Text style={[s.mono, type === 'Components' && { color: c.accent }]}>
-                    {type === 'Components' ? 'Enabled' : 'Off'}
-                  </Text>
-                </Pressable>
+              {/* 4-button row below the editor box: Import | Export | Apply | Cancel */}
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    quiet
+                    title="Import"
+                    onPress={() => {
+                      setImportDraft('');
+                      setImportModalOpen(true);
+                    }}
+                    style={{ paddingHorizontal: 6 }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    quiet
+                    title="Export"
+                    onPress={handleJsonExport}
+                    style={{ paddingHorizontal: 6 }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    title="Apply"
+                    disabled={!jsonValid}
+                    onPress={handleJsonApply}
+                    style={{ paddingHorizontal: 6 }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    quiet
+                    title="Cancel"
+                    onPress={handleJsonCancel}
+                    style={{ paddingHorizontal: 6 }}
+                  />
+                </View>
               </View>
             </View>
+          ) : null}
 
-            {/* Expanded Attachments Card */}
-            {openOption === 'attachments' ? (
-              <View onTouchEnd={markInsidePanel} style={s.card}>
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      compact
-                      quiet
-                      icon="image"
-                      title="Photos"
-                      disabled={files.length >= 10}
-                      onPress={() => {
-                        pickPhotos();
-                      }}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      compact
-                      quiet
-                      icon="file"
-                      title="Files"
-                      disabled={files.length >= 10}
-                      onPress={() => {
-                        pickFiles();
-                      }}
-                    />
-                  </View>
-                </View>
+          {/* MODE 2: PREVIEW WINDOW */}
+          {mode === 'Preview' ? (
+            <View style={{ marginBottom: 16 }}>
+              <Preview
+                message={message}
+                parts={parts}
+                channels={list}
+                roles={roles}
+                files={files}
+                sender={
+                  activeHook
+                    ? { name: f.username || activeHook.name, avatar: f.avatar }
+                    : null
+                }
+              />
+            </View>
+          ) : null}
 
-                {files.length === 0 ? (
-                  <Text style={[s.muted, { marginBottom: 0 }]}>
-                    No files attached (up to 10).
-                  </Text>
-                ) : (
-                  files.map((file) => (
-                    <View
-                      key={file.id}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        paddingVertical: 6,
-                        borderTopWidth: 1,
-                        borderColor: c.border,
-                      }}
+          {/* MODE 3: NORMAL COMPOSER OR EMBED / COMPONENTS EDITOR */}
+          {mode === 'Normal' && inLayoutEditor ? (
+            <LayoutEditorWindow
+              mode={type}
+              f={f}
+              setF={setF}
+              files={files}
+              autoSplit={splitting}
+            />
+          ) : null}
+
+          {mode === 'Normal' && !inLayoutEditor ? (
+            <View>
+              {/* Full-Width Channel Button */}
+              {!editing ? (
+                <View style={{ marginBottom: 10 }}>
+                  <Pressable
+                    onPress={() => {
+                      if (!useHook) setPickerModal('channel');
+                    }}
+                    style={{
+                      width: '100%',
+                      height: BTN_HEIGHT,
+                      borderRadius: 10,
+                      backgroundColor: c.card,
+                      borderWidth: 1,
+                      borderColor: channel ? c.accent : c.border,
+                      paddingHorizontal: 14,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.text,
+                        { flex: 1, color: channel || activeHook ? c.text : c.muted },
+                      ]}
                     >
-                      <Text numberOfLines={1} style={[s.text, { flex: 1, paddingRight: 8 }]}>
-                        {file.name}
-                      </Text>
-                      <Pressable
-                        onPress={() => {
-                          setFiles((prev) => prev.filter((x) => x.id !== file.id));
-                        }}
-                        style={{ padding: 4 }}
-                      >
-                        <Feather name="x" size={16} color={c.danger} />
-                      </Pressable>
-                    </View>
-                  ))
-                )}
-              </View>
-            ) : null}
+                      {selectedChannelLabel}
+                    </Text>
+                    <Feather name="chevron-down" size={16} color={c.muted} />
+                  </Pressable>
 
-            {/* Expanded Flags Card */}
-            {openOption === 'flags' ? (
-              <View onTouchEnd={markInsidePanel} style={s.card}>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    marginBottom: 8,
-                  }}
-                >
-                  <Text style={s.text}>Silent message (suppress push notification)</Text>
-                  <Switch
-                    value={!!f.silent}
-                    onValueChange={(v) => {
-                      setF((old) => ({ ...old, silent: v }));
+                  {/* Full-Width + Thread / Webhook Button */}
+                  <Pressable
+                    onTouchEnd={markInsidePanel}
+                    onPress={() => toggleOption('dest')}
+                    style={{
+                      width: '100%',
+                      height: BTN_HEIGHT,
+                      borderRadius: 10,
+                      backgroundColor: c.card,
+                      borderWidth: 1,
+                      borderColor:
+                        openOption === 'dest' || activeHook || f.threadId || f.threadName
+                          ? c.accent
+                          : c.border,
+                      paddingHorizontal: 14,
+                      marginTop: 8,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
                     }}
-                    trackColor={{ true: c.accent }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                      <Feather name="plus" size={16} color={c.accent} />
+                      <Text numberOfLines={1} style={s.medium}>
+                        {destSummary}
+                      </Text>
+                    </View>
+                    <Feather
+                      name={openOption === 'dest' ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color={c.muted}
+                    />
+                  </Pressable>
+
+                  {openOption === 'dest' ? (
+                    <View
+                      onTouchEnd={markInsidePanel}
+                      style={[s.card, { marginTop: 8, marginBottom: 0 }]}
+                    >
+                      <Text style={s.muted}>Webhook</Text>
+                      <Button
+                        compact
+                        quiet
+                        icon="link"
+                        title={activeHook ? activeHook.name : 'Select saved webhook...'}
+                        onPress={() => {
+                          setPickerModal('webhook');
+                        }}
+                        style={{ justifyContent: 'space-between', marginBottom: 10 }}
+                      />
+
+                      <Text style={s.muted}>Thread</Text>
+                      <Button
+                        compact
+                        quiet
+                        icon="hash"
+                        title={
+                          f.threadId
+                            ? channelDisplay(threadChannels, f.threadId)
+                            : 'Select active thread...'
+                        }
+                        onPress={() => {
+                          setPickerModal('thread');
+                        }}
+                        style={{ justifyContent: 'space-between', marginBottom: 10 }}
+                      />
+
+                      {activeHook ? (
+                        <Field
+                          label="Forum post title"
+                          value={f.threadName || ''}
+                          onChangeText={(v) => setF((old) => ({ ...old, threadName: v }))}
+                          placeholder="Creates a new forum thread when sending"
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+
+              {/* Message Text Box */}
+              {type !== 'Components' ? (
+                <View style={{ marginBottom: 10 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      marginBottom: 4,
+                    }}
+                  >
+                    <Text style={[s.muted, { marginBottom: 0 }]}>Message</Text>
+                    <Text
+                      style={[
+                        s.muted,
+                        { marginBottom: 0 },
+                        overCharLimit && { color: '#FF9E9E' },
+                      ]}
+                    >
+                      {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
+                      {splitting
+                        ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
+                        : ''}
+                    </Text>
+                  </View>
+                  <TextInput
+                    value={mainText}
+                    onChangeText={(v) =>
+                      setF((old) =>
+                        type === 'Embed' ? { ...old, above: v } : { ...old, body: v }
+                      )
+                    }
+                    multiline
+                    textAlignVertical="top"
+                    placeholder="Write a message..."
+                    placeholderTextColor={c.muted}
+                    style={[s.input, { minHeight: 112, marginBottom: 0 }]}
                   />
                 </View>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <Text style={s.text}>Suppress link embeds</Text>
-                  <Switch
-                    value={!!f.noPreview}
-                    onValueChange={(v) => {
-                      setF((old) => ({ ...old, noPreview: v }));
-                    }}
-                    trackColor={{ true: c.accent }}
-                  />
+              ) : (
+                <View style={s.card}>
+                  <Text style={s.medium}>Components V2 Mode Active</Text>
+                  <Text style={[s.muted, { marginBottom: 0 }]}>
+                    Tap the Components tile below to edit your layout blocks.
+                  </Text>
+                </View>
+              )}
+
+              {/* Symmetrical 2x3 Configuration Grid */}
+              <View style={{ gap: 8, marginBottom: 10 }}>
+                {/* Row 1: Attachments | Mentions */}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    onTouchEnd={markInsidePanel}
+                    onPress={() => toggleOption('attachments')}
+                    style={[
+                      s.tile,
+                      (openOption === 'attachments' || files.length > 0) && s.tileActive,
+                    ]}
+                  >
+                    <Text style={s.medium}>Attachments</Text>
+                    <Text
+                      style={[
+                        s.smallMedium,
+                        { color: files.length > 0 ? c.accent : c.muted },
+                      ]}
+                    >
+                      {files.length}/10
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    onPress={() => setMentions((v) => !v)}
+                    style={[s.tile, mentions && s.tileActive]}
+                  >
+                    <Text style={s.medium}>Mentions</Text>
+                    <Text style={[s.smallMedium, { color: mentions ? c.accent : c.muted }]}>
+                      {mentions ? 'On' : 'Off'}
+                    </Text>
+                  </PressScale>
+                </View>
+
+                {/* Row 2: Split | Flags */}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    onPress={() => setSplitEnabled((v) => !v)}
+                    disabled={!!editing}
+                    style={[s.tile, splitting && s.tileActive, editing && s.tileDisabled]}
+                  >
+                    <Text style={s.medium}>Split</Text>
+                    <Text style={[s.smallMedium, { color: splitting ? c.accent : c.muted }]}>
+                      {splitting ? 'On' : 'Off'}
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    onTouchEnd={markInsidePanel}
+                    onPress={() => toggleOption('flags')}
+                    style={[s.tile, (openOption === 'flags' || flagsActive) && s.tileActive]}
+                  >
+                    <Text style={s.medium}>Flags</Text>
+                    <Text style={[s.smallMedium, { color: flagsActive ? c.accent : c.muted }]}>
+                      {flagsActive ? 'On' : 'Off'}
+                    </Text>
+                  </PressScale>
+                </View>
+
+                {/* Row 3: Embed | Components */}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={type === 'Components'}
+                    onPress={openEmbedWindow}
+                    style={[
+                      s.tile,
+                      type === 'Embed' && s.tileActive,
+                      type === 'Components' && s.tileDisabled,
+                    ]}
+                  >
+                    <Text style={s.medium}>Embed</Text>
+                    <Text
+                      style={[
+                        s.smallMedium,
+                        { color: type === 'Embed' ? c.accent : c.muted },
+                      ]}
+                    >
+                      {type === 'Embed' ? 'Enabled' : 'Off'}
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={type === 'Embed'}
+                    onPress={openComponentsWindow}
+                    style={[
+                      s.tile,
+                      type === 'Components' && s.tileActive,
+                      type === 'Embed' && s.tileDisabled,
+                    ]}
+                  >
+                    <Text style={s.medium}>Components</Text>
+                    <Text
+                      style={[
+                        s.smallMedium,
+                        { color: type === 'Components' ? c.accent : c.muted },
+                      ]}
+                    >
+                      {type === 'Components' ? 'Enabled' : 'Off'}
+                    </Text>
+                  </PressScale>
                 </View>
               </View>
-            ) : null}
-          </View>
-        ) : null}
+
+              {/* Expanded Attachments Card */}
+              {openOption === 'attachments' ? (
+                <View onTouchEnd={markInsidePanel} style={s.card}>
+                  <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        compact
+                        quiet
+                        icon="image"
+                        title="Photos"
+                        disabled={files.length >= 10}
+                        onPress={() => {
+                          pickPhotos();
+                        }}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        compact
+                        quiet
+                        icon="file"
+                        title="Files"
+                        disabled={files.length >= 10}
+                        onPress={() => {
+                          pickFiles();
+                        }}
+                      />
+                    </View>
+                  </View>
+
+                  {files.length === 0 ? (
+                    <Text style={[s.muted, { marginBottom: 0 }]}>
+                      No files attached (up to 10).
+                    </Text>
+                  ) : (
+                    files.map((file) => (
+                      <View
+                        key={file.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingVertical: 6,
+                          borderTopWidth: 1,
+                          borderColor: c.border,
+                        }}
+                      >
+                        <Text numberOfLines={1} style={[s.text, { flex: 1, paddingRight: 8 }]}>
+                          {file.name}
+                        </Text>
+                        <Pressable
+                          onPress={() => {
+                            easeLayout();
+                            setFiles((prev) => prev.filter((x) => x.id !== file.id));
+                          }}
+                          style={{ padding: 4 }}
+                        >
+                          <Feather name="x" size={16} color={c.danger} />
+                        </Pressable>
+                      </View>
+                    ))
+                  )}
+                </View>
+              ) : null}
+
+              {/* Expanded Flags Card */}
+              {openOption === 'flags' ? (
+                <View onTouchEnd={markInsidePanel} style={s.card}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={s.text}>Silent message</Text>
+                    <Switch
+                      value={!!f.silent}
+                      onValueChange={(v) => {
+                        setF((old) => ({ ...old, silent: v }));
+                      }}
+                      trackColor={{ true: c.accent }}
+                    />
+                  </View>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <Text style={s.text}>Suppress link embeds</Text>
+                    <Switch
+                      value={!!f.noPreview}
+                      onValueChange={(v) => {
+                        setF((old) => ({ ...old, noPreview: v }));
+                      }}
+                      trackColor={{ true: c.accent }}
+                    />
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+        </SlideView>
       </ScrollView>
 
       {/* Persistent Fixed Bottom Bar */}
@@ -1348,66 +1379,60 @@ export function Compose({
       />
 
       {/* Save Message Title Modal */}
-      <Modal
+      <CenterModal
         visible={saveModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSaveModalOpen(false)}
+        onClose={() => setSaveModalOpen(false)}
+        padding={20}
       >
-        <View style={{ flex: 1, backgroundColor: '#000B', justifyContent: 'center', padding: 20 }}>
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
-            <Field
-              label="Title"
-              value={saveNameDraft}
-              onChangeText={setSaveNameDraft}
-              placeholder="e.g. Weekly Announcement"
-            />
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-              <View style={{ flex: 1 }}>
-                <Button quiet title="Cancel" onPress={() => setSaveModalOpen(false)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Save" onPress={confirmSaveMessage} />
-              </View>
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
+          <Field
+            label="Title"
+            value={saveNameDraft}
+            onChangeText={setSaveNameDraft}
+            placeholder="e.g. Weekly Announcement"
+          />
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+            <View style={{ flex: 1 }}>
+              <Button quiet title="Cancel" onPress={() => setSaveModalOpen(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Save" onPress={confirmSaveMessage} />
             </View>
           </View>
         </View>
-      </Modal>
+      </CenterModal>
 
       {/* Import JSON Modal */}
-      <Modal
+      <CenterModal
         visible={importModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setImportModalOpen(false)}
+        onClose={() => setImportModalOpen(false)}
+        padding={20}
       >
-        <View style={{ flex: 1, backgroundColor: '#000B', justifyContent: 'center', padding: 20 }}>
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
-            <Text style={s.muted}>Paste Discord or Discohook message JSON below:</Text>
-            <TextInput
-              value={importDraft}
-              onChangeText={setImportDraft}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-              textAlignVertical="top"
-              placeholder='{"content": "Hello"}'
-              placeholderTextColor={c.muted}
-              style={[s.input, { fontFamily: FONT.mono, fontSize: 12, minHeight: 160 }]}
-            />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Load JSON" onPress={handleJsonImportApply} />
-              </View>
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
+          <Text style={s.muted}>JSON</Text>
+          <TextInput
+            value={importDraft}
+            onChangeText={setImportDraft}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+            textAlignVertical="top"
+            placeholder='{"content": "Hello"}'
+            placeholderTextColor={c.muted}
+            style={[s.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Load JSON" onPress={handleJsonImportApply} />
             </View>
           </View>
         </View>
-      </Modal>
+      </CenterModal>
     </View>
   );
 }
@@ -1522,6 +1547,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
       const info = await verifyWebhookUrl(cleanUrl);
       channelId = info?.channel_id || '';
     } catch {}
+    easeLayout();
     const nextHooks = [
       ...(d.webhooks || []),
       { id: `${Date.now()}`, name: label, url: cleanUrl, channelId },
@@ -1533,6 +1559,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
   };
 
   const removeWebhook = (id) => {
+    easeLayout();
     const nextHooks = (d.webhooks || []).filter((h) => h.id !== id);
     setD({ ...d, webhooks: nextHooks, webhook: nextHooks[0]?.url || '' });
   };
@@ -1681,7 +1708,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
             />
           </View>
           <Field
-            label="Max split parts (1–50)"
+            label="Max split parts"
             value={String(d.split?.maxParts || 10)}
             keyboardType="number-pad"
             onChangeText={(v) =>

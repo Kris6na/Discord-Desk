@@ -1,5 +1,5 @@
-import { View, Text, Switch, Pressable } from 'react-native';
-import { Field, Button, Section, s, c, FONT } from './ui';
+import { View, Text, Switch } from 'react-native';
+import { Field, Button, Section, SegmentedTabs, s, c, SIZE } from './ui';
 import List from './list';
 import ColorField from './color';
 
@@ -12,7 +12,7 @@ const input = (obj, set) => (k, label, extra) => (
   />
 );
 
-const ToggleRow = ({ label, sublabel, value, onValueChange }) => (
+const ToggleRow = ({ label, value, onValueChange }) => (
   <View
     style={{
       flexDirection: 'row',
@@ -27,10 +27,7 @@ const ToggleRow = ({ label, sublabel, value, onValueChange }) => (
       marginBottom: 8,
     }}
   >
-    <View style={{ flex: 1, paddingRight: 10 }}>
-      <Text style={s.text}>{label}</Text>
-      {sublabel ? <Text style={[s.muted, { marginBottom: 0 }]}>{sublabel}</Text> : null}
-    </View>
+    <Text style={[s.text, { flex: 1, paddingRight: 10 }]}>{label}</Text>
     <Switch
       value={!!value}
       onValueChange={onValueChange}
@@ -82,7 +79,10 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
             </Section>
             <Section title="Body" start>
               {f('title', 'Title', { maxLength: 256 })}
-              {f('body', 'Description', { ...long, ...(autoSplit ? {} : { maxLength: 4096 }) })}
+              {f('body', 'Description', {
+                ...long,
+                ...(autoSplit ? {} : { maxLength: 4096 }),
+              })}
               {f('url', 'Title link')}
               <ColorField value={e.color} onChange={(v) => set('color', v)} />
             </Section>
@@ -98,8 +98,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                     {input(x, put)('name', 'Name', { maxLength: 256 })}
                     {input(x, put)('value', 'Value', { ...long, maxLength: 1024 })}
                     <ToggleRow
-                      label="Inline field"
-                      sublabel="Place side-by-side with adjacent fields"
+                      label="Inline"
                       value={x.inline}
                       onValueChange={(v) => put('inline', v)}
                     />
@@ -108,10 +107,10 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               />
             </Section>
             <Section title="Images" start={imageFiles.length > 0}>
-              {f('images', 'Image URLs, one per line (up to 4)', { multiline: true })}
+              {f('images', 'Image URLs', { multiline: true })}
               <AttachmentChips
                 imageFiles={imageFiles}
-                label="Insert attached photo into Embed Images:"
+                label="Attached photos"
                 onPick={(ref) =>
                   set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)
                 }
@@ -119,7 +118,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               {f('thumb', 'Thumbnail URL')}
               <AttachmentChips
                 imageFiles={imageFiles}
-                label="Use attached photo as Thumbnail:"
+                label="Attached photos"
                 onPick={(ref) => set('thumb', ref)}
               />
             </Section>
@@ -170,9 +169,9 @@ const outer = [
 ];
 
 const sides = [
-  ['', 'None'],
-  ['thumb', 'Thumbnail'],
-  ['button', 'Link button'],
+  { value: '', label: 'None' },
+  { value: 'thumb', label: 'Thumbnail' },
+  { value: 'button', label: 'Link button' },
 ];
 
 export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
@@ -193,8 +192,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
             <View>
               <ColorField value={x.color} onChange={(v) => put('color', v)} />
               <ToggleRow
-                label="Mark as spoiler"
-                sublabel="Blur container contents until clicked"
+                label="Spoiler"
                 value={x.spoiler}
                 onValueChange={(v) => put('spoiler', v)}
               />
@@ -223,10 +221,10 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
         if (x.kind === 'Gallery') {
           return (
             <View>
-              {f('images', 'Image URLs, one per line', { multiline: true })}
+              {f('images', 'Image URLs', { multiline: true })}
               <AttachmentChips
                 imageFiles={imageFiles}
-                label="Insert attached photo into Gallery:"
+                label="Attached photos"
                 onPick={(ref) =>
                   put('images', x.images ? `${x.images.trim()}\n${ref}` : ref)
                 }
@@ -234,7 +232,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
             </View>
           );
         }
-        if (x.kind === 'Buttons') return f('buttons', 'One button per line', buttonsHint);
+        if (x.kind === 'Buttons') return f('buttons', 'Buttons', buttonsHint);
         if (x.kind === 'Separator') {
           return (
             <View>
@@ -253,53 +251,28 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
         }
         return (
           <View>
-            {f('text', 'Content', { ...long, ...(autoSplit ? {} : { maxLength: 4000 }) })}
+            {f('text', 'Content', {
+              ...long,
+              ...(autoSplit ? {} : { maxLength: 4000 }),
+            })}
             <Text style={s.muted}>Side Accessory</Text>
-            <View
-              style={{
-                flexDirection: 'row',
-                backgroundColor: c.bg,
-                borderRadius: 10,
-                borderWidth: 1,
-                borderColor: c.border,
-                padding: 3,
-                marginBottom: 10,
-              }}
-            >
-              {sides.map(([v, label]) => {
-                const active = (x.side || '') === v;
-                return (
-                  <Pressable
-                    key={label}
-                    onPress={() => put('side', v)}
-                    style={{
-                      flex: 1,
-                      height: 32,
-                      borderRadius: 7,
-                      backgroundColor: active ? c.accent : 'transparent',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontFamily: FONT.medium,
-                        fontSize: 12,
-                        color: active ? '#0D1418' : c.text,
-                      }}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedTabs
+              options={sides}
+              value={x.side || ''}
+              onChange={(v) => put('side', v)}
+              height={32}
+              bg={c.bg}
+              radius={10}
+              innerRadius={7}
+              fontSize={SIZE.small}
+              style={{ marginBottom: 10 }}
+            />
             {x.side === 'thumb' && (
               <>
                 {f('thumb', 'Thumbnail URL')}
                 <AttachmentChips
                   imageFiles={imageFiles}
-                  label="Use attached photo as Thumbnail:"
+                  label="Attached photos"
                   onPick={(ref) => put('thumb', ref)}
                 />
               </>

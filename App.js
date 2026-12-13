@@ -3,7 +3,6 @@ import {
   ScrollView,
   View,
   Text,
-  Pressable,
   BackHandler,
   Alert,
   KeyboardAvoidingView,
@@ -20,7 +19,7 @@ import { Compose, Settings } from './screens';
 import { SavedMessagesWindow, EditHistoryWindow } from './windows';
 import { fromMessage } from './load';
 import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
-import { c, s, FONT, BTN_HEIGHT } from './ui';
+import { c, s, BTN_HEIGHT, PressScale, SlideView } from './ui';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
@@ -46,6 +45,7 @@ export default function App() {
   });
 
   const [page, setPage] = useState('home'); // 'home' | 'compose' | 'edit' | 'saved' | 'settings'
+  const [navDir, setNavDir] = useState(1);
   const [cfg, setCfg] = useState(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [initialLoad, setInitialLoad] = useState(null);
@@ -53,6 +53,11 @@ export default function App() {
   const [savedItems, setSavedItems] = useState([]);
   const [sentHistory, setSentHistory] = useState([]);
   const [loadingHistoryId, setLoadingHistoryId] = useState('');
+
+  const navigate = useCallback((nextPage, dir = 1) => {
+    setNavDir(dir);
+    setPage(nextPage);
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -99,7 +104,7 @@ export default function App() {
             style: 'destructive',
             onPress: () => {
               setSettingsDirty(false);
-              setPage('home');
+              navigate('home', -1);
             },
           },
         ]
@@ -107,8 +112,8 @@ export default function App() {
       return;
     }
     setSettingsDirty(false);
-    setPage('home');
-  }, [page, settingsDirty]);
+    navigate('home', -1);
+  }, [page, settingsDirty, navigate]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -138,7 +143,7 @@ export default function App() {
 
   const handleLoadSaved = (item) => {
     setInitialLoad({ kind: 'saved', item });
-    setPage('compose');
+    navigate('compose', 1);
   };
 
   const handleDeleteSaved = async (id) => {
@@ -178,7 +183,7 @@ export default function App() {
           threadId: item.threadId || '',
         },
       });
-      setPage('compose');
+      navigate('compose', 1);
     } catch (e) {
       Alert.alert('Could not load message', e.message);
     } finally {
@@ -238,102 +243,102 @@ export default function App() {
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {/* Each page other than home scrolls itself so its top bar stays put */}
-          {page === 'home' ? (
-          <ScrollView
-            contentContainerStyle={{ padding: 18, paddingBottom: 42, flexGrow: 1 }}
-            keyboardShouldPersistTaps="handled"
-          >
-              <View>
-                <Text style={{ fontFamily: FONT.medium, fontSize: 24, color: c.text, marginBottom: 4 }}>
-                  Discord Desk
-                </Text>
-                <Text style={[s.muted, { marginBottom: 18 }]}>
-                  Mobile Discord bot & webhook studio
-                </Text>
+          <SlideView transitionKey={page} direction={navDir} style={{ flex: 1 }}>
+            {/* Each page other than home scrolls itself so its top bar stays put */}
+            {page === 'home' ? (
+              <ScrollView
+                contentContainerStyle={{ padding: 18, paddingBottom: 42, flexGrow: 1 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                <View>
+                  <Text style={[s.title, { marginBottom: 4 }]}>Discord Desk</Text>
+                  <Text style={[s.muted, { marginBottom: 18 }]}>
+                    Mobile Discord bot & webhook studio
+                  </Text>
 
-                {menuItems.map((item) => (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => {
-                      if (item.id === 'compose') setInitialLoad(null);
-                      setPage(item.id);
-                    }}
-                    style={({ pressed }) => [
-                      s.card,
-                      item.accent && {
-                        borderLeftWidth: 4,
-                        borderLeftColor: c.accent,
-                      },
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                      <View
-                        style={{
-                          width: BTN_HEIGHT,
-                          height: BTN_HEIGHT,
-                          borderRadius: 10,
-                          backgroundColor: item.accent ? '#19292D' : c.cardAlt,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Feather
-                          name={item.icon}
-                          size={20}
-                          color={item.accent ? c.accent : c.text}
-                        />
+                  {menuItems.map((item) => (
+                    <PressScale
+                      key={item.id}
+                      onPress={() => {
+                        if (item.id === 'compose') setInitialLoad(null);
+                        navigate(item.id, 1);
+                      }}
+                      style={({ pressed }) => [
+                        s.card,
+                        item.accent && {
+                          borderLeftWidth: 4,
+                          borderLeftColor: c.accent,
+                        },
+                        pressed && { opacity: 0.88 },
+                      ]}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                        <View
+                          style={{
+                            width: BTN_HEIGHT,
+                            height: BTN_HEIGHT,
+                            borderRadius: 10,
+                            backgroundColor: item.accent ? '#19292D' : c.cardAlt,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Feather
+                            name={item.icon}
+                            size={20}
+                            color={item.accent ? c.accent : c.text}
+                          />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.medium}>{item.title}</Text>
+                          <Text style={[s.muted, { marginBottom: 0 }]}>{item.subtitle}</Text>
+                        </View>
+                        <Feather name="chevron-right" size={18} color={c.muted} />
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.title}>{item.title}</Text>
-                        <Text style={[s.muted, { marginBottom: 0 }]}>{item.subtitle}</Text>
-                      </View>
-                      <Feather name="chevron-right" size={18} color={c.muted} />
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-          </ScrollView>
-          ) : null}
+                    </PressScale>
+                  ))}
+                </View>
+              </ScrollView>
+            ) : null}
 
-          {page === 'compose' ? (
-            <Compose
-              cfg={cfg}
-              onSaveCfg={saveCfg}
-              onBackHome={goHome}
-              initialLoad={initialLoad}
-              onClearInitialLoad={() => setInitialLoad(null)}
-            />
-          ) : null}
+            {page === 'compose' ? (
+              <Compose
+                cfg={cfg}
+                onSaveCfg={saveCfg}
+                onBackHome={goHome}
+                initialLoad={initialLoad}
+                onClearInitialLoad={() => setInitialLoad(null)}
+              />
+            ) : null}
 
-          {page === 'saved' ? (
-            <SavedMessagesWindow
-              items={savedItems}
-              onUse={handleLoadSaved}
-              onDelete={handleDeleteSaved}
-              onBack={goHome}
-            />
-          ) : null}
+            {page === 'saved' ? (
+              <SavedMessagesWindow
+                items={savedItems}
+                onUse={handleLoadSaved}
+                onDelete={handleDeleteSaved}
+                onBack={goHome}
+              />
+            ) : null}
 
-          {page === 'edit' ? (
-            <EditHistoryWindow
-              history={sentHistory}
-              loadingId={loadingHistoryId}
-              onPick={handlePickSentHistory}
-              onClear={handleClearHistory}
-              onBack={goHome}
-            />
-          ) : null}
+            {page === 'edit' ? (
+              <EditHistoryWindow
+                history={sentHistory}
+                loadingId={loadingHistoryId}
+                onPick={handlePickSentHistory}
+                onClear={handleClearHistory}
+                onBack={goHome}
+              />
+            ) : null}
 
-          {page === 'settings' ? (
-            <Settings
-              cfg={cfg}
-              save={saveCfg}
-              onBackHome={goHome}
-              onDirtyChange={setSettingsDirty}
-            />
-          ) : null}
+            {page === 'settings' ? (
+              <Settings
+                cfg={cfg}
+                save={saveCfg}
+                onBackHome={goHome}
+                onDirtyChange={setSettingsDirty}
+              />
+            ) : null}
+          </SlideView>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>

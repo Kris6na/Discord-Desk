@@ -1,6 +1,26 @@
-import { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
+import { useState, useEffect, useRef } from 'react';
+import {
+  View,
+  Text,
+  TextInput,
+  Pressable,
+  StyleSheet,
+  Animated,
+  Easing,
+  LayoutAnimation,
+  Platform,
+  UIManager,
+  Modal,
+} from 'react-native';
 import { Feather } from '@expo/vector-icons';
+
+if (
+  Platform.OS === 'android' &&
+  UIManager.setLayoutAnimationEnabledExperimental &&
+  !global?.nativeFabricUIManager
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 export const BTN_HEIGHT = 48; // main actions and menu tiles
 export const BTN_SMALL = 38; // buttons inside menus, editors and toolbars
@@ -27,6 +47,37 @@ export const FONT = {
 
 export const fonts = FONT;
 
+// Strict 3-size typographic scale (Regular & Medium)
+export const SIZE = {
+  title: 18,
+  body: 14,
+  small: 12,
+};
+
+export const MOTION = {
+  fast: 160,
+  normal: 200,
+  easeOut: Easing.out(Easing.cubic),
+  easeInOut: Easing.inOut(Easing.cubic),
+};
+
+export function easeLayout(duration = 190) {
+  LayoutAnimation.configureNext({
+    duration,
+    create: {
+      type: LayoutAnimation.Types.easeInEaseOut,
+      property: LayoutAnimation.Properties.opacity,
+    },
+    update: {
+      type: LayoutAnimation.Types.easeInEaseOut,
+    },
+    delete: {
+      type: LayoutAnimation.Types.easeInEaseOut,
+      property: LayoutAnimation.Properties.opacity,
+    },
+  });
+}
+
 export const s = StyleSheet.create({
   screen: {
     flex: 1,
@@ -34,28 +85,43 @@ export const s = StyleSheet.create({
   },
   title: {
     fontFamily: FONT.medium,
-    fontSize: 18,
+    fontSize: SIZE.title,
+    color: c.text,
+  },
+  titleRegular: {
+    fontFamily: FONT.regular,
+    fontSize: SIZE.title,
     color: c.text,
   },
   text: {
     fontFamily: FONT.regular,
-    fontSize: 14,
+    fontSize: SIZE.body,
     color: c.text,
   },
   medium: {
     fontFamily: FONT.medium,
-    fontSize: 14,
+    fontSize: SIZE.body,
     color: c.text,
   },
   muted: {
     fontFamily: FONT.regular,
-    fontSize: 12,
+    fontSize: SIZE.small,
     color: c.muted,
     marginBottom: 4,
   },
+  small: {
+    fontFamily: FONT.regular,
+    fontSize: SIZE.small,
+    color: c.text,
+  },
+  smallMedium: {
+    fontFamily: FONT.medium,
+    fontSize: SIZE.small,
+    color: c.text,
+  },
   mono: {
     fontFamily: FONT.mono,
-    fontSize: 12,
+    fontSize: SIZE.small,
     color: c.text,
   },
   card: {
@@ -68,7 +134,7 @@ export const s = StyleSheet.create({
   },
   input: {
     fontFamily: FONT.regular,
-    fontSize: 14,
+    fontSize: SIZE.body,
     color: c.text,
     backgroundColor: c.bg,
     borderWidth: 1,
@@ -100,7 +166,7 @@ export const s = StyleSheet.create({
   },
   btnText: {
     fontFamily: FONT.medium,
-    fontSize: 14,
+    fontSize: SIZE.body,
     color: '#0D1418',
   },
   btnQuietText: {
@@ -130,9 +196,374 @@ export const s = StyleSheet.create({
   },
 });
 
-export function Button({ title, onPress, quiet, danger, disabled, icon, style, textStyle, compact }) {
+export function PressScale({
+  onPress,
+  onTouchEnd,
+  disabled,
+  style,
+  containerStyle,
+  accessibilityLabel,
+  scaleTo = 0.97,
+  children,
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const handlePressIn = () => {
+    if (disabled) return;
+    Animated.timing(scale, {
+      toValue: scaleTo,
+      duration: 90,
+      easing: MOTION.easeOut,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scale, {
+      toValue: 1,
+      friction: 8,
+      tension: 260,
+      useNativeDriver: true,
+    }).start();
+  };
+
   return (
-    <Pressable
+    <Animated.View style={[containerStyle, { transform: [{ scale }] }]}>
+      <Pressable
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        onTouchEnd={onTouchEnd}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        disabled={disabled}
+        style={style}
+      >
+        {children}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export function SegmentedTabs({
+  options,
+  value,
+  onChange,
+  height = 38,
+  bg = c.card,
+  radius = 12,
+  innerRadius = 9,
+  fontSize = SIZE.body,
+  style,
+}) {
+  const [width, setWidth] = useState(0);
+  const slideX = useRef(new Animated.Value(0)).current;
+  const initialized = useRef(false);
+
+  const normalized = options.map((opt) =>
+    typeof opt === 'string' ? { value: opt, label: opt } : opt
+  );
+  const activeIndex = Math.max(
+    0,
+    normalized.findIndex((o) => o.value === value)
+  );
+  const innerWidth = Math.max(0, width - 6);
+  const tabWidth = normalized.length ? innerWidth / normalized.length : 0;
+
+  useEffect(() => {
+    if (tabWidth <= 0) return;
+    const target = activeIndex * tabWidth;
+    if (!initialized.current) {
+      slideX.setValue(target);
+      initialized.current = true;
+      return;
+    }
+    Animated.timing(slideX, {
+      toValue: target,
+      duration: MOTION.fast,
+      easing: MOTION.easeOut,
+      useNativeDriver: true,
+    }).start();
+  }, [activeIndex, tabWidth, slideX]);
+
+  return (
+    <View
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={[
+        {
+          flexDirection: 'row',
+          backgroundColor: bg,
+          borderRadius: radius,
+          borderWidth: 1,
+          borderColor: c.border,
+          padding: 3,
+          position: 'relative',
+        },
+        style,
+      ]}
+    >
+      {tabWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 3,
+            top: 3,
+            bottom: 3,
+            width: tabWidth,
+            borderRadius: innerRadius,
+            backgroundColor: c.accent,
+            transform: [{ translateX: slideX }],
+          }}
+        />
+      ) : null}
+      {normalized.map((opt) => {
+        const active = opt.value === value;
+        return (
+          <Pressable
+            key={opt.label}
+            onPress={() => onChange(opt.value)}
+            style={{
+              flex: 1,
+              height,
+              borderRadius: innerRadius,
+              backgroundColor: tabWidth <= 0 && active ? c.accent : 'transparent',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text
+              numberOfLines={1}
+              style={{
+                fontFamily: FONT.medium,
+                fontSize,
+                color: active ? '#0D1418' : c.text,
+              }}
+            >
+              {opt.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function SlideView({
+  transitionKey,
+  direction = 1,
+  duration = MOTION.normal,
+  style,
+  children,
+}) {
+  const anim = useRef(new Animated.Value(1)).current;
+  const first = useRef(true);
+
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration,
+      easing: MOTION.easeOut,
+      useNativeDriver: true,
+    }).start();
+  }, [transitionKey, duration, anim]);
+
+  const translateX = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [direction * 14, 0],
+  });
+
+  return (
+    <Animated.View
+      style={[
+        style,
+        {
+          opacity: anim,
+          transform: direction ? [{ translateX }] : [],
+        },
+      ]}
+    >
+      {children}
+    </Animated.View>
+  );
+}
+
+export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
+  const [mounted, setMounted] = useState(visible);
+  const backdrop = useRef(new Animated.Value(0)).current;
+  const slide = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      backdrop.setValue(0);
+      slide.setValue(0);
+      Animated.parallel([
+        Animated.timing(backdrop, {
+          toValue: 1,
+          duration: MOTION.fast,
+          easing: MOTION.easeOut,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slide, {
+          toValue: 1,
+          duration: MOTION.normal,
+          easing: MOTION.easeOut,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (mounted) {
+      Animated.parallel([
+        Animated.timing(backdrop, {
+          toValue: 0,
+          duration: MOTION.fast,
+          easing: MOTION.easeInOut,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slide, {
+          toValue: 0,
+          duration: MOTION.fast,
+          easing: MOTION.easeInOut,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+  }, [visible, mounted, backdrop, slide]);
+
+  if (!mounted) return null;
+
+  const translateY = slide.interpolate({
+    inputRange: [0, 1],
+    outputRange: [280, 0],
+  });
+
+  return (
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+        <Animated.View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: '#000B',
+            opacity: backdrop,
+          }}
+        >
+          <Pressable style={{ flex: 1 }} onPress={onClose} />
+        </Animated.View>
+
+        <Animated.View
+          style={{
+            backgroundColor: c.card,
+            borderTopLeftRadius: 20,
+            borderTopRightRadius: 20,
+            borderTopWidth: 1,
+            borderLeftWidth: 1,
+            borderRightWidth: 1,
+            borderColor: c.border,
+            paddingHorizontal: 18,
+            paddingTop: 10,
+            paddingBottom: 22,
+            maxHeight,
+            transform: [{ translateY }],
+          }}
+        >
+          <View
+            style={{
+              width: 40,
+              height: 4,
+              borderRadius: 2,
+              backgroundColor: c.border,
+              alignSelf: 'center',
+              marginBottom: 12,
+            }}
+          />
+          {children}
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+export function CenterModal({ visible, onClose, padding = 18, children }) {
+  const [mounted, setMounted] = useState(visible);
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      anim.setValue(0);
+      Animated.timing(anim, {
+        toValue: 1,
+        duration: MOTION.fast + 20,
+        easing: MOTION.easeOut,
+        useNativeDriver: true,
+      }).start();
+    } else if (mounted) {
+      Animated.timing(anim, {
+        toValue: 0,
+        duration: MOTION.fast - 10,
+        easing: MOTION.easeInOut,
+        useNativeDriver: true,
+      }).start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+  }, [visible, mounted, anim]);
+
+  if (!mounted) return null;
+
+  const scale = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.94, 1],
+  });
+
+  return (
+    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: 'center', padding }}>
+        <Animated.View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: '#000B',
+            opacity: anim,
+          }}
+        >
+          <Pressable style={{ flex: 1 }} onPress={onClose} />
+        </Animated.View>
+
+        <Animated.View style={{ opacity: anim, transform: [{ scale }] }}>
+          {children}
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+export function Button({
+  title,
+  onPress,
+  quiet,
+  danger,
+  disabled,
+  icon,
+  style,
+  textStyle,
+  compact,
+}) {
+  return (
+    <PressScale
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
@@ -141,7 +572,7 @@ export function Button({ title, onPress, quiet, danger, disabled, icon, style, t
         quiet && s.btnQuiet,
         danger && s.btnDanger,
         disabled && { opacity: 0.42 },
-        pressed && !disabled && { opacity: 0.82 },
+        pressed && !disabled && { opacity: 0.88 },
         style,
       ]}
     >
@@ -165,17 +596,27 @@ export function Button({ title, onPress, quiet, danger, disabled, icon, style, t
           {title}
         </Text>
       ) : null}
-    </Pressable>
+    </PressScale>
   );
 }
 
-export function IconButton({ icon, onPress, disabled, active, danger, accessibilityLabel, style, compact }) {
+export function IconButton({
+  icon,
+  onPress,
+  disabled,
+  active,
+  danger,
+  accessibilityLabel,
+  style,
+  compact,
+}) {
   const size = compact ? BTN_SMALL : BTN_HEIGHT;
   return (
-    <Pressable
+    <PressScale
       accessibilityLabel={accessibilityLabel}
       onPress={onPress}
       disabled={disabled}
+      scaleTo={0.93}
       style={({ pressed }) => [
         {
           width: size,
@@ -186,7 +627,7 @@ export function IconButton({ icon, onPress, disabled, active, danger, accessibil
           borderColor: danger ? c.danger : active ? c.accent : c.border,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: disabled ? 0.38 : pressed ? 0.8 : 1,
+          opacity: disabled ? 0.38 : pressed ? 0.86 : 1,
         },
         style,
       ]}
@@ -196,13 +637,13 @@ export function IconButton({ icon, onPress, disabled, active, danger, accessibil
         size={18}
         color={danger ? '#FF9E9E' : active ? c.accent : c.text}
       />
-    </Pressable>
+    </PressScale>
   );
 }
 
 export function Field({ label, value, onChangeText, style, ...rest }) {
   return (
-    <View style={{ marginBottom: 4 }}>
+    <View>
       {label ? <Text style={s.muted}>{label}</Text> : null}
       <TextInput
         value={value}
@@ -217,10 +658,14 @@ export function Field({ label, value, onChangeText, style, ...rest }) {
 
 export function Section({ title, children, start }) {
   const [open, setOpen] = useState(!!start);
+  const toggle = () => {
+    easeLayout();
+    setOpen((v) => !v);
+  };
   return (
     <View style={s.card}>
       <Pressable
-        onPress={() => setOpen(!open)}
+        onPress={toggle}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
@@ -228,10 +673,7 @@ export function Section({ title, children, start }) {
           paddingVertical: 2,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-          <Feather name={open ? 'chevron-down' : 'chevron-right'} size={16} color={c.muted} />
-          <Text style={s.medium}>{title}</Text>
-        </View>
+        <Text style={s.medium}>{title}</Text>
         <View
           style={{
             paddingHorizontal: 8,
@@ -243,7 +685,7 @@ export function Section({ title, children, start }) {
           <Text
             style={{
               fontFamily: FONT.medium,
-              fontSize: 11,
+              fontSize: SIZE.small,
               color: open ? '#0D1418' : c.muted,
             }}
           >
@@ -251,7 +693,7 @@ export function Section({ title, children, start }) {
           </Text>
         </View>
       </Pressable>
-      {open ? <View style={{ marginTop: 12 }}>{children}</View> : null}
+      {open ? <View style={{ marginTop: 10 }}>{children}</View> : null}
     </View>
   );
 }
