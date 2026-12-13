@@ -21,7 +21,7 @@ function Card({ item, title, actions, children }) {
   return (
     <View
       style={{
-        backgroundColor: open ? c.cardOpen : c.card,
+        backgroundColor: open ? c.cardAlt : c.card,
         borderWidth: 1,
         borderColor: open ? c.accent : c.border,
         borderLeftWidth: 4,
@@ -48,7 +48,7 @@ function Card({ item, title, actions, children }) {
             size={15}
             color={open ? c.accent : c.muted}
           />
-          <Text numberOfLines={1} style={[s.heading, { flex: 1 }]}>
+          <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
             {title}
           </Text>
         </Pressable>

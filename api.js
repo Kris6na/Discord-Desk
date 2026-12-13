@@ -1,6 +1,3 @@
-export const DEFAULT_GEMINI_PRIMARY = 'gemini-4-hydrogen';
-export const DEFAULT_GEMINI_FALLBACK = 'gemini-3.5-flash-lite';
-
 export const DEFAULT_SPLIT = {
   enabled: false,
   boundary: 'paragraph',
@@ -27,13 +24,9 @@ export const DEFAULT_CFG = {
   defaultMentions: false,
   defaultSilent: false,
   defaultNoPreview: false,
-  confirmSend: true,
   autoSaveDraft: true,
   compressPhotos: true,
   split: { ...DEFAULT_SPLIT },
-  geminiKey: '',
-  geminiPrimary: DEFAULT_GEMINI_PRIMARY,
-  geminiFallback: DEFAULT_GEMINI_FALLBACK,
 };
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -780,41 +773,4 @@ export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
     if (err) return parts.length > 1 ? `Part ${idx + 1}: ${err}` : err;
   }
   return '';
-}
-
-export const GEMINI_MODELS = [
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', hint: 'Balanced & fast' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', hint: 'Fastest & lowest cost' },
-  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', hint: 'Standard Flash' },
-  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', hint: 'High quality' },
-  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', hint: 'Deepest reasoning' },
-];
-
-export async function fetchGeminiModels(apiKey) {
-  const clean = (apiKey || '').trim();
-  if (!clean) throw new Error('Enter a Gemini API key first.');
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
-    headers: { 'x-goog-api-key': clean },
-  });
-  const text = await res.text();
-  if (!res.ok) {
-    let detail = text.slice(0, 180);
-    try {
-      const j = JSON.parse(text);
-      if (j?.error?.message) detail = j.error.message;
-    } catch {}
-    throw new Error(`${res.status}: ${detail}`);
-  }
-  const data = text ? JSON.parse(text) : {};
-  return (data.models || [])
-    .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
-    .map((m) => {
-      const id = (m.name || '').replace(/^models\//, '');
-      return { id, label: m.displayName || id, hint: m.version || 'Live Gemini model' };
-    });
-}
-
-export async function verifyGeminiKey(apiKey) {
-  const models = await fetchGeminiModels(apiKey);
-  return { ok: true, count: models.length, models };
 }

@@ -9,7 +9,7 @@ const input = (obj, set) => (k, label, extra) => (
 
 const toggle = (obj, set, k, label) => (
   <View style={{ marginBottom: 8 }}>
-    <Button
+    <Button compact
       quiet={!obj[k]}
       title={`${label}: ${obj[k] ? 'On' : 'Off'}`}
       onPress={() => set(k, !obj[k])}
@@ -26,7 +26,7 @@ function AttachmentChips({ imageFiles, label, onPick }) {
       <Text style={s.muted}>{label}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {imageFiles.map((file) => (
-          <Button
+          <Button compact
             key={file.id}
             quiet
             icon="paperclip"
@@ -173,7 +173,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
             <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
               {sides.map(([v, label]) => (
                 <View key={label} style={{ flex: 1 }}>
-                  <Button quiet={(x.side || '') !== v} title={label} onPress={() => put('side', v)} />
+                  <Button compact quiet={(x.side || '') !== v} title={label} onPress={() => put('side', v)} />
                 </View>
               ))}
             </View>

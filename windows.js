@@ -171,7 +171,9 @@ export function LayoutEditorWindow({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 10,
-          marginBottom: 14,
+          paddingHorizontal: 18,
+          paddingTop: 18,
+          paddingBottom: 12,
         }}
       >
         <Pressable
@@ -205,6 +207,11 @@ export function LayoutEditorWindow({
         />
       </View>
 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
+        keyboardShouldPersistTaps="handled"
+      >
       {isEmbed ? (
         <View>
           <View style={s.card}>
@@ -231,6 +238,7 @@ export function LayoutEditorWindow({
           autoSplit={autoSplit}
         />
       )}
+      </ScrollView>
     </View>
   );
 }
@@ -252,13 +260,15 @@ export function SavedMessagesWindow({
     : items || [];
 
   return (
-    <View>
+    <View style={{ flex: 1 }}>
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 14,
+          paddingHorizontal: 18,
+          paddingTop: 18,
+          paddingBottom: 12,
         }}
       >
         <Pressable
@@ -282,6 +292,11 @@ export function SavedMessagesWindow({
         <View style={{ width: 72 }} />
       </View>
 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
+        keyboardShouldPersistTaps="handled"
+      >
       <TextInput
         value={search}
         onChangeText={setSearch}
@@ -319,6 +334,7 @@ export function SavedMessagesWindow({
           </View>
         ))
       )}
+      </ScrollView>
     </View>
   );
 }
@@ -331,13 +347,15 @@ export function EditHistoryWindow({
   onBack,
 }) {
   return (
-    <View>
+    <View style={{ flex: 1 }}>
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 14,
+          paddingHorizontal: 18,
+          paddingTop: 18,
+          paddingBottom: 12,
         }}
       >
         <Pressable
@@ -361,6 +379,11 @@ export function EditHistoryWindow({
         <View style={{ width: 72 }} />
       </View>
 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
+        keyboardShouldPersistTaps="handled"
+      >
       {history.length === 0 ? (
         <View style={s.card}>
           <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
@@ -388,6 +411,7 @@ export function EditHistoryWindow({
           <Button quiet danger title="Clear Recent List" icon="trash" onPress={onClear} />
         </>
       )}
+      </ScrollView>
     </View>
   );
 }

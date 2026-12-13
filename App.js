@@ -122,11 +122,12 @@ export default function App() {
   }, [page, goHome]);
 
   const saveCfg = async (nextCfg) => {
-    const { token, geminiKey, ...prefs } = nextCfg;
+    // gemini* are pulled out only to drop values left by older versions
+    const { token, geminiKey, geminiPrimary, geminiFallback, ...prefs } = nextCfg;
     await Promise.all([
       Store.setItemAsync(
         'discord_desk_secrets',
-        JSON.stringify({ token: token || '', geminiKey: geminiKey || '' })
+        JSON.stringify({ token: token || '' })
       ),
       Cache.setItem('discord_desk_prefs', JSON.stringify(prefs)),
     ]);
@@ -237,11 +238,12 @@ export default function App() {
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
+          {/* Each page other than home scrolls itself so its top bar stays put */}
+          {page === 'home' ? (
           <ScrollView
             contentContainerStyle={{ padding: 18, paddingBottom: 42, flexGrow: 1 }}
             keyboardShouldPersistTaps="handled"
           >
-            {page === 'home' ? (
               <View>
                 <Text style={{ fontFamily: FONT.medium, fontSize: 24, color: c.text, marginBottom: 4 }}>
                   Discord Desk
@@ -292,46 +294,46 @@ export default function App() {
                   </Pressable>
                 ))}
               </View>
-            ) : null}
-
-            {page === 'compose' ? (
-              <Compose
-                cfg={cfg}
-                onSaveCfg={saveCfg}
-                onBackHome={goHome}
-                initialLoad={initialLoad}
-                onClearInitialLoad={() => setInitialLoad(null)}
-              />
-            ) : null}
-
-            {page === 'saved' ? (
-              <SavedMessagesWindow
-                items={savedItems}
-                onUse={handleLoadSaved}
-                onDelete={handleDeleteSaved}
-                onBack={goHome}
-              />
-            ) : null}
-
-            {page === 'edit' ? (
-              <EditHistoryWindow
-                history={sentHistory}
-                loadingId={loadingHistoryId}
-                onPick={handlePickSentHistory}
-                onClear={handleClearHistory}
-                onBack={goHome}
-              />
-            ) : null}
-
-            {page === 'settings' ? (
-              <Settings
-                cfg={cfg}
-                save={saveCfg}
-                onBackHome={goHome}
-                onDirtyChange={setSettingsDirty}
-              />
-            ) : null}
           </ScrollView>
+          ) : null}
+
+          {page === 'compose' ? (
+            <Compose
+              cfg={cfg}
+              onSaveCfg={saveCfg}
+              onBackHome={goHome}
+              initialLoad={initialLoad}
+              onClearInitialLoad={() => setInitialLoad(null)}
+            />
+          ) : null}
+
+          {page === 'saved' ? (
+            <SavedMessagesWindow
+              items={savedItems}
+              onUse={handleLoadSaved}
+              onDelete={handleDeleteSaved}
+              onBack={goHome}
+            />
+          ) : null}
+
+          {page === 'edit' ? (
+            <EditHistoryWindow
+              history={sentHistory}
+              loadingId={loadingHistoryId}
+              onPick={handlePickSentHistory}
+              onClear={handleClearHistory}
+              onBack={goHome}
+            />
+          ) : null}
+
+          {page === 'settings' ? (
+            <Settings
+              cfg={cfg}
+              save={saveCfg}
+              onBackHome={goHome}
+              onDirtyChange={setSettingsDirty}
+            />
+          ) : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>

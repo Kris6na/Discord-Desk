@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Cache from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -12,6 +12,7 @@ import {
   TextInput,
   Share,
   Modal,
+  ScrollView,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Field, Button, IconButton, Section, s, c, FONT, BTN_HEIGHT } from './ui';
@@ -36,18 +37,12 @@ import {
   DEFAULT_SPLIT,
   HARD_LIMITS,
   sleep,
-  GEMINI_MODELS,
-  DEFAULT_GEMINI_PRIMARY,
-  DEFAULT_GEMINI_FALLBACK,
   verifyBotToken,
   verifyWebhookUrl,
-  verifyGeminiKey,
-  fetchGeminiModels,
 } from './api';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
-const GEMINI_MODELS_KEY = 'discord_desk_gemini_models_v1';
 const MAX_SENT_HISTORY = 25;
 
 function defaultFormFromCfg(cfg) {
@@ -73,9 +68,6 @@ function buildSettingsState(src) {
     webhooks: hooks,
     webhook: hooks[0]?.url || '',
     split: { ...DEFAULT_SPLIT, ...(src.split || {}) },
-    geminiPrimary: src.geminiPrimary || DEFAULT_GEMINI_PRIMARY,
-    geminiFallback:
-      src.geminiFallback !== undefined ? src.geminiFallback : DEFAULT_GEMINI_FALLBACK,
   };
 }
 
@@ -112,6 +104,7 @@ export function Compose({
   // Collapsible option cards on New Message: null | 'attachments' | 'flags' | 'dest'
   const [openOption, setOpenOption] = useState(null);
   const insidePanelTapRef = useRef(false);
+  const touchStartRef = useRef({ x: 0, y: 0 });
 
   // Picker modals
   const [pickerModal, setPickerModal] = useState(null); // null | 'channel' | 'thread' | 'webhook'
@@ -192,39 +185,37 @@ export function Compose({
     setReady(true);
   }, [initialLoad]);
 
-  // Auto-collapse idle open option card when tapping outside
-  const collapseIdleOption = useCallback(() => {
-    if (!openOption) return;
-    if (openOption === 'attachments' && files.length > 0) return;
-    if (openOption === 'flags' && (f.silent || f.noPreview)) return;
-    if (
-      openOption === 'dest' &&
-      (useHook || !!(f.threadId || '').trim() || !!(f.threadName || '').trim())
-    ) {
-      return;
-    }
-    setOpenOption(null);
-  }, [openOption, files.length, f.silent, f.noPreview, useHook, f.threadId, f.threadName]);
+  // Tapping outside an open option menu closes it. Child touch events run before
+  // the container's, so the menu and its toggle can mark the tap as "inside".
+  const handleContainerTouchStart = (e) => {
+    const { pageX, pageY } = e.nativeEvent;
+    touchStartRef.current = { x: pageX, y: pageY };
+  };
 
-  const handleContainerTouchStart = () => {
-    if (!openOption) return;
-    if (insidePanelTapRef.current) {
-      insidePanelTapRef.current = false;
-      return;
-    }
-    collapseIdleOption();
+  const handleContainerTouchEnd = (e) => {
+    const inside = insidePanelTapRef.current;
+    insidePanelTapRef.current = false;
+    // Touches inside pop-up pickers bubble up here too
+    if (inside || !openOption || pickerModal || saveModalOpen || importModalOpen) return;
+    const { pageX, pageY } = e.nativeEvent;
+    const start = touchStartRef.current;
+    if (Math.hypot(pageX - start.x, pageY - start.y) > 10) return; // a scroll, not a tap
+    setOpenOption(null);
   };
 
   const markInsidePanel = () => {
     insidePanelTapRef.current = true;
   };
 
+  // An edit updates exactly one message, so never split while editing
+  const splitting = splitEnabled && !editing;
+
   const splitOpts = useMemo(
-    () => ({ ...DEFAULT_SPLIT, ...(cfg.split || {}), enabled: splitEnabled }),
-    [cfg.split, splitEnabled]
+    () => ({ ...DEFAULT_SPLIT, ...(cfg.split || {}), enabled: splitting }),
+    [cfg.split, splitting]
   );
 
-  const maxLimit = splitEnabled ? HARD_LIMITS.maxTotalChars : 2000;
+  const maxLimit = splitting ? HARD_LIMITS.maxTotalChars : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
   const parts = useMemo(
@@ -233,20 +224,19 @@ export function Compose({
   );
   const message = parts[0]?.message || buildMessage(type, f, mentions, files);
 
+  // JSON mode shows the whole, unsplit message so that Apply can't lose text
   const currentPayloadObject = useMemo(() => {
-    if (parts.length > 1) {
-      return { messages: parts.map((p) => ({ data: p.message })) };
-    }
+    const whole = buildMessage(type, f, mentions, files);
     if (activeHook) {
       return {
-        ...message,
+        ...whole,
         ...(f.username ? { username: f.username } : {}),
         ...(f.avatar ? { avatar_url: f.avatar } : {}),
         ...(f.threadName ? { thread_name: f.threadName } : {}),
       };
     }
-    return message;
-  }, [parts, activeHook, message, f.username, f.avatar, f.threadName]);
+    return whole;
+  }, [type, f, mentions, files, activeHook]);
 
   // Sync JSON editor when entering JSON mode
   const enterJsonMode = () => {
@@ -290,7 +280,7 @@ export function Compose({
     }
   }, [jsonText]);
 
-  const handleJsonApply = () => {
+  const applyJson = () => {
     try {
       const listParsed = parseDiscohookJson(jsonText);
       const first = listParsed[0];
@@ -312,6 +302,22 @@ export function Compose({
     } catch (e) {
       Alert.alert('Invalid JSON', e.message);
     }
+  };
+
+  const handleJsonApply = () => {
+    let count = 1;
+    try {
+      count = parseDiscohookJson(jsonText).length;
+    } catch {} // applyJson reports the error
+    if (count < 2) return applyJson();
+    Alert.alert(
+      `${count} messages found`,
+      'The editor holds one message. Applying keeps only the first.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Keep first only', style: 'destructive', onPress: applyJson },
+      ]
+    );
   };
 
   const handleJsonCancel = () => {
@@ -573,19 +579,21 @@ export function Compose({
     }
   };
 
-  if (layoutEditorOpen && (type === 'Embed' || type === 'Components')) {
-    return (
-      <LayoutEditorWindow
-        mode={type}
-        f={f}
-        setF={setF}
-        files={files}
-        autoSplit={splitEnabled}
-        onBack={() => setLayoutEditorOpen(false)}
-        onDisable={disableLayoutMode}
-      />
+  const handleSendPress = () => {
+    const action = editing ? 'Update' : 'Send';
+    Alert.alert(
+      `${action} message?`,
+      editing
+        ? 'This replaces the message on Discord.'
+        : parts.length > 1
+          ? `This posts ${parts.length} messages to Discord.`
+          : 'This posts the message to Discord.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: action, onPress: performSend },
+      ]
     );
-  }
+  };
 
   const textChannels = useMemo(() => list.filter((x) => !x.isThread), [list]);
   const threadChannels = useMemo(() => list.filter((x) => x.isThread), [list]);
@@ -615,9 +623,24 @@ export function Compose({
 
   const flagsActive = !!(f.silent || f.noPreview);
 
+  if (layoutEditorOpen && (type === 'Embed' || type === 'Components')) {
+    return (
+      <LayoutEditorWindow
+        mode={type}
+        f={f}
+        setF={setF}
+        files={files}
+        autoSplit={splitting}
+        onBack={() => setLayoutEditorOpen(false)}
+        onDisable={disableLayoutMode}
+      />
+    );
+  }
+
   return (
-    <View style={{ flex: 1 }} onStartShouldSetResponderCapture={() => { handleContainerTouchStart(); return false; }}>
-      {/* Sticky Top Header */}
+    <View style={{ flex: 1 }} onTouchStart={handleContainerTouchStart} onTouchEnd={handleContainerTouchEnd}>
+      {/* Fixed top bar */}
+      <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
       <View
         style={{
           flexDirection: 'row',
@@ -691,6 +714,13 @@ export function Compose({
         })}
       </View>
 
+      </View>
+
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12 }}
+        keyboardShouldPersistTaps="handled"
+      >
       {/* MODE 1: JSON WINDOW */}
       {mode === 'JSON' ? (
         <View>
@@ -725,13 +755,13 @@ export function Compose({
             </View>
 
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <IconButton
+              <IconButton compact
                 icon="rotate-ccw"
                 accessibilityLabel="Undo JSON edit"
                 disabled={!jsonUndoStack.length}
                 onPress={handleJsonUndo}
               />
-              <IconButton
+              <IconButton compact
                 icon="rotate-cw"
                 accessibilityLabel="Redo JSON edit"
                 disabled={!jsonRedoStack.length}
@@ -764,7 +794,7 @@ export function Compose({
           {/* 4-button row below the editor box: Import | Export | Apply | Cancel */}
           <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
             <View style={{ flex: 1 }}>
-              <Button
+              <Button compact
                 quiet
                 title="Import"
                 onPress={() => {
@@ -775,7 +805,7 @@ export function Compose({
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Button
+              <Button compact
                 quiet
                 title="Export"
                 onPress={handleJsonExport}
@@ -783,7 +813,7 @@ export function Compose({
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Button
+              <Button compact
                 title="Apply"
                 disabled={!jsonValid}
                 onPress={handleJsonApply}
@@ -791,7 +821,7 @@ export function Compose({
               />
             </View>
             <View style={{ flex: 1 }}>
-              <Button
+              <Button compact
                 quiet
                 title="Cancel"
                 onPress={handleJsonCancel}
@@ -854,8 +884,8 @@ export function Compose({
 
               {/* Full-Width + Thread / Webhook Button */}
               <Pressable
+                onTouchEnd={markInsidePanel}
                 onPress={() => {
-                  markInsidePanel();
                   setOpenOption(openOption === 'dest' ? null : 'dest');
                 }}
                 style={{
@@ -890,26 +920,22 @@ export function Compose({
 
               {openOption === 'dest' ? (
                 <View
-                  onStartShouldSetResponder={() => {
-                    markInsidePanel();
-                    return false;
-                  }}
+                  onTouchEnd={markInsidePanel}
                   style={[s.card, { marginTop: 8, marginBottom: 0 }]}
                 >
                   <Text style={s.muted}>Saved Webhook (auto-fills channel)</Text>
-                  <Button
+                  <Button compact
                     quiet
                     icon="link"
                     title={activeHook ? activeHook.name : 'Select saved webhook...'}
                     onPress={() => {
-                      markInsidePanel();
                       setPickerModal('webhook');
                     }}
                     style={{ justifyContent: 'space-between', marginBottom: 10 }}
                   />
 
                   <Text style={s.muted}>Active Thread (optional)</Text>
-                  <Button
+                  <Button compact
                     quiet
                     icon="hash"
                     title={
@@ -918,7 +944,6 @@ export function Compose({
                         : 'Select active thread...'
                     }
                     onPress={() => {
-                      markInsidePanel();
                       setPickerModal('thread');
                     }}
                     style={{ justifyContent: 'space-between', marginBottom: 10 }}
@@ -978,8 +1003,8 @@ export function Compose({
             {/* Row 1: Attachments | Mentions */}
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable
+                onTouchEnd={markInsidePanel}
                 onPress={() => {
-                  markInsidePanel();
                   setOpenOption(openOption === 'attachments' ? null : 'attachments');
                 }}
                 style={[
@@ -1008,17 +1033,18 @@ export function Compose({
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable
                 onPress={() => setSplitEnabled((v) => !v)}
-                style={[s.tile, splitEnabled && s.tileActive]}
+                disabled={!!editing}
+                style={[s.tile, splitting && s.tileActive, editing && s.tileDisabled]}
               >
                 <Text style={s.medium}>Split</Text>
-                <Text style={[s.mono, splitEnabled && { color: c.accent }]}>
-                  {splitEnabled ? 'On' : 'Off'}
+                <Text style={[s.mono, splitting && { color: c.accent }]}>
+                  {splitting ? 'On' : 'Off'}
                 </Text>
               </Pressable>
 
               <Pressable
+                onTouchEnd={markInsidePanel}
                 onPress={() => {
-                  markInsidePanel();
                   setOpenOption(openOption === 'flags' ? null : 'flags');
                 }}
                 style={[s.tile, (openOption === 'flags' || flagsActive) && s.tileActive]}
@@ -1067,33 +1093,28 @@ export function Compose({
           {/* Expanded Attachments Card */}
           {openOption === 'attachments' ? (
             <View
-              onStartShouldSetResponder={() => {
-                markInsidePanel();
-                return false;
-              }}
+              onTouchEnd={markInsidePanel}
               style={s.card}
             >
               <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
                 <View style={{ flex: 1 }}>
-                  <Button
+                  <Button compact
                     quiet
                     icon="image"
                     title="Photos"
                     disabled={files.length >= 10}
                     onPress={() => {
-                      markInsidePanel();
                       pickPhotos();
                     }}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Button
+                  <Button compact
                     quiet
                     icon="file"
                     title="Files"
                     disabled={files.length >= 10}
                     onPress={() => {
-                      markInsidePanel();
                       pickFiles();
                     }}
                   />
@@ -1120,7 +1141,6 @@ export function Compose({
                     </Text>
                     <Pressable
                       onPress={() => {
-                        markInsidePanel();
                         setFiles((prev) => prev.filter((x) => x.id !== file.id));
                       }}
                       style={{ padding: 4 }}
@@ -1136,10 +1156,7 @@ export function Compose({
           {/* Expanded Flags Card */}
           {openOption === 'flags' ? (
             <View
-              onStartShouldSetResponder={() => {
-                markInsidePanel();
-                return false;
-              }}
+              onTouchEnd={markInsidePanel}
               style={s.card}
             >
               <View
@@ -1154,7 +1171,6 @@ export function Compose({
                 <Switch
                   value={!!f.silent}
                   onValueChange={(v) => {
-                    markInsidePanel();
                     setF((old) => ({ ...old, silent: v }));
                   }}
                   trackColor={{ true: c.accent }}
@@ -1171,7 +1187,6 @@ export function Compose({
                 <Switch
                   value={!!f.noPreview}
                   onValueChange={(v) => {
-                    markInsidePanel();
                     setF((old) => ({ ...old, noPreview: v }));
                   }}
                   trackColor={{ true: c.accent }}
@@ -1180,6 +1195,15 @@ export function Compose({
             </View>
           ) : null}
 
+        </View>
+      ) : null}
+
+      </ScrollView>
+
+      {/* Fixed bottom bar */}
+      <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
+        {mode === 'Normal' ? (
+          <View>
           {/* Inline Status Guidance */}
           {!hasDestination ? (
             <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
@@ -1190,15 +1214,13 @@ export function Compose({
               {validationErr}
             </Text>
           ) : null}
-        </View>
-      ) : null}
-
+          </View>
+        ) : null}
       {/* Half-Screen Width Save & Send Footer Buttons (50% / 50%) */}
       <View
         style={{
           flexDirection: 'row',
           gap: 10,
-          marginTop: 8,
           paddingTop: 10,
           borderTopWidth: 1,
           borderColor: c.border,
@@ -1218,9 +1240,10 @@ export function Compose({
           <Button
             title={busy ? sendProgress || 'Sending...' : editing ? 'Update' : 'Send'}
             disabled={!canSend}
-            onPress={performSend}
+            onPress={handleSendPress}
           />
         </View>
+      </View>
       </View>
 
       {/* Channel Picker Modal */}
@@ -1464,13 +1487,15 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
   };
 
   return (
-    <View>
+    <View style={{ flex: 1 }}>
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 14,
+          paddingHorizontal: 18,
+          paddingTop: 18,
+          paddingBottom: 12,
         }}
       >
         <Pressable
@@ -1490,6 +1515,11 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         <View style={{ width: 68 }} />
       </View>
 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
+        keyboardShouldPersistTaps="handled"
+      >
       {/* 1. Discord Connection & Cache (Default channel & sending mode removed) */}
       <Section title="Discord Connection & Server Cache" start>
         <Field
@@ -1614,6 +1644,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
       </Section>
 
       <Button title="Save Configuration" icon="save" onPress={handleSave} />
+      </ScrollView>
     </View>
   );
 }

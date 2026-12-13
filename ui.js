@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 
-export const BTN_HEIGHT = 48;
+export const BTN_HEIGHT = 48; // main actions and menu tiles
+export const BTN_SMALL = 38; // buttons inside menus, editors and toolbars
 
 export const c = {
   bg: '#131920',
@@ -129,13 +130,14 @@ export const s = StyleSheet.create({
   },
 });
 
-export function Button({ title, onPress, quiet, danger, disabled, icon, style, textStyle }) {
+export function Button({ title, onPress, quiet, danger, disabled, icon, style, textStyle, compact }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
         s.btn,
+        compact && { height: BTN_SMALL },
         quiet && s.btnQuiet,
         danger && s.btnDanger,
         disabled && { opacity: 0.42 },
@@ -167,7 +169,8 @@ export function Button({ title, onPress, quiet, danger, disabled, icon, style, t
   );
 }
 
-export function IconButton({ icon, onPress, disabled, active, danger, accessibilityLabel, style }) {
+export function IconButton({ icon, onPress, disabled, active, danger, accessibilityLabel, style, compact }) {
+  const size = compact ? BTN_SMALL : BTN_HEIGHT;
   return (
     <Pressable
       accessibilityLabel={accessibilityLabel}
@@ -175,8 +178,8 @@ export function IconButton({ icon, onPress, disabled, active, danger, accessibil
       disabled={disabled}
       style={({ pressed }) => [
         {
-          width: BTN_HEIGHT,
-          height: BTN_HEIGHT,
+          width: size,
+          height: size,
           borderRadius: 10,
           backgroundColor: danger ? c.dangerBg : active ? '#19292D' : c.card,
           borderWidth: 1,
