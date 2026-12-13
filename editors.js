@@ -89,8 +89,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = false, onOpen
               <AttachmentChips
                 imageFiles={imageFiles}
                 label="Insert attached photo into Embed Images:"
-                onPick={(ref) => set('images', e.images ? `${e.images.trim()}
-${ref}` : ref)}
+                onPick={(ref) => set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)}
               />
               {f('thumb', 'Thumbnail URL')}
               <AttachmentChips
@@ -163,8 +162,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = false
               <AttachmentChips
                 imageFiles={imageFiles}
                 label="Insert attached photo into Gallery:"
-                onPick={(ref) => put('images', x.images ? `${x.images.trim()}
-${ref}` : ref)}
+                onPick={(ref) => put('images', x.images ? `${x.images.trim()}\n${ref}` : ref)}
               />
             </View>
           );

@@ -256,8 +256,7 @@ export function buildAllowedMentions(mentions) {
 }
 
 const hex = (v) => parseInt((v || '4FB6A8').replace('#', ''), 16) || 0;
-const lines = (v) => (v || '').split('
-').map((x) => x.trim()).filter(Boolean);
+const lines = (v) => (v || '').split('\n').map((x) => x.trim()).filter(Boolean);
 const media = (url) => (url ? { url: url.trim() } : undefined);
 
 const utf8Bytes = (str) => {
@@ -271,21 +270,17 @@ const utf8Bytes = (str) => {
 function findSplitIndex(slice, boundary) {
   const minIdx = Math.floor(slice.length * 0.45);
   if (boundary === 'paragraph') {
-    const p = slice.lastIndexOf('
-
-');
+    const p = slice.lastIndexOf('\n\n');
     if (p >= minIdx) return p + 2;
   }
   if (boundary === 'sentence') {
-    const m = [...slice.matchAll(/[.!?]+(?:["')\]])*?(?:\s+|
-)/g)];
+    const m = [...slice.matchAll(/[.!?]+(?:["\')\]])*?(?:\s+|\n)/g)];
     for (let i = m.length - 1; i >= 0; i -= 1) {
       const end = m[i].index + m[i][0].length;
       if (end >= minIdx) return end;
     }
   }
-  const nl = slice.lastIndexOf('
-');
+  const nl = slice.lastIndexOf('\n');
   if (nl >= minIdx) return nl + 1;
   const sp = slice.lastIndexOf(' ');
   if (sp >= minIdx) return sp + 1;
@@ -294,8 +289,7 @@ function findSplitIndex(slice, boundary) {
 
 function activeCodeFence(text) {
   let open = null;
-  const fences = text.matchAll(/^```([^
-`]*)/gm);
+  const fences = text.matchAll(/^```([^\n`]*)/gm);
   for (const m of fences) {
     open = open === null ? (m[1] || '').trim() : null;
   }
@@ -315,8 +309,7 @@ export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
   let prefixFence = null;
 
   while (rest.length > 0) {
-    const header = prefixFence !== null ? '```' + prefixFence + '
-' : '';
+    const header = prefixFence !== null ? '```' + prefixFence + '\n' : '';
     const available = Math.max(120, budget - header.length);
     if (header.length + rest.length <= budget) {
       chunks.push(header + rest);
@@ -328,23 +321,19 @@ export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
     let piece = header + rest.slice(0, cut).replace(/\s+$/, '');
     const openFence = activeCodeFence(piece);
     if (openFence !== null) {
-      piece += '
-```';
+      piece += '\n```';
       prefixFence = openFence;
     } else {
       prefixFence = null;
     }
     chunks.push(piece);
-    rest = rest.slice(cut).replace(/^
-+/, '');
+    rest = rest.slice(cut).replace(/^\n+/, '');
   }
 
   if (chunks.length > 1 && labelStyle !== 'none') {
     const total = chunks.length;
     return chunks.map((chunk, i) => {
-      const tag = labelStyle === 'word' ? `
-*(Part ${i + 1}/${total})*` : `
-*(${i + 1}/${total})*`;
+      const tag = labelStyle === 'word' ? `\n*(Part ${i + 1}/${total})*` : `\n*(${i + 1}/${total})*`;
       const trimmed = chunk.length + tag.length > maxLen ? chunk.slice(0, maxLen - tag.length) : chunk;
       return trimmed + tag;
     });
