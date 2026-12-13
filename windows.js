@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View, Text, Pressable, Modal, ScrollView, TextInput } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, Field, s, c, FONT, BTN_HEIGHT } from './ui';
+import { Button, s, c, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
 
 export function getWebhooks(cfg) {
@@ -104,7 +104,9 @@ export function SearchablePickerModal({
             ) : null}
 
             {filtered.length === 0 ? (
-              <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>{emptyText}</Text>
+              <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>
+                {emptyText}
+              </Text>
             ) : (
               filtered.map((item) => {
                 const active = item.id === selectedId;
@@ -153,83 +155,17 @@ export function SearchablePickerModal({
   );
 }
 
-export function LayoutEditorWindow({
-  mode,
-  f,
-  setF,
-  files,
-  autoSplit,
-  onBack,
-  onDisable,
-}) {
+export function LayoutEditorWindow({ mode, f, setF, files, autoSplit }) {
   const isEmbed = mode === 'Embed';
   return (
-    <View style={{ flex: 1 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10,
-          paddingHorizontal: 18,
-          paddingTop: 18,
-          paddingBottom: 12,
-        }}
-      >
-        <Pressable
-          onPress={onBack}
-          style={{
-            height: BTN_HEIGHT,
-            paddingHorizontal: 12,
-            borderRadius: 10,
-            backgroundColor: c.card,
-            borderWidth: 1,
-            borderColor: c.border,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Feather name="arrow-left" size={16} color={c.accent} />
-          <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-        </Pressable>
-
-        <Text numberOfLines={1} style={[s.title, { flex: 1, textAlign: 'center' }]}>
-          {isEmbed ? 'Embed Editor' : 'Components V2'}
-        </Text>
-
-        <Button
-          danger
-          icon="trash-2"
-          title="Disable"
-          onPress={onDisable}
-          style={{ paddingHorizontal: 12 }}
-        />
-      </View>
-
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
-        keyboardShouldPersistTaps="handled"
-      >
+    <View style={{ paddingBottom: 16 }}>
       {isEmbed ? (
-        <View>
-          <View style={s.card}>
-            <Field
-              label="Message text above embed (optional)"
-              value={f.above || ''}
-              onChangeText={(v) => setF((old) => ({ ...old, above: v }))}
-              multiline
-              placeholder="Optional plain text above embeds..."
-            />
-          </View>
-          <Embeds
-            embeds={f.embeds || []}
-            onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
-            files={files}
-            autoSplit={autoSplit}
-          />
-        </View>
+        <Embeds
+          embeds={f.embeds || []}
+          onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
+          files={files}
+          autoSplit={autoSplit}
+        />
       ) : (
         <Blocks
           blocks={f.blocks || []}
@@ -238,17 +174,11 @@ export function LayoutEditorWindow({
           autoSplit={autoSplit}
         />
       )}
-      </ScrollView>
     </View>
   );
 }
 
-export function SavedMessagesWindow({
-  items,
-  onUse,
-  onDelete,
-  onBack,
-}) {
+export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
   const [search, setSearch] = useState('');
   const q = search.trim().toLowerCase();
   const filtered = q
@@ -297,55 +227,57 @@ export function SavedMessagesWindow({
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
         keyboardShouldPersistTaps="handled"
       >
-      <TextInput
-        value={search}
-        onChangeText={setSearch}
-        placeholder="Search saved messages..."
-        placeholderTextColor={c.muted}
-        style={s.input}
-      />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search saved messages..."
+          placeholderTextColor={c.muted}
+          style={s.input}
+        />
 
-      {filtered.length === 0 ? (
-        <View style={s.card}>
-          <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
-            No saved messages yet. Tap Save inside New Message to store reusable drafts or templates.
-          </Text>
-        </View>
-      ) : (
-        filtered.map((item) => (
-          <View key={item.id} style={s.card}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}>
-              <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
-                {item.title || 'Untitled Message'}
-              </Text>
-              <Text style={[s.mono, { color: c.accent }]}>{item.type || 'Plain'}</Text>
-            </View>
-            <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
-              {item.snippet || '(No text content)'}
+        {filtered.length === 0 ? (
+          <View style={s.card}>
+            <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
+              No saved messages yet. Tap Save inside New Message to store reusable drafts or
+              templates.
             </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Button title="Load" icon="edit-3" onPress={() => onUse(item)} />
+          </View>
+        ) : (
+          filtered.map((item) => (
+            <View key={item.id} style={s.card}>
+              <View
+                style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}
+              >
+                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                  {item.title || 'Untitled Message'}
+                </Text>
+                <Text style={[s.mono, { color: c.accent }]}>{item.type || 'Plain'}</Text>
               </View>
-              <View style={{ flex: 1 }}>
-                <Button danger title="Delete" icon="trash-2" onPress={() => onDelete(item.id)} />
+              <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
+                {item.snippet || '(No text content)'}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Button title="Load" icon="edit-3" onPress={() => onUse(item)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    danger
+                    title="Delete"
+                    icon="trash-2"
+                    onPress={() => onDelete(item.id)}
+                  />
+                </View>
               </View>
             </View>
-          </View>
-        ))
-      )}
+          ))
+        )}
       </ScrollView>
     </View>
   );
 }
 
-export function EditHistoryWindow({
-  history,
-  loadingId,
-  onPick,
-  onClear,
-  onBack,
-}) {
+export function EditHistoryWindow({ history, loadingId, onPick, onClear, onBack }) {
   return (
     <View style={{ flex: 1 }}>
       <View
@@ -384,33 +316,33 @@ export function EditHistoryWindow({
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
         keyboardShouldPersistTaps="handled"
       >
-      {history.length === 0 ? (
-        <View style={s.card}>
-          <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
-            No recently sent messages on this device yet.
-          </Text>
-        </View>
-      ) : (
-        <>
-          {history.map((item) => (
-            <View key={item.id} style={s.card}>
-              <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
-                {item.channelName || 'Discord Channel'}
-              </Text>
-              <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
-                {item.snippet || '(Attachment / Embed / Components)'}
-              </Text>
-              <Button
-                title={loadingId === item.id ? 'Loading...' : 'Edit Message'}
-                icon="edit-2"
-                disabled={!!loadingId}
-                onPress={() => onPick(item)}
-              />
-            </View>
-          ))}
-          <Button quiet danger title="Clear Recent List" icon="trash" onPress={onClear} />
-        </>
-      )}
+        {history.length === 0 ? (
+          <View style={s.card}>
+            <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
+              No recently sent messages on this device yet.
+            </Text>
+          </View>
+        ) : (
+          <>
+            {history.map((item) => (
+              <View key={item.id} style={s.card}>
+                <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
+                  {item.channelName || 'Discord Channel'}
+                </Text>
+                <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
+                  {item.snippet || '(Attachment / Embed / Components)'}
+                </Text>
+                <Button
+                  title={loadingId === item.id ? 'Loading...' : 'Edit Message'}
+                  icon="edit-2"
+                  disabled={!!loadingId}
+                  onPress={() => onPick(item)}
+                />
+              </View>
+            ))}
+            <Button quiet danger title="Clear Recent List" icon="trash" onPress={onClear} />
+          </>
+        )}
       </ScrollView>
     </View>
   );
