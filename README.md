@@ -1,14 +1,47 @@
-# Discord Desk (v1.4.1)
+<p align="center">
+  <img src="./assets/icon.png" alt="Discord Desk Icon" width="96" />
+</p>
 
-Mobile Discord bot and webhook message composer built with Expo and React Native.
+<h1 align="center">Discord Desk</h1>
 
-## v1.4.1 Patch
-- **Startup Crash Fix (`preview.js`, `color.js`, `ui.js`):** Fixed an undefined `fonts` import in `preview.js` and `color.js` so both modules import and use `FONT` from `ui.js`, and added a `fonts` compatibility export in `ui.js` to prevent launch crashes.
+<p align="center">
+  A dark-themed mobile studio for composing, previewing, and sending Discord messages via bots or webhooks.
+</p>
 
-## v1.4.0 Highlights
-- **Symmetrical Layout & Uniform Button Heights:** Full-width Channel and `+ Thread / Webhook` buttons, 50/50 `Save` & `Send` footer buttons, and a uniform 2×3 configuration grid (`Attachments x/10`, `Mentions On/Off`, `Split On/Off`, `Flags On/Off`, `Embed`, `Components`).
-- **Mutual Exclusion & Dedicated Layout Windows:** Enabling `Embed` grays out `Components` (and vice versa). Once enabled, tapping the tile opens its dedicated editor window, which includes a top-bar `Disable` button to clear data and turn off that mode.
-- **Auto-Collapsing Option Cards:** Tapping outside any expanded option panel automatically collapses it unless it is actively in use.
-- **Webhook Auto-Channel Fill & Send Guard:** Selecting a saved webhook automatically fills its target channel name; `Send` stays disabled until a channel or webhook is selected.
-- **Direct JSON Editor:** Includes `Undo` and `Redo` icon buttons above the editor and a symmetrical `Import`, `Export`, `Apply`, and `Cancel` button row below it.
-- **One-Tap Server Cache Refresh in Configure:** Removes redundant default channel/sending mode controls in favor of a single `Refresh Server Cache` button.
+---
+
+## Features
+
+- **Flexible Message Modes**
+  - **Plain Text:** Standard Discord messages with markdown support.
+  - **Rich Embeds:** Build multi-embed messages with author headers, custom preset/HSL colors, inline fields, up to 4 grouped images, thumbnails, footers, and timestamps.
+  - **Components V2:** Compose modern layouts using accented containers (with optional spoilers), text blocks with thumbnail or link-button side accessories, image galleries, clickable link button rows with inline URL and emoji controls, and separators.
+- **Visual Editor, Live Preview & Direct JSON**
+  - Switch seamlessly between the visual form editor, an approximate **Discord Preview**, and a **JSON Payload** editor.
+  - Includes undo/redo, JSON validation, export/share, and direct import from Discord or Discohook JSON.
+- **Attachments & Smart Delivery**
+  - Attach up to 10 photos or files (with optional photo compression and one-tap `attachment://` insertion).
+  - Control allowed mentions, silent delivery, and link-preview suppression.
+  - **Auto-Split** automatically breaks long text, embeds, or Components V2 layouts into sequential messages while preserving code blocks.
+- **Bots, Webhooks & Threads**
+  - Send through a **Discord Bot** with one-tap server cache syncing for channels, active threads, roles, emojis, and members.
+  - Send through saved **Webhooks** with auto-filled channels, custom username/avatar overrides, and new forum post creation.
+- **Templates & Message Editing**
+  - Save reusable drafts locally in **Saved Messages**.
+  - Reload recently sent messages to update them directly on Discord via **Edit Message**.
+
+## Getting Started
+
+1. Download and install the latest Android APK from the **Releases** section of this repository.
+2. Open **Configure** and add either a **Discord Bot Token** or a **Webhook URL**.
+3. If using a bot, tap **Refresh Server Cache** to load your server's channels, threads, roles, emojis, and members.
+4. Open **Compose**, build your message, check the **Preview**, and tap **Send**.
+
+## Privacy & Security
+
+- Your bot token is stored locally on your device using encrypted storage (`expo-secure-store`).
+- Discord Desk communicates directly with Discord's API—no third-party backend or external server is used.
+
+## License
+
+Released under the [MIT License](./LICENSE).
