@@ -1,18 +1,59 @@
+export const DEFAULT_GEMINI_PRIMARY = 'gemini-4-hydrogen';
+export const DEFAULT_GEMINI_FALLBACK = 'gemini-3.5-flash-lite';
+
+export const DEFAULT_SPLIT = {
+  enabled: false,
+  boundary: 'paragraph',
+  label: 'none',
+  maxParts: 10,
+  delayMs: 1200,
+};
+
+export const HARD_LIMITS = {
+  maxTotalChars: 100000,
+  maxPartsCap: 50,
+  maxV2Utf8Bytes: 9000,
+};
+
+export const DEFAULT_CFG = {
+  token: '',
+  channel: '',
+  webhooks: [],
+  webhook: '',
+  defaultUseWebhook: false,
+  defaultType: 'Plain',
+  defaultWebhookName: '',
+  defaultWebhookAvatar: '',
+  defaultMentions: false,
+  defaultSilent: false,
+  defaultNoPreview: false,
+  confirmSend: true,
+  autoSaveDraft: true,
+  compressPhotos: true,
+  split: { ...DEFAULT_SPLIT },
+  geminiKey: '',
+  geminiPrimary: DEFAULT_GEMINI_PRIMARY,
+  geminiFallback: DEFAULT_GEMINI_FALLBACK,
+};
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function call(url, options, attempt = 0) {
-  const res = await fetch(url, options);
-  const text = await res.text();
-  if (res.status === 429 && attempt < 2) {
-    let waitSec = Number(res.headers?.get?.('Retry-After')) || 1.5;
-    try {
-      const data = JSON.parse(text);
-      if (data && typeof data.retry_after === 'number') waitSec = data.retry_after;
-    } catch {}
-    await sleep(Math.min(Math.max(waitSec * 1000 + 150, 500), 10000));
-    return call(url, options, attempt + 1);
+async function call(url, opts) {
+  let res;
+  try {
+    res = await fetch(url, opts);
+  } catch {
+    throw new Error('Could not reach Discord. Check your internet connection.');
   }
-  if (!res.ok) throw new Error(`${res.status}: ${text.slice(0, 300)}`);
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = `Discord error (${res.status})`;
+    try {
+      const j = JSON.parse(text);
+      if (j?.message) msg = `${res.status}: ${j.message}`;
+    } catch {}
+    throw new Error(msg);
+  }
   return text;
 }
 
@@ -55,6 +96,12 @@ export async function discord(token, path, body, method, files) {
   return text ? JSON.parse(text) : {};
 }
 
+export async function verifyBotToken(token) {
+  const clean = (token || '').trim();
+  if (!clean) throw new Error('Enter a bot token first.');
+  return discord(clean, '/users/@me');
+}
+
 export async function fetchServerData(token) {
   const clean = (token || '').trim();
   if (!clean) throw new Error('Enter a bot token first.');
@@ -77,7 +124,7 @@ export async function fetchServerData(token) {
         discord(clean, `/guilds/${g.id}/threads/active`).catch(() => ({ threads: [] })),
         discord(clean, `/guilds/${g.id}/roles`).catch(() => []),
         discord(clean, `/guilds/${g.id}/emojis`).catch(() => []),
-        discord(clean, `/guilds/${g.id}/members?limit=1000`).catch(() => []),
+        discord(clean, `/guilds/${g.id}/members?limit=200`).catch(() => []),
       ]);
 
       const list = [];
@@ -97,11 +144,12 @@ export async function fetchServerData(token) {
         });
 
       (active?.threads || []).forEach((t) => {
-        const label = `Thread: ${t.name}`;
+        const label = `↳ ${t.name}`;
         list.push({
           id: t.id,
           type: t.type,
           isThread: true,
+          parentId: t.parent_id || '',
           guild: g.name,
           guildId: g.id,
           label,
@@ -124,18 +172,13 @@ export async function fetchServerData(token) {
 
       const members = (Array.isArray(gMembers) ? gMembers : [])
         .filter((m) => m?.user?.id)
-        .map((m) => {
-          const u = m.user;
-          const display = m.nick || u.global_name || u.username;
-          return {
-            id: u.id,
-            username: u.username || '',
-            displayName: display || u.username || u.id,
-            bot: !!u.bot,
-            guild: g.name,
-            guildId: g.id,
-          };
-        });
+        .map((m) => ({
+          id: m.user.id,
+          username: m.user.username || '',
+          name: m.nick || m.user.global_name || m.user.username || m.user.id,
+          guild: g.name,
+          guildId: g.id,
+        }));
 
       results[i] = { list, roles, emojis, members };
     }
@@ -148,111 +191,48 @@ export async function fetchServerData(token) {
   const roles = [];
   const emojis = [];
   const members = [];
-  const seenMembers = new Set();
-
   for (const r of results) {
     if (!r) continue;
     list.push(...r.list);
     roles.push(...r.roles);
     emojis.push(...r.emojis);
-    for (const m of r.members) {
-      const key = `${m.guildId}:${m.id}`;
-      if (!seenMembers.has(key)) {
-        seenMembers.add(key);
-        members.push(m);
-      }
-    }
+    members.push(...r.members);
   }
   return { list, roles, emojis, members };
 }
 
-export const DEFAULT_SPLIT = {
-  enabled: false,
-  boundary: 'paragraph',
-  label: 'none',
-  maxParts: 20,
-  delayMs: 1200,
-};
-
-export const HARD_LIMITS = {
-  maxTotalChars: 100000,
-  maxPartsCap: 50,
-  maxV2Utf8Bytes: 9000,
-};
-
-export const DEFAULT_CFG = {
-  token: '',
-  channel: '',
-  webhooks: [],
-  webhook: '',
-  defaultUseWebhook: false,
-  defaultType: 'Plain',
-  defaultWebhookName: '',
-  defaultWebhookAvatar: '',
-  defaultMentions: false,
-  defaultSilent: false,
-  defaultNoPreview: false,
-  confirmSend: true,
-  compressPhotos: true,
-  split: { ...DEFAULT_SPLIT },
-};
-
-export async function verifyBotToken(token) {
-  const clean = (token || '').trim();
-  if (!clean) throw new Error('Enter a bot token first.');
-  const me = await discord(clean, '/users/@me');
-  const guilds = await discord(clean, '/users/@me/guilds').catch(() => []);
-  return {
-    id: me.id,
-    username: me.username || 'Bot',
-    guildCount: Array.isArray(guilds) ? guilds.length : 0,
-  };
-}
+export const isWebhook = (u) =>
+  /^https:\/\/(\w+\.)?discord(app)?\.com\/api\/(v\d+\/)?webhooks\/\d+\/[\w-]+$/.test(u || '');
 
 export async function verifyWebhookUrl(url) {
   const clean = (url || '').trim();
-  if (!isWebhook(clean)) throw new Error('Invalid Discord webhook URL format.');
+  if (!isWebhook(clean)) throw new Error('Enter a valid Discord webhook URL.');
   const text = await call(clean, { method: 'GET' });
-  const data = text ? JSON.parse(text) : {};
-  return {
-    id: data.id,
-    name: data.name || 'Webhook',
-    channelId: data.channel_id || '',
-    guildId: data.guild_id || '',
+  return text ? JSON.parse(text) : {};
+}
+
+export async function webhook(url, { id, body, method, threadId, files }) {
+  const path = id ? `${url}/messages/${id}` : url;
+  const query = `wait=true&with_components=true${threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''}`;
+  const req = makeRequest(body, files);
+  const text = await call(`${path}?${query}`, {
+    method: method || 'POST',
+    headers: req.headers,
+    body: req.body,
+  });
+  return text ? JSON.parse(text) : {};
+}
+
+export function editBody(m) {
+  const v2 = !!(m.flags & 32768);
+  const base = {
+    allowed_mentions: m.allowed_mentions,
+    flags: m.flags & (4 | 32768),
+    ...(m.attachments ? { attachments: m.attachments } : {}),
   };
-}
-
-export function normalizeMentionConfig(mentions) {
-  if (typeof mentions === 'boolean') {
-    return {
-      mode: mentions ? 'all' : 'none',
-      everyone: mentions,
-      roles: mentions,
-      users: mentions,
-    };
-  }
-  if (mentions && typeof mentions === 'object') {
-    const mode =
-      mentions.mode === 'all' || mentions.mode === 'custom' ? mentions.mode : 'none';
-    return {
-      mode,
-      everyone: !!mentions.everyone,
-      roles: !!mentions.roles,
-      users: !!mentions.users,
-    };
-  }
-  return { mode: 'none', everyone: false, roles: false, users: false };
-}
-
-export function buildAllowedMentions(mentions) {
-  const cfg = normalizeMentionConfig(mentions);
-  if (cfg.mode === 'none') return { parse: [] };
-  if (cfg.mode === 'all') return { parse: ['everyone', 'roles', 'users'] };
-  const parse = [];
-  if (cfg.everyone) parse.push('everyone');
-  if (cfg.roles) parse.push('roles');
-  if (cfg.users) parse.push('users');
-  return { parse };
+  return v2
+    ? { ...base, content: null, embeds: [], components: m.components }
+    : { ...base, content: m.content || '', embeds: m.embeds || [] };
 }
 
 const hex = (v) => parseInt((v || '4FB6A8').replace('#', ''), 16) || 0;
@@ -274,7 +254,7 @@ function findSplitIndex(slice, boundary) {
     if (p >= minIdx) return p + 2;
   }
   if (boundary === 'sentence') {
-    const m = [...slice.matchAll(/[.!?]+(?:["\')\]])*?(?:\s+|\n)/g)];
+    const m = [...slice.matchAll(/[.!?]+(?:[\x22')\]])*?(?:\s+|\n)/g)];
     for (let i = m.length - 1; i >= 0; i -= 1) {
       const end = m[i].index + m[i][0].length;
       if (end >= minIdx) return end;
@@ -405,9 +385,7 @@ function embed(e) {
       value: x.value || '',
       inline: !!x.inline,
     })),
-    footer: e.footer
-      ? { text: e.footer, icon_url: (e.footerIcon || '').trim() || undefined }
-      : undefined,
+    footer: e.footer ? { text: e.footer, icon_url: (e.footerIcon || '').trim() || undefined } : undefined,
     timestamp: stamp(e.time),
   };
   return [main, ...images.slice(1, 4).map((u) => ({ url, image: media(u), fields: [] }))];
@@ -423,23 +401,18 @@ function embedChars(e) {
   ].join('').length;
 }
 
-function componentMetrics(p) {
-  let count = 1;
-  let chars = p.type === 10 ? (p.content || '').length : 0;
-  let bytes = p.type === 10 ? utf8Bytes(p.content || '') + 12 : 0;
-  (p.components || []).forEach((child) => {
-    const m = componentMetrics(child);
-    count += m.count;
-    chars += m.chars;
-    bytes += m.bytes;
-  });
-  if (p.accessory) {
-    const m = componentMetrics(p.accessory);
-    count += m.count;
-    chars += m.chars;
-    bytes += m.bytes;
-  }
-  return { count, chars, bytes };
+function componentMetrics(comp) {
+  let count = 0;
+  let chars = 0;
+  const walk = (p) => {
+    count += 1;
+    if (p.type === 10) chars += (p.content || '').length;
+    if (p.type === 2) chars += (p.label || '').length;
+    p.components?.forEach(walk);
+    if (p.accessory) walk(p.accessory);
+  };
+  walk(comp);
+  return { count, chars, bytes: utf8Bytes(JSON.stringify(comp)) };
 }
 
 function collectUsedAttachmentNames(msg) {
@@ -463,80 +436,37 @@ function collectUsedAttachmentNames(msg) {
   return names;
 }
 
-function assignFilesToMessages(msgs, files = []) {
-  if (!msgs.length) return [];
-  if (!files.length) return msgs.map((message) => ({ message, files: [] }));
-  const assigned = new Set();
-  const out = msgs.map((msg) => {
-    const needed = collectUsedAttachmentNames(msg);
-    const partFiles = files.filter((file) => needed.has(file.name));
-    partFiles.forEach((f) => assigned.add(f.name));
+function assignFilesToMessages(messages, files) {
+  if (!files || !files.length) return messages.map((m) => ({ message: m, files: [] }));
+  const referencedSomewhere = new Set();
+  const buckets = messages.map((m) => {
+    const refs = collectUsedAttachmentNames(m);
+    const matched = files.filter((file) => refs.has(file.name));
+    matched.forEach((file) => referencedSomewhere.add(file.id));
+    return matched;
+  });
+  const unreferenced = files.filter((file) => !referencedSomewhere.has(file.id));
+  buckets[0] = [...buckets[0], ...unreferenced];
+  return messages.map((m, idx) => {
+    const partFiles = buckets[idx];
+    if (!partFiles.length) return { message: m, files: [] };
     return {
-      message: {
-        ...msg,
-        ...(partFiles.length
-          ? {
-              attachments: partFiles.map((file, idx) => ({
-                id: idx,
-                filename: file.name,
-                ...(file.description ? { description: file.description } : {}),
-              })),
-            }
-          : {}),
-      },
       files: partFiles,
+      message: {
+        ...m,
+        attachments: partFiles.map((file, i) => ({
+          id: i,
+          filename: file.name,
+          ...(file.description ? { description: file.description } : {}),
+        })),
+      },
     };
   });
-
-  const loose = files.filter((file) => !assigned.has(file.name));
-  if (loose.length) {
-    const last = out[out.length - 1];
-    const mergedFiles = [...last.files, ...loose];
-    last.files = mergedFiles;
-    last.message = {
-      ...last.message,
-      attachments: mergedFiles.map((file, idx) => ({
-        id: idx,
-        filename: file.name,
-        ...(file.description ? { description: file.description } : {}),
-      })),
-    };
-  }
-  return out;
-}
-
-export function extractMessageSnippet(message, files = []) {
-  if (message?.content && message.content.trim()) {
-    return message.content.trim().slice(0, 80);
-  }
-  if (Array.isArray(message?.embeds) && message.embeds.length) {
-    const first = message.embeds[0];
-    const txt = first.title || first.description || first.author?.name || '';
-    if (txt.trim()) return txt.trim().slice(0, 80);
-    return `${message.embeds.length} embed(s)`;
-  }
-  if (Array.isArray(message?.components) && message.components.length) {
-    const findText = (list) => {
-      for (const comp of list) {
-        if (comp.type === 10 && comp.content?.trim()) return comp.content.trim();
-        if (Array.isArray(comp.components)) {
-          const inner = findText(comp.components);
-          if (inner) return inner;
-        }
-      }
-      return '';
-    };
-    const found = findText(message.components);
-    if (found) return found.slice(0, 80);
-    return 'Components V2 message';
-  }
-  if (files.length) return `${files.length} attachment(s)`;
-  return 'Sent message';
 }
 
 export function buildMessage(type, f, mentions, files = []) {
   const base = {
-    allowed_mentions: buildAllowedMentions(mentions),
+    allowed_mentions: { parse: mentions ? ['everyone', 'roles', 'users'] : [] },
     ...(files.length
       ? {
           attachments: files.map((file, idx) => ({
@@ -558,7 +488,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
     return [{ message: buildMessage(type, f, mentions, files), files }];
   }
 
-  const allowed_mentions = buildAllowedMentions(mentions);
+  const allowed_mentions = { parse: mentions ? ['everyone', 'roles', 'users'] : [] };
   const baseFlags = (f.silent ? 4096 : 0) | (type === 'Plain' && f.noPreview ? 4 : 0);
 
   if (type === 'Plain') {
@@ -569,11 +499,9 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
 
   if (type === 'Embed') {
     const rawEmbeds = f.embeds || [];
-    const aboveText = f.above || '';
     if (!rawEmbeds.length) {
       return [{ message: buildMessage(type, f, mentions, files), files }];
     }
-
     const expandedEmbeds = [];
     for (const e of rawEmbeds) {
       const desc = e.body || '';
@@ -604,41 +532,40 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
       }
     }
 
-    const aboveChunks = aboveText ? splitText(aboveText, 2000, splitOpts) : [];
+    const aboveChunks = f.above ? splitText(f.above, 2000, splitOpts) : [];
     const msgs = [];
-
     if (aboveChunks.length > 1) {
       aboveChunks.slice(0, -1).forEach((content) => {
         msgs.push({ allowed_mentions, flags: baseFlags, content });
       });
     }
 
-    let bucket = [];
-    let bChars = 0;
+    let currentEmbeds = [];
+    let currentChars = 0;
     const firstAbove = aboveChunks.length ? aboveChunks[aboveChunks.length - 1] : '';
 
     for (const em of expandedEmbeds) {
-      const len = embedChars(em);
-      if (bucket.length > 0 && (bucket.length >= 10 || bChars + len > 6000)) {
+      const chars = embedChars(em);
+      if (currentEmbeds.length > 0 && (currentEmbeds.length >= 10 || currentChars + chars > 6000)) {
         msgs.push({
           allowed_mentions,
           flags: baseFlags,
           content: msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0) ? firstAbove : '',
-          embeds: bucket,
+          embeds: currentEmbeds,
         });
-        bucket = [];
-        bChars = 0;
+        currentEmbeds = [];
+        currentChars = 0;
       }
-      bucket.push(em);
-      bChars += len;
+      currentEmbeds.push(em);
+      currentChars += chars;
     }
 
-    if (bucket.length) {
+    if (currentEmbeds.length) {
       msgs.push({
         allowed_mentions,
         flags: baseFlags,
         content: msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0) ? firstAbove : '',
-        embeds: bucket,
+        embeds: currentEmbeds,
       });
     }
 
@@ -667,9 +594,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
           const m = componentMetrics(child);
           if (
             group.length > 0 &&
-            (cCount + m.count > 40 ||
-              cChars + m.chars > 4000 ||
-              cBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
+            (cCount + m.count > 40 || cChars + m.chars > 4000 || cBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
           ) {
             out.push({
               type: 17,
@@ -718,9 +643,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
     const m = componentMetrics(comp);
     if (
       bucket.length > 0 &&
-      (bCount + m.count > 40 ||
-        bChars + m.chars > 4000 ||
-        bBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
+      (bCount + m.count > 40 || bChars + m.chars > 4000 || bBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
     ) {
       msgs.push({ allowed_mentions, flags: baseFlags | 32768, components: bucket });
       bucket = [];
@@ -737,7 +660,6 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
   if (bucket.length) {
     msgs.push({ allowed_mentions, flags: baseFlags | 32768, components: bucket });
   }
-
   return assignFilesToMessages(msgs, files);
 }
 
@@ -794,10 +716,12 @@ export function check(m, files = []) {
     }
     return total > 6000 ? 'Embeds are over 6000 characters in total.' : '';
   }
+
   if (!m.components) {
     return m.content.trim() || files.length > 0 ? '' : 'Write a message or attach a file.';
   }
   if (!m.components.length) return 'Add a block.';
+
   let count = 0;
   let chars = 0;
   let bad = '';
@@ -837,9 +761,9 @@ export function check(m, files = []) {
 
 export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
   if (!parts || !parts.length) return 'Write a message or attach a file.';
-  const maxParts = Math.min(Math.max(1, splitOpts?.maxParts || 20), HARD_LIMITS.maxPartsCap);
+  const maxParts = Math.min(Math.max(1, splitOpts?.maxParts || 10), HARD_LIMITS.maxPartsCap);
   if (parts.length > maxParts) {
-    return `Needs ${parts.length} messages, which exceeds the ${maxParts}-message limit. Shorten text.`;
+    return `Needs ${parts.length} messages, which exceeds your ${maxParts}-message limit. Raise Max parts or shorten text.`;
   }
   const totalChars = parts.reduce((sum, p) => {
     const m = p.message;
@@ -858,29 +782,39 @@ export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
   return '';
 }
 
-export const isWebhook = (u) =>
-  /^https:\/\/(\w+\.)?discord(app)?\.com\/api\/(v\d+\/)?webhooks\/\d+\/[\w-]+$/.test(u || '');
+export const GEMINI_MODELS = [
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', hint: 'Balanced & fast' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', hint: 'Fastest & lowest cost' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', hint: 'Standard Flash' },
+  { id: 'gemini-4-neon', label: 'Gemini 4 Neon', hint: 'High quality' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', hint: 'Deepest reasoning' },
+];
 
-export async function webhook(url, { id, body, method, threadId, files }) {
-  const path = id ? `${url}/messages/${id}` : url;
-  const query = `wait=true&with_components=true${threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''}`;
-  const req = makeRequest(body, files);
-  const text = await call(`${path}?${query}`, {
-    method: method || 'POST',
-    headers: req.headers,
-    body: req.body,
+export async function fetchGeminiModels(apiKey) {
+  const clean = (apiKey || '').trim();
+  if (!clean) throw new Error('Enter a Gemini API key first.');
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+    headers: { 'x-goog-api-key': clean },
   });
-  return text ? JSON.parse(text) : {};
+  const text = await res.text();
+  if (!res.ok) {
+    let detail = text.slice(0, 180);
+    try {
+      const j = JSON.parse(text);
+      if (j?.error?.message) detail = j.error.message;
+    } catch {}
+    throw new Error(`${res.status}: ${detail}`);
+  }
+  const data = text ? JSON.parse(text) : {};
+  return (data.models || [])
+    .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+    .map((m) => {
+      const id = (m.name || '').replace(/^models\//, '');
+      return { id, label: m.displayName || id, hint: m.version || 'Live Gemini model' };
+    });
 }
 
-export function editBody(m) {
-  const v2 = !!(m.flags & 32768);
-  const base = {
-    allowed_mentions: m.allowed_mentions,
-    flags: m.flags & (4 | 32768),
-    ...(m.attachments ? { attachments: m.attachments } : {}),
-  };
-  return v2
-    ? { ...base, content: null, embeds: [], components: m.components }
-    : { ...base, content: m.content || '', embeds: m.embeds || [] };
+export async function verifyGeminiKey(apiKey) {
+  const models = await fetchGeminiModels(apiKey);
+  return { ok: true, count: models.length, models };
 }

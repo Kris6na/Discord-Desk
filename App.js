@@ -1,8 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   ScrollView,
-  Text,
   View,
+  Text,
   Pressable,
   BackHandler,
   Alert,
@@ -11,24 +11,19 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { Feather } from '@expo/vector-icons';
 import * as Store from 'expo-secure-store';
 import Cache from '@react-native-async-storage/async-storage';
 import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
-import {
-  JetBrainsMono_400Regular,
-  JetBrainsMono_500Medium,
-} from '@expo-google-fonts/jetbrains-mono';
+import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
+import { Feather } from '@expo/vector-icons';
 import { Compose, Settings } from './screens';
-import {
-  SavedLibraryWindow,
-  RecentSentWindow,
-  RichEditorWindow,
-  BackupWindow,
-  ColorPickerWindow,
-} from './windows';
-import { DEFAULT_CFG, DEFAULT_SPLIT } from './api';
-import { c, s, fonts } from './ui';
+import { SavedMessagesWindow, EditHistoryWindow } from './windows';
+import { fromMessage } from './load';
+import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
+import { c, s, FONT, BTN_HEIGHT } from './ui';
+
+const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
+const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
 
 function mergeCfg(secretsObj, prefsObj) {
   const merged = {
@@ -48,60 +43,55 @@ export default function App() {
     Inter_400Regular,
     Inter_500Medium,
     JetBrainsMono_400Regular,
-    JetBrainsMono_500Medium,
   });
 
+  const [page, setPage] = useState('home'); // 'home' | 'compose' | 'edit' | 'saved' | 'settings'
   const [cfg, setCfg] = useState(null);
-  const [stack, setStack] = useState([{ name: 'home' }]);
   const [settingsDirty, setSettingsDirty] = useState(false);
+  const [initialLoad, setInitialLoad] = useState(null);
 
-  const current = stack[stack.length - 1] || { name: 'home' };
+  const [savedItems, setSavedItems] = useState([]);
+  const [sentHistory, setSentHistory] = useState([]);
+  const [loadingHistoryId, setLoadingHistoryId] = useState('');
 
   useEffect(() => {
     (async () => {
       try {
-        const [secRaw, prefsRaw, legacyRaw] = await Promise.all([
-          Store.getItemAsync('secrets').catch(() => null),
-          Cache.getItem('prefs').catch(() => null),
-          Store.getItemAsync('cfg').catch(() => null),
+        const [secRaw, prefRaw] = await Promise.all([
+          Store.getItemAsync('discord_desk_secrets').catch(() => null),
+          Cache.getItem('discord_desk_prefs').catch(() => null),
         ]);
-
-        if (secRaw || prefsRaw) {
-          const sec = secRaw ? JSON.parse(secRaw) : {};
-          const prefs = prefsRaw ? JSON.parse(prefsRaw) : {};
-          setCfg(mergeCfg(sec, prefs));
-        } else if (legacyRaw) {
-          const legacy = JSON.parse(legacyRaw);
-          const merged = mergeCfg({ token: legacy.token || '' }, legacy);
-          const { token, ...prefs } = merged;
-          await Promise.all([
-            Store.setItemAsync('secrets', JSON.stringify({ token })).catch(() => {}),
-            Cache.setItem('prefs', JSON.stringify(prefs)).catch(() => {}),
-          ]);
-          Store.deleteItemAsync('cfg').catch(() => {});
-          setCfg(merged);
-        } else {
-          setCfg(mergeCfg({}, {}));
-        }
+        const sec = secRaw ? JSON.parse(secRaw) : {};
+        const pref = prefRaw ? JSON.parse(prefRaw) : {};
+        setCfg(mergeCfg(sec, pref));
       } catch {
         setCfg(mergeCfg({}, {}));
       }
     })();
   }, []);
 
-  const pushWindow = useCallback((win) => {
-    setStack((old) => [...old, win]);
+  const refreshLists = useCallback(async () => {
+    try {
+      const [sRaw, hRaw] = await Promise.all([
+        Cache.getItem(SAVED_MESSAGES_KEY).catch(() => null),
+        Cache.getItem(SENT_HISTORY_KEY).catch(() => null),
+      ]);
+      setSavedItems(sRaw ? JSON.parse(sRaw) : []);
+      setSentHistory(hRaw ? JSON.parse(hRaw) : []);
+    } catch {}
   }, []);
 
-  const replaceTop = useCallback((win) => {
-    setStack((old) => [...old.slice(0, -1), win]);
-  }, []);
+  useEffect(() => {
+    if (page === 'saved' || page === 'edit' || page === 'home') {
+      refreshLists();
+    }
+  }, [page, refreshLists]);
 
-  const popWindow = useCallback(() => {
-    if (current.name === 'settings' && settingsDirty) {
+  const goHome = useCallback(() => {
+    if (page === 'settings' && settingsDirty) {
       Alert.alert(
-        'Discard unsaved settings?',
-        'You have changes in Configure that have not been saved yet.',
+        'Discard unsaved changes?',
+        'You have unsaved changes in Configure.',
         [
           { text: 'Keep editing', style: 'cancel' },
           {
@@ -109,7 +99,7 @@ export default function App() {
             style: 'destructive',
             onPress: () => {
               setSettingsDirty(false);
-              setStack((old) => (old.length > 1 ? old.slice(0, -1) : [{ name: 'home' }]));
+              setPage('home');
             },
           },
         ]
@@ -117,39 +107,93 @@ export default function App() {
       return;
     }
     setSettingsDirty(false);
-    setStack((old) => (old.length > 1 ? old.slice(0, -1) : [{ name: 'home' }]));
-  }, [current.name, settingsDirty]);
+    setPage('home');
+  }, [page, settingsDirty]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (current.name === 'home') return false;
-      popWindow();
-      return true;
+      if (page !== 'home') {
+        goHome();
+        return true;
+      }
+      return false;
     });
     return () => sub.remove();
-  }, [current.name, popWindow]);
+  }, [page, goHome]);
 
-  async function saveSettings(next) {
-    try {
-      const normalized = mergeCfg({ token: (next.token || '').trim() }, next);
-      const { token, ...prefs } = normalized;
-      await Promise.all([
-        Store.setItemAsync('secrets', JSON.stringify({ token })),
-        Cache.setItem('prefs', JSON.stringify(prefs)),
-      ]);
-      Store.deleteItemAsync('cfg').catch(() => {});
-      setCfg(normalized);
-      setSettingsDirty(false);
-      popWindow();
-    } catch (e) {
-      Alert.alert('Settings not saved', e.message);
+  const saveCfg = async (nextCfg) => {
+    const { token, geminiKey, ...prefs } = nextCfg;
+    await Promise.all([
+      Store.setItemAsync(
+        'discord_desk_secrets',
+        JSON.stringify({ token: token || '', geminiKey: geminiKey || '' })
+      ),
+      Cache.setItem('discord_desk_prefs', JSON.stringify(prefs)),
+    ]);
+    setCfg(nextCfg);
+    setSettingsDirty(false);
+    Alert.alert('Saved', 'Configuration saved.');
+  };
+
+  const handleLoadSaved = (item) => {
+    setInitialLoad({ kind: 'saved', item });
+    setPage('compose');
+  };
+
+  const handleDeleteSaved = async (id) => {
+    const next = savedItems.filter((x) => x.id !== id);
+    setSavedItems(next);
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
+  };
+
+  const handlePickSentHistory = async (item) => {
+    if (item.hook && !item.hookUrl) {
+      Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
+      return;
     }
-  }
+    if (!item.hook && !(cfg?.token || '').trim()) {
+      Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
+      return;
+    }
+    setLoadingHistoryId(item.id);
+    try {
+      const msg = item.hook
+        ? await webhook(item.hookUrl, {
+            id: item.id,
+            method: 'GET',
+            threadId: item.threadId || undefined,
+          })
+        : await discord(cfg.token, `/channels/${item.channel}/messages/${item.id}`);
+      const parsed = fromMessage(msg);
+      setInitialLoad({
+        kind: 'editSent',
+        parsed,
+        meta: {
+          id: item.id,
+          channel: item.channel,
+          hook: !!item.hook,
+          hookId: item.hookId || '',
+          hookUrl: item.hookUrl || '',
+          threadId: item.threadId || '',
+        },
+      });
+      setPage('compose');
+    } catch (e) {
+      Alert.alert('Could not load message', e.message);
+    } finally {
+      setLoadingHistoryId('');
+    }
+  };
+
+  const handleClearHistory = async () => {
+    setSentHistory([]);
+    await Cache.removeItem(SENT_HISTORY_KEY).catch(() => {});
+  };
 
   if (!fontsLoaded || !cfg) {
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={{ flex: 1, backgroundColor: c.bg, justifyContent: 'center', alignItems: 'center' }}>
+        <SafeAreaView style={[s.screen, { justifyContent: 'center', alignItems: 'center' }]}>
           <StatusBar style="light" />
           <Text style={s.muted}>Loading Discord Desk...</Text>
         </SafeAreaView>
@@ -159,245 +203,135 @@ export default function App() {
 
   const menuItems = [
     {
-      key: 'new',
-      icon: 'edit-3',
+      id: 'compose',
       title: 'New Message',
-      subtitle: 'Compose and send a new message to a channel, thread, or webhook',
+      subtitle: 'Compose plain text, embeds, or Components V2',
+      icon: 'edit-3',
       accent: true,
-      onPress: () =>
-        pushWindow({
-          name: 'compose',
-          params: { sourceMode: 'new', seed: null },
-        }),
     },
     {
-      key: 'edit',
-      icon: 'rotate-ccw',
+      id: 'edit',
       title: 'Edit Message',
-      subtitle: 'Load a sent message from a link or recent history to edit it',
-      onPress: () => pushWindow({ name: 'recent' }),
+      subtitle: 'Modify recently sent Discord messages',
+      icon: 'refresh-cw',
     },
     {
-      key: 'saved',
-      icon: 'bookmark',
+      id: 'saved',
       title: 'Saved Messages',
-      subtitle: 'Reuse, edit, or delete saved messages and templates',
-      onPress: () => pushWindow({ name: 'saved' }),
+      subtitle: 'Load saved drafts and reusable templates',
+      icon: 'bookmark',
     },
     {
-      key: 'settings',
-      icon: 'sliders',
+      id: 'settings',
       title: 'Configure',
-      subtitle: 'Bot token, default channel, webhooks, compression, and backups',
-      onPress: () => pushWindow({ name: 'settings' }),
+      subtitle: 'Bot token, server cache, webhooks & media',
+      icon: 'sliders',
     },
   ];
 
-  const renderWindow = () => {
-    if (current.name === 'home') {
-      return (
-        <ScrollView
-          contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Text style={[s.title, { fontSize: 23, marginBottom: 4 }]}>Discord Desk</Text>
-          <Text style={[s.muted, { marginBottom: 16 }]}>
-            Personal Discord message studio
-          </Text>
-
-          {menuItems.map((item) => (
-            <Pressable
-              key={item.key}
-              onPress={item.onPress}
-              style={[
-                s.card,
-                {
-                  padding: 16,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  borderLeftWidth: item.accent ? 4 : 1,
-                  borderLeftColor: item.accent ? c.accent : c.border,
-                },
-              ]}
-            >
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 9,
-                  backgroundColor: item.accent ? c.accent : c.surface,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Feather
-                  name={item.icon}
-                  size={17}
-                  color={item.accent ? c.bg : c.text}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[s.heading, { fontSize: 16 }]}>{item.title}</Text>
-                <Text style={[s.muted, { marginVertical: 2 }]}>{item.subtitle}</Text>
-              </View>
-              <Feather name="chevron-right" size={17} color={c.muted} />
-            </Pressable>
-          ))}
-        </ScrollView>
-      );
-    }
-
-    if (current.name === 'compose') {
-      const { sourceMode, seed } = current.params || {};
-      return (
-        <Compose
-          cfg={cfg}
-          sourceMode={sourceMode || 'new'}
-          seed={seed || null}
-          onBack={popWindow}
-          onOpenWindow={pushWindow}
-        />
-      );
-    }
-
-    if (current.name === 'saved') {
-      return (
-        <ScrollView
-          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <SavedLibraryWindow
-            onBack={popWindow}
-            onUseItem={(item) =>
-              replaceTop({
-                name: 'compose',
-                params: { sourceMode: 'useSaved', seed: item },
-              })
-            }
-            onEditItem={(item) =>
-              replaceTop({
-                name: 'compose',
-                params: { sourceMode: 'editSaved', seed: item },
-              })
-            }
-          />
-        </ScrollView>
-      );
-    }
-
-    if (current.name === 'recent') {
-      return (
-        <ScrollView
-          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <RecentSentWindow
-            cfg={cfg}
-            onBack={popWindow}
-            onLoadedMessage={(loaded) =>
-              replaceTop({
-                name: 'compose',
-                params: { sourceMode: 'editSent', seed: loaded },
-              })
-            }
-          />
-        </ScrollView>
-      );
-    }
-
-    if (current.name === 'richEditor') {
-      return (
-        <RichEditorWindow
-          mode={current.params?.mode || 'Embed'}
-          initialEmbeds={current.params?.embeds || []}
-          initialBlocks={current.params?.blocks || []}
-          files={current.params?.files || []}
-          autoSplit={!!current.params?.autoSplit}
-          onBack={popWindow}
-          onOpenWindow={pushWindow}
-          onSave={(updated) => {
-            current.params?.onSave?.(updated);
-            popWindow();
-          }}
-          onRemove={() => {
-            current.params?.onRemove?.();
-            popWindow();
-          }}
-        />
-      );
-    }
-
-    if (current.name === 'colorPicker') {
-      return (
-        <ScrollView
-          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <ColorPickerWindow
-            initialColor={current.params?.value || ''}
-            onBack={popWindow}
-            onSelect={(hexVal) => {
-              current.params?.onChange?.(hexVal);
-              popWindow();
-            }}
-          />
-        </ScrollView>
-      );
-    }
-
-    if (current.name === 'backup') {
-      return (
-        <ScrollView
-          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <BackupWindow
-            currentSettings={current.params?.currentSettings || cfg}
-            onBack={popWindow}
-            onImportSettings={(imported) => {
-              current.params?.onImportSettings?.(imported);
-              popWindow();
-            }}
-          />
-        </ScrollView>
-      );
-    }
-
-    if (current.name === 'settings') {
-      return (
-        <ScrollView
-          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Settings
-            cfg={cfg}
-            save={saveSettings}
-            onBack={popWindow}
-            onDirtyChange={setSettingsDirty}
-            onOpenBackup={(currentSettings, onImportSettings) =>
-              pushWindow({
-                name: 'backup',
-                params: { currentSettings, onImportSettings },
-              })
-            }
-          />
-        </ScrollView>
-      );
-    }
-
-    return null;
-  };
-
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={{ flex: 1, backgroundColor: c.bg }}>
+      <SafeAreaView style={s.screen}>
         <StatusBar style="light" />
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          {renderWindow()}
+          <ScrollView
+            contentContainerStyle={{ padding: 18, paddingBottom: 42, flexGrow: 1 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {page === 'home' ? (
+              <View>
+                <Text style={{ fontFamily: FONT.medium, fontSize: 24, color: c.text, marginBottom: 4 }}>
+                  Discord Desk
+                </Text>
+                <Text style={[s.muted, { marginBottom: 18 }]}>
+                  Mobile Discord bot & webhook studio
+                </Text>
+
+                {menuItems.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      if (item.id === 'compose') setInitialLoad(null);
+                      setPage(item.id);
+                    }}
+                    style={({ pressed }) => [
+                      s.card,
+                      item.accent && {
+                        borderLeftWidth: 4,
+                        borderLeftColor: c.accent,
+                      },
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                      <View
+                        style={{
+                          width: BTN_HEIGHT,
+                          height: BTN_HEIGHT,
+                          borderRadius: 10,
+                          backgroundColor: item.accent ? '#19292D' : c.cardAlt,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Feather
+                          name={item.icon}
+                          size={20}
+                          color={item.accent ? c.accent : c.text}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.title}>{item.title}</Text>
+                        <Text style={[s.muted, { marginBottom: 0 }]}>{item.subtitle}</Text>
+                      </View>
+                      <Feather name="chevron-right" size={18} color={c.muted} />
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {page === 'compose' ? (
+              <Compose
+                cfg={cfg}
+                onSaveCfg={saveCfg}
+                onBackHome={goHome}
+                initialLoad={initialLoad}
+                onClearInitialLoad={() => setInitialLoad(null)}
+              />
+            ) : null}
+
+            {page === 'saved' ? (
+              <SavedMessagesWindow
+                items={savedItems}
+                onUse={handleLoadSaved}
+                onDelete={handleDeleteSaved}
+                onBack={goHome}
+              />
+            ) : null}
+
+            {page === 'edit' ? (
+              <EditHistoryWindow
+                history={sentHistory}
+                loadingId={loadingHistoryId}
+                onPick={handlePickSentHistory}
+                onClear={handleClearHistory}
+                onBack={goHome}
+              />
+            ) : null}
+
+            {page === 'settings' ? (
+              <Settings
+                cfg={cfg}
+                save={saveCfg}
+                onBackHome={goHome}
+                onDirtyChange={setSettingsDirty}
+              />
+            ) : null}
+          </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
