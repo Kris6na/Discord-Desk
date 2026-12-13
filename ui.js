@@ -21,7 +21,10 @@ export const FONT = {
   regular: 'Inter_400Regular',
   medium: 'Inter_500Medium',
   mono: 'JetBrainsMono_400Regular',
+  monoMedium: 'JetBrainsMono_400Regular',
 };
+
+export const fonts = FONT;
 
 export const s = StyleSheet.create({
   screen: {
