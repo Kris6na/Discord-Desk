@@ -2,20 +2,19 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import Cache from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { Text, View, Alert, Switch, Pressable, Image } from 'react-native';
+import { Text, View, Alert, Switch, Pressable, Image, ScrollView } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Field, Button, Section, Dropdown, s, c, fonts } from './ui';
 import Preview from './preview';
-import { Embeds, Blocks } from './editors';
+import { fromMessage, parseDiscohookJson } from './load';
 import {
-  DRAFTS_KEY,
-  TEMPLATES_KEY,
+  SAVED_MESSAGES_KEY,
   SENT_HISTORY_KEY,
   WindowHeader,
   getWebhooks,
   channelDisplay,
-  groupByServer,
   shareText,
+  loadAllSavedMessages,
 } from './windows';
 import {
   discord,
@@ -33,19 +32,9 @@ import {
   verifyBotToken,
   verifyWebhookUrl,
   extractMessageSnippet,
-  normalizeMentionConfig,
 } from './api';
 
 const MAX_SENT_HISTORY = 15;
-
-const OPTIONAL_SECTIONS = [
-  { key: 'thread', label: 'Thread & Forum Post' },
-  { key: 'attachments', label: 'Attachments & Photos' },
-  { key: 'mentions', label: 'Mention Options' },
-  { key: 'split', label: 'Auto-Split Long Messages' },
-  { key: 'persona', label: 'Webhook Profile' },
-  { key: 'flags', label: 'Message Flags' },
-];
 
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return '';
@@ -93,142 +82,30 @@ function buildSettingsState(src) {
   };
 }
 
-function mentionSummary(mCfg) {
-  if (mCfg.mode === 'none') return 'Suppress all pings';
-  if (mCfg.mode === 'all') return 'Allow all mentions';
-  const parts = [];
-  if (mCfg.everyone) parts.push('@everyone/@here');
-  if (mCfg.roles) parts.push('Roles');
-  if (mCfg.users) parts.push('Users');
-  return parts.length ? `Custom (${parts.join(', ')})` : 'Custom (none allowed)';
-}
-
-function ChannelPicker({ items, selectedId, selectedThreadId, onSelect, placeholder }) {
-  const [query, setQuery] = useState('');
-  const [toggled, setToggled] = useState({});
-  const cleanQuery = query.trim().toLowerCase();
-
-  const grouped = useMemo(() => {
-    const filtered = !cleanQuery
-      ? items
-      : items.filter((x) => {
-          const { guild, label } = channelDisplay(x);
-          return (
-            label.toLowerCase().includes(cleanQuery) ||
-            guild.toLowerCase().includes(cleanQuery) ||
-            (x.name || '').toLowerCase().includes(cleanQuery) ||
-            (x.id || '').includes(cleanQuery)
-          );
-        });
-    return groupByServer(filtered, (x) => channelDisplay(x).guild);
-  }, [items, cleanQuery]);
-
-  const collapseByDefault = !cleanQuery && grouped.length > 1 && items.length > 20;
-  const isExpanded = (group, idx) => {
-    if (cleanQuery || grouped.length <= 1) return true;
-    if (toggled[group.guild] !== undefined) return toggled[group.guild];
-    if (!collapseByDefault) return true;
-    const hasSelected = group.items.some((x) =>
-      x.isThread ? x.id === selectedThreadId : x.id === selectedId
-    );
-    return hasSelected || idx === 0;
-  };
-
-  if (!items.length) {
-    return <Text style={s.muted}>No channels loaded yet. Tap Refresh to fetch your servers.</Text>;
-  }
-
-  return (
-    <View
-      style={{
-        backgroundColor: c.surface,
-        borderWidth: 1,
-        borderColor: c.border,
-        borderRadius: 10,
-        padding: 10,
-        marginVertical: 6,
-      }}
-    >
-      <Field
-        label="Search channels or servers"
-        value={query}
-        onChangeText={setQuery}
-        placeholder={placeholder || 'Type channel, thread, or server name...'}
-      />
-      {grouped.length === 0 ? (
-        <Text style={s.muted}>No channels match "{query.trim()}".</Text>
-      ) : (
-        grouped.map((group, idx) => {
-          const open = isExpanded(group, idx);
-          return (
-            <View key={group.guild} style={{ marginTop: idx === 0 ? 2 : 8 }}>
-              <Pressable
-                onPress={() =>
-                  grouped.length > 1 &&
-                  !cleanQuery &&
-                  setToggled((old) => ({ ...old, [group.guild]: !open }))
-                }
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  paddingVertical: 6,
-                  paddingHorizontal: 4,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  {grouped.length > 1 && !cleanQuery ? (
-                    <Feather
-                      name={open ? 'chevron-down' : 'chevron-right'}
-                      size={14}
-                      color={c.accent}
-                    />
-                  ) : null}
-                  <Text style={[s.muted, { color: c.accent, fontFamily: fonts.medium, marginVertical: 0 }]}>
-                    {group.guild} ({group.items.length})
-                  </Text>
-                </View>
-                {grouped.length > 1 && !cleanQuery ? (
-                  <Text style={[s.muted, { marginVertical: 0 }]}>{open ? 'Open' : 'Closed'}</Text>
-                ) : null}
-              </Pressable>
-              {open &&
-                group.items.map((x) => {
-                  const { label } = channelDisplay(x);
-                  const active = x.isThread ? selectedThreadId === x.id : selectedId === x.id;
-                  return (
-                    <Button
-                      key={x.id}
-                      compact
-                      quiet={!active}
-                      title={label}
-                      onPress={() => onSelect(x)}
-                    />
-                  );
-                })}
-            </View>
-          );
-        })
-      )}
-    </View>
-  );
+function detectTrigger(text, cursor) {
+  const safeCursor = Math.max(0, Math.min(cursor ?? text.length, text.length));
+  const before = text.slice(0, safeCursor);
+  const m = before.match(/(?:^|\s)([@#])([^\s@#]*)$/);
+  if (!m) return null;
+  const symbol = m[1];
+  const query = m[2] || '';
+  const start = safeCursor - query.length - 1;
+  return { symbol, query, start, end: safeCursor };
 }
 
 export function Compose({
   cfg,
-  initialType = 'Plain',
   sourceMode = 'new',
   seed = null,
-  headerTitle = 'New Message',
   onBack,
   onOpenWindow,
 }) {
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
-  const [type, setType] = useState(seed?.type || initialType);
+  const [type, setType] = useState(seed?.type || 'Plain');
   const [channel, setChannel] = useState(seed?.channel || cfg.channel || '');
   const [list, setList] = useState([]);
   const [roles, setRoles] = useState([]);
-  const [emojis, setEmojis] = useState([]);
+  const [members, setMembers] = useState([]);
 
   const [f, setF] = useState(() => {
     const base = defaultFormFromCfg(cfg);
@@ -236,15 +113,17 @@ export function Compose({
   });
 
   const [files, setFiles] = useState([]);
-  const [compressPhotos, setCompressPhotos] = useState(cfg.compressPhotos !== false);
-  const [splitOpts, setSplitOpts] = useState(() => ({
-    ...DEFAULT_SPLIT,
-    ...(cfg.split || {}),
-    ...(seed?.splitOpts || {}),
-  }));
-  const [mentionCfg, setMentionCfg] = useState(() =>
-    normalizeMentionConfig(seed?.mentions !== undefined ? seed.mentions : !!cfg.defaultMentions)
+  const [splitEnabled, setSplitEnabled] = useState(
+    seed?.splitEnabled !== undefined ? !!seed.splitEnabled : !!cfg.split?.enabled
   );
+  const [mentions, setMentions] = useState(
+    seed?.mentions !== undefined
+      ? typeof seed.mentions === 'object'
+        ? seed.mentions.mode !== 'none'
+        : !!seed.mentions
+      : !!cfg.defaultMentions
+  );
+
   const [busy, setBusy] = useState(false);
   const [sendProgress, setSendProgress] = useState('');
   const [useHook, setUseHook] = useState(
@@ -253,57 +132,38 @@ export function Compose({
   const [hookId, setHookId] = useState(hooks[0]?.id || '');
   const [editing, setEditing] = useState(seed?.editing || null);
   const [savedRecordId, setSavedRecordId] = useState(
-    sourceMode === 'editDraft' || sourceMode === 'editTemplate' ? seed?.id || null : null
+    sourceMode === 'editSaved' ? seed?.id || null : null
   );
   const [savedRecordName, setSavedRecordName] = useState(seed?.name || '');
-  const [savingTitleMode, setSavingTitleMode] = useState(null);
+
+  // Sticky 3-mode toggle: 'Normal' | 'JSON' | 'Preview'
+  const [modeTab, setModeTab] = useState('Normal');
+
+  // Optional target panel under Channel + Refresh (+)
+  const [extraTargetsOpen, setExtraTargetsOpen] = useState(
+    !!(seed?.f?.threadId || seed?.f?.threadName || (seed?.editing ? seed.editing.hook : cfg.defaultUseWebhook && hooks.length > 0))
+  );
+  const [creatingThread, setCreatingThread] = useState(!!(seed?.f?.threadName));
+
+  // Sub-panels for 2x2 config grid
+  const [activePanel, setActivePanel] = useState(null); // 'attachments' | 'flags' | null
+  const [richChooserOpen, setRichChooserOpen] = useState(false);
+
+  // Save prompt bar
+  const [savingTitleOpen, setSavingTitleOpen] = useState(false);
   const [saveTitleInput, setSaveTitleInput] = useState(seed?.name || '');
 
-  const [view, setView] = useState('Editor');
-  const [optionsOpen, setOptionsOpen] = useState(false);
-  const [addMenuOpen, setAddMenuOpen] = useState(false);
-  const [visibleExtras, setVisibleExtras] = useState(() => {
-    const sf = seed?.f || {};
-    return {
-      thread: !!(sf.threadId || sf.threadName),
-      attachments: false,
-      mentions: seed?.mentions !== undefined,
-      split: false,
-      persona: !!(sf.username || sf.avatar),
-      flags: !!(sf.silent || sf.noPreview),
-    };
-  });
+  // JSON import state inside JSON tab
+  const [jsonImportRaw, setJsonImportRaw] = useState('');
+  const [jsonChoices, setJsonChoices] = useState([]);
+
+  // Inline @ / # mention autocomplete
+  const [cursorPos, setCursorPos] = useState(0);
 
   const activeHook = hooks.find((h) => h.id === hookId) || hooks[0];
-  const plainSelRef = useRef({ start: 0, end: 0, touched: false });
-  const aboveSelRef = useRef({ start: 0, end: 0, touched: false });
-
-  const set = (k) => (v) => setF((old) => ({ ...old, [k]: v }));
-  const setSplit = (patch) => setSplitOpts((old) => ({ ...old, ...patch }));
-
-  const revealExtra = (key) => {
-    setVisibleExtras((old) => ({ ...old, [key]: true }));
-    setAddMenuOpen(false);
-  };
-
-  const hideExtra = (key) => {
-    setVisibleExtras((old) => ({ ...old, [key]: false }));
-  };
-
-  const resetEmpty = () => {
-    setF(defaultFormFromCfg(cfg));
-    setFiles([]);
-    setEditing(null);
-    setMentionCfg(normalizeMentionConfig(!!cfg.defaultMentions));
-    setSavedRecordId(null);
-    setSavedRecordName('');
-  };
-
-  const [chPickerOpen, setChPickerOpen] = useState(false);
-  const [updated, setUpdated] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const picked = useMemo(() => list.find((x) => x.id === channel), [list, channel]);
   const bot = (cfg.token || '').split('.')[0];
+  const [updated, setUpdated] = useState(null);
+  const [loadingChannels, setLoadingChannels] = useState(false);
 
   useEffect(() => {
     Cache.getItem('channels')
@@ -312,24 +172,78 @@ export function Compose({
         if (saved && saved.bot === bot) {
           setList(saved.list || []);
           setRoles(saved.roles || []);
-          setEmojis(saved.emojis || []);
+          setMembers(saved.members || []);
           setUpdated(saved.time);
         }
       })
       .catch(() => {});
   }, [bot]);
 
-  const effectiveSplit = useMemo(
-    () => (editing ? { ...splitOpts, enabled: false } : splitOpts),
-    [editing, splitOpts]
+  const set = (k) => (v) => setF((old) => ({ ...old, [k]: v }));
+
+  const textValue = type === 'Embed' ? f.above || '' : f.body || '';
+  const setTextValue = (val) => {
+    if (type === 'Embed') {
+      setF((old) => ({ ...old, above: val }));
+    } else {
+      setF((old) => ({ ...old, body: val }));
+    }
+  };
+
+  const picked = useMemo(() => list.find((x) => x.id === channel), [list, channel]);
+  const selectedGuildId = picked?.guildId || '';
+
+  const channelDropdownOptions = useMemo(
+    () =>
+      list
+        .filter((x) => !x.isThread)
+        .map((x) => ({
+          value: x.id,
+          label: x.label || x.name,
+          hint: x.guild,
+        })),
+    [list]
   );
+
+  const threadDropdownOptions = useMemo(() => {
+    const threads = list
+      .filter((x) => x.isThread && (!selectedGuildId || x.guildId === selectedGuildId))
+      .map((x) => ({
+        value: x.id,
+        label: x.label || x.name,
+        hint: x.guild,
+      }));
+    return [
+      { value: '', label: 'None (post in main channel)' },
+      { value: '__NEW__', label: 'Create new thread / forum post...' },
+      ...threads,
+    ];
+  }, [list, selectedGuildId]);
+
+  const webhookDropdownOptions = useMemo(
+    () => [
+      { value: '', label: 'None (use Bot Token)' },
+      ...hooks.map((h) => ({ value: h.id, label: h.name })),
+    ],
+    [hooks]
+  );
+
+  const effectiveSplit = useMemo(
+    () => ({
+      ...DEFAULT_SPLIT,
+      ...(cfg.split || {}),
+      enabled: editing ? false : splitEnabled,
+    }),
+    [cfg.split, editing, splitEnabled]
+  );
+
   const parts = useMemo(
-    () => buildMessages(type, f, mentionCfg, files, effectiveSplit),
-    [type, f, mentionCfg, files, effectiveSplit]
+    () => buildMessages(type, f, mentions, files, effectiveSplit),
+    [type, f, mentions, files, effectiveSplit]
   );
   const message = useMemo(
-    () => parts[0]?.message || buildMessage(type, f, mentionCfg, files),
-    [parts, type, f, mentionCfg, files]
+    () => parts[0]?.message || buildMessage(type, f, mentions, files),
+    [parts, type, f, mentions, files]
   );
   const problem = useMemo(
     () => checkParts(parts, files, effectiveSplit),
@@ -353,48 +267,142 @@ export function Compose({
 
   const threadProblem =
     threadId && threadName
-      ? 'Use either Thread ID or New thread title, not both.'
+      ? 'Use either an existing Thread or a New thread title, not both.'
       : !editing && !hooked && picked?.type === 15 && !threadId && !threadName
-        ? 'Forum channels need a New thread title (or an existing Thread ID).'
+        ? 'Forum channels need a New thread title (or an existing Thread).'
         : '';
 
-  async function persistLibraryRecord(kind, customName) {
-    const isDraft = kind === 'draft';
-    const storageKey = isDraft ? DRAFTS_KEY : TEMPLATES_KEY;
-    const raw = await Cache.getItem(storageKey).catch(() => null);
-    const listItems = raw ? JSON.parse(raw) : [];
+  // Inline @ and # suggestions
+  const activeTrigger = useMemo(() => detectTrigger(textValue, cursorPos), [textValue, cursorPos]);
+
+  const suggestions = useMemo(() => {
+    if (!activeTrigger) return [];
+    const q = activeTrigger.query.toLowerCase();
+    const sortByGuild = (arr) =>
+      [...arr].sort((a, b) => {
+        const aMatch = selectedGuildId && a.guildId === selectedGuildId ? 0 : 1;
+        const bMatch = selectedGuildId && b.guildId === selectedGuildId ? 0 : 1;
+        return aMatch - bMatch;
+      });
+
+    if (activeTrigger.symbol === '#') {
+      return sortByGuild(list)
+        .filter((ch) => (ch.label || ch.name || '').toLowerCase().includes(q))
+        .slice(0, 8)
+        .map((ch) => ({
+          key: `ch-${ch.id}`,
+          label: ch.label || ch.name,
+          hint: ch.guild,
+          tag: `<#${ch.id}>`,
+        }));
+    }
+
+    const special = [
+      { key: 'sp-everyone', label: '@everyone', hint: 'Notify everyone', tag: '@everyone' },
+      { key: 'sp-here', label: '@here', hint: 'Notify online members', tag: '@here' },
+    ].filter((x) => x.label.toLowerCase().includes(`@${q}`));
+
+    const roleMatches = sortByGuild(roles)
+      .filter((r) => (r.name || '').toLowerCase().includes(q))
+      .slice(0, 6)
+      .map((r) => ({
+        key: `role-${r.id}`,
+        label: `@${r.name}`,
+        hint: `Role • ${r.guild}`,
+        tag: `<@&${r.id}>`,
+      }));
+
+    const memberMatches = sortByGuild(members)
+      .filter(
+        (m) =>
+          (m.displayName || '').toLowerCase().includes(q) ||
+          (m.username || '').toLowerCase().includes(q)
+      )
+      .slice(0, 6)
+      .map((m) => ({
+        key: `mem-${m.guildId}-${m.id}`,
+        label: `@${m.displayName}`,
+        hint: m.username && m.username !== m.displayName ? `@${m.username} • ${m.guild}` : m.guild,
+        tag: `<@${m.id}>`,
+      }));
+
+    return [...special, ...roleMatches, ...memberMatches].slice(0, 8);
+  }, [activeTrigger, list, roles, members, selectedGuildId]);
+
+  function applySuggestion(item) {
+    if (!activeTrigger) return;
+    const before = textValue.slice(0, activeTrigger.start);
+    const after = textValue.slice(activeTrigger.end);
+    const needsSpace = after.length === 0 || !/^\s/.test(after);
+    const insert = item.tag + (needsSpace ? ' ' : '');
+    const nextText = before + insert + after;
+    setTextValue(nextText);
+    setCursorPos(before.length + insert.length);
+  }
+
+  function handleToggleExtraTargets() {
+    if (extraTargetsOpen) {
+      // Auto-collapse if left blank
+      const hasThread = !!(threadId || threadName || creatingThread);
+      const hasHook = !!(useHook && activeHook);
+      if (!hasThread && !hasHook) {
+        setExtraTargetsOpen(false);
+      } else {
+        setExtraTargetsOpen(false);
+      }
+    } else {
+      setExtraTargetsOpen(true);
+    }
+  }
+
+  const showExtraTargets =
+    extraTargetsOpen || !!(threadId || threadName || creatingThread || (useHook && activeHook));
+
+  async function loadChannels() {
+    setLoadingChannels(true);
+    try {
+      const data = await fetchServerData(cfg.token);
+      setList(data.list);
+      setRoles(data.roles);
+      setMembers(data.members || []);
+      const time = new Date().toLocaleString();
+      setUpdated(time);
+      Cache.setItem('channels', JSON.stringify({ bot, time, ...data })).catch(() => {});
+    } catch (e) {
+      Alert.alert('Could not load channels', e.message);
+    }
+    setLoadingChannels(false);
+  }
+
+  async function persistSavedMessage(customName) {
+    const existing = await loadAllSavedMessages();
     const cleanName =
       (customName || '').trim() ||
       savedRecordName ||
-      `${type === 'Components' ? 'Components V2' : type} ${new Date().toLocaleDateString()}`;
+      `Message ${new Date().toLocaleDateString()}`;
 
-    const isUpdatingSameKind =
-      (isDraft && sourceMode === 'editDraft' && savedRecordId) ||
-      (!isDraft && sourceMode === 'editTemplate' && savedRecordId);
-
-    const recordId = isUpdatingSameKind ? savedRecordId : `${Date.now()}-${Math.random()}`;
+    const isUpdating = sourceMode === 'editSaved' && !!savedRecordId;
+    const recordId = isUpdating ? savedRecordId : `${Date.now()}-${Math.random()}`;
     const entry = {
       id: recordId,
       name: cleanName,
       savedAt: new Date().toLocaleString(),
       type,
+      channel,
       f,
-      mentions: mentionCfg,
-      splitOpts,
+      mentions,
+      splitEnabled,
     };
 
-    const next = isUpdatingSameKind
-      ? listItems.map((x) => (x.id === recordId ? entry : x))
-      : [entry, ...listItems];
+    const next = isUpdating
+      ? existing.map((x) => (x.id === recordId ? entry : x))
+      : [entry, ...existing];
 
-    await Cache.setItem(storageKey, JSON.stringify(next));
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next));
     setSavedRecordId(recordId);
     setSavedRecordName(cleanName);
-    setSavingTitleMode(null);
-    Alert.alert(
-      isDraft ? 'Draft saved' : 'Template saved',
-      `"${cleanName}" is available in ${isDraft ? 'Drafts' : 'Templates'}.`
-    );
+    setSavingTitleOpen(false);
+    Alert.alert('Saved', `"${cleanName}" is stored in Saved Messages.`);
   }
 
   async function saveSentHistory(newEntries) {
@@ -407,17 +415,17 @@ export function Compose({
   }
 
   async function pickPhotos() {
-    if (files.length >= 10) return Alert.alert('Limit reached', 'Discord allows up to 10 attachments per message.');
+    if (files.length >= 10) return Alert.alert('Limit reached', 'Discord allows up to 10 attachments.');
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!perm.granted) {
-        return Alert.alert('Permission needed', 'Allow photo library access in Android Settings to pick images.');
+        return Alert.alert('Permission needed', 'Allow photo library access in Android Settings.');
       }
       const res = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images', 'videos'],
         allowsMultipleSelection: true,
         selectionLimit: 10 - files.length,
-        quality: compressPhotos ? 0.8 : 1,
+        quality: cfg.compressPhotos !== false ? 0.8 : 1,
       });
       if (res.canceled || !res.assets?.length) return;
       const added = [];
@@ -443,7 +451,7 @@ export function Compose({
   }
 
   async function pickDocuments() {
-    if (files.length >= 10) return Alert.alert('Limit reached', 'Discord allows up to 10 attachments per message.');
+    if (files.length >= 10) return Alert.alert('Limit reached', 'Discord allows up to 10 attachments.');
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: '*/*',
@@ -491,54 +499,15 @@ export function Compose({
     setFiles((old) => old.filter((file) => file.id !== id));
   }
 
-  function attachImageToEmbed(fileName, target) {
-    const ref = `attachment://${fileName}`;
-    setF((old) => {
-      const embeds = [...(old.embeds || [])];
-      if (!embeds.length) embeds.push({ id: `${Date.now()}` });
-      const first = { ...embeds[0] };
-      if (target === 'thumb') {
-        first.thumb = ref;
-      } else {
-        first.images = first.images ? `${first.images.trim()}\n${ref}` : ref;
-      }
-      embeds[0] = first;
-      return { ...old, embeds };
-    });
-    Alert.alert('Added to Embed 1', `${ref} placed in ${target === 'thumb' ? 'Thumbnail' : 'Embed Images'}.`);
-  }
-
-  function attachImageToV2Gallery(fileName) {
-    const ref = `attachment://${fileName}`;
-    setF((old) => {
-      const blocks = [...(old.blocks || [])];
-      const gIdx = blocks.findIndex((b) => b.kind === 'Gallery');
-      if (gIdx >= 0) {
-        const g = blocks[gIdx];
-        blocks[gIdx] = { ...g, images: g.images ? `${g.images.trim()}\n${ref}` : ref };
-      } else {
-        blocks.push({ id: `${Date.now()}-${Math.random()}`, kind: 'Gallery', images: ref });
-      }
-      return { ...old, blocks };
-    });
-    Alert.alert('Added to V2 Gallery', `${ref} placed in Gallery block.`);
-  }
-
-  async function loadChannels() {
-    setLoading(true);
-    try {
-      const data = await fetchServerData(cfg.token);
-      setList(data.list);
-      setRoles(data.roles);
-      setEmojis(data.emojis);
-      const time = new Date().toLocaleString();
-      setUpdated(time);
-      Cache.setItem('channels', JSON.stringify({ bot, time, ...data })).catch(() => {});
-    } catch (e) {
-      Alert.alert('Could not load channels', e.message);
-    }
-    setLoading(false);
-  }
+  const resetEmpty = () => {
+    setType('Plain');
+    setF(defaultFormFromCfg(cfg));
+    setFiles([]);
+    setEditing(null);
+    setMentions(!!cfg.defaultMentions);
+    setSavedRecordId(null);
+    setSavedRecordName('');
+  };
 
   async function send() {
     setBusy(true);
@@ -587,7 +556,7 @@ export function Compose({
         for (let idx = 0; idx < parts.length; idx += 1) {
           if (parts.length > 1) {
             setSendProgress(`Sending ${idx + 1}/${parts.length}...`);
-            if (idx > 0) await sleep(splitOpts.delayMs || 1200);
+            if (idx > 0) await sleep(effectiveSplit.delayMs || 1200);
           } else {
             setSendProgress('Sending...');
           }
@@ -693,90 +662,6 @@ export function Compose({
     setBusy(false);
   }
 
-  function openFormatWindow() {
-    let target = null;
-    if (type === 'Plain') {
-      const txt = f.body || '';
-      const raw = plainSelRef.current;
-      const start = raw.touched ? Math.max(0, Math.min(raw.start, txt.length)) : txt.length;
-      const end = raw.touched ? Math.max(start, Math.min(raw.end, txt.length)) : txt.length;
-      target = { key: 'body', start, end, selectedText: txt.slice(start, end) };
-    } else if (type === 'Embed') {
-      const txt = f.above || '';
-      const raw = aboveSelRef.current;
-      const start = raw.touched ? Math.max(0, Math.min(raw.start, txt.length)) : txt.length;
-      const end = raw.touched ? Math.max(start, Math.min(raw.end, txt.length)) : txt.length;
-      target = { key: 'above', start, end, selectedText: txt.slice(start, end) };
-    }
-
-    onOpenWindow({
-      name: 'format',
-      params: {
-        channels: list,
-        roles,
-        emojis,
-        selectedText: target?.selectedText || '',
-        onInsert: (snippet) => {
-          if (type === 'Plain' || type === 'Embed') {
-            const key = type === 'Plain' ? 'body' : 'above';
-            const selRef = type === 'Plain' ? plainSelRef : aboveSelRef;
-            setF((old) => {
-              const prev = old[key] || '';
-              const start = target ? Math.max(0, Math.min(target.start, prev.length)) : prev.length;
-              const end = target ? Math.max(start, Math.min(target.end, prev.length)) : prev.length;
-              const before = prev.slice(0, start);
-              const after = prev.slice(end);
-              let nextText;
-              let nextCursor;
-              if (end > start) {
-                nextText = before + snippet + after;
-                nextCursor = before.length + snippet.length;
-              } else {
-                const padBefore =
-                  before.length > 0 && !/[\s([{]$/.test(before) && !/^[\s.,!?;:)\]}]/.test(snippet)
-                    ? ' '
-                    : '';
-                const padAfter =
-                  after.length > 0 && !/^[\s.,!?;:)\]}]/.test(after) && !/[\s([{]$/.test(snippet)
-                    ? ' '
-                    : '';
-                nextText = before + padBefore + snippet + padAfter + after;
-                nextCursor = before.length + padBefore.length + snippet.length;
-              }
-              selRef.current = { start: nextCursor, end: nextCursor, touched: true };
-              return { ...old, [key]: nextText };
-            });
-          } else {
-            const blocks = [...(f.blocks || [])];
-            if (blocks.length && blocks[blocks.length - 1].kind === 'Text') {
-              const last = blocks[blocks.length - 1];
-              blocks[blocks.length - 1] = {
-                ...last,
-                text: last.text ? `${last.text} ${snippet}` : snippet,
-              };
-            } else {
-              blocks.push({ id: `${Date.now()}-${Math.random()}`, kind: 'Text', text: snippet });
-            }
-            setF((old) => ({ ...old, blocks }));
-          }
-        },
-      },
-    });
-  }
-
-  const exportPayload = useMemo(() => {
-    if (parts.length > 1) return { messages: parts.map((p) => ({ data: p.message })) };
-    if (hooked) {
-      return {
-        ...message,
-        ...(f.username ? { username: f.username } : {}),
-        ...(f.avatar ? { avatar_url: f.avatar } : {}),
-        ...(threadName ? { thread_name: threadName } : {}),
-      };
-    }
-    return message;
-  }, [parts, hooked, message, f.username, f.avatar, threadName]);
-
   const confirmSend = () => {
     if (!editing && cfg.confirmSend === false) {
       send();
@@ -794,7 +679,7 @@ export function Compose({
         : parts.length > 1
           ? `Send as ${parts.length} split messages?`
           : 'Send this message?',
-      `${targetDesc}${parts.length > 1 ? `\n${parts.length} parts • ${(splitOpts.delayMs / 1000).toFixed(1)}s pace` : ''}${files.length ? `\n${files.length} file${files.length > 1 ? 's' : ''} attached` : ''}`,
+      `${targetDesc}${parts.length > 1 ? `\n${parts.length} parts` : ''}${files.length ? `\n${files.length} file(s) attached` : ''}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -805,14 +690,107 @@ export function Compose({
     );
   };
 
-  const availableOptionalItems = OPTIONAL_SECTIONS.filter((item) => {
-    if (item.key === 'split' && editing) return false;
-    return !visibleExtras[item.key];
-  });
+  function openRichWindow(targetMode) {
+    setRichChooserOpen(false);
+    const currentText = type === 'Embed' ? f.above || '' : f.body || '';
+    if (targetMode === 'Embed') {
+      const nextEmbeds =
+        type === 'Embed' && f.embeds?.length
+          ? f.embeds
+          : [{ id: `${Date.now()}-1`, title: '', body: '', color: '4FB6A8' }];
+      setType('Embed');
+      setF((old) => ({ ...old, above: currentText, embeds: nextEmbeds }));
+      onOpenWindow({
+        name: 'richEditor',
+        params: {
+          mode: 'Embed',
+          embeds: nextEmbeds,
+          files,
+          autoSplit: !!effectiveSplit.enabled,
+          onSave: ({ embeds }) => {
+            setType('Embed');
+            setF((old) => ({ ...old, embeds }));
+          },
+          onRemove: () => {
+            setType('Plain');
+            setF((old) => ({ ...old, body: old.above || old.body || '', embeds: [] }));
+          },
+        },
+      });
+    } else {
+      const nextBlocks =
+        type === 'Components' && f.blocks?.length
+          ? f.blocks
+          : [
+              {
+                id: `${Date.now()}-1`,
+                kind: 'Container',
+                color: '4FB6A8',
+                blocks: [{ id: `${Date.now()}-2`, kind: 'Text', text: currentText }],
+              },
+            ];
+      setType('Components');
+      setF((old) => ({ ...old, blocks: nextBlocks }));
+      onOpenWindow({
+        name: 'richEditor',
+        params: {
+          mode: 'Components',
+          blocks: nextBlocks,
+          files,
+          autoSplit: !!effectiveSplit.enabled,
+          onSave: ({ blocks }) => {
+            setType('Components');
+            setF((old) => ({ ...old, blocks }));
+          },
+          onRemove: () => {
+            setType('Plain');
+            setF((old) => ({ ...old, blocks: [] }));
+          },
+        },
+      });
+    }
+  }
 
-  const destinationSummary = hooked
-    ? `Webhook: ${activeHook?.name || 'Selected'}`
-    : picked?.name || (channel ? `Channel ${channel}` : 'No destination selected');
+  const exportPayload = useMemo(() => {
+    if (parts.length > 1) return { messages: parts.map((p) => ({ data: p.message })) };
+    if (hooked) {
+      return {
+        ...message,
+        ...(f.username ? { username: f.username } : {}),
+        ...(f.avatar ? { avatar_url: f.avatar } : {}),
+        ...(threadName ? { thread_name: threadName } : {}),
+      };
+    }
+    return message;
+  }, [parts, hooked, message, f.username, f.avatar, threadName]);
+
+  const exportJsonText = useMemo(() => JSON.stringify(exportPayload, null, 2), [exportPayload]);
+
+  function applyImportedJson() {
+    try {
+      const parsedList = parseDiscohookJson(jsonImportRaw);
+      if (parsedList.length > 1) {
+        setJsonChoices(parsedList);
+        return;
+      }
+      const parsed = fromMessage(parsedList[0]);
+      setType(parsed.type);
+      setF(parsed.f || {});
+      setFiles([]);
+      setEditing(null);
+      setJsonImportRaw('');
+      setJsonChoices([]);
+      setModeTab('Normal');
+    } catch (e) {
+      Alert.alert('Could not import JSON', e.message);
+    }
+  }
+
+  const stickyTitle = editing
+    ? 'Editing Message'
+    : savedRecordName
+      ? savedRecordName
+      : 'New Message';
 
   const canSend =
     !busy &&
@@ -823,90 +801,690 @@ export function Compose({
       ? !!(editing?.hookUrl || activeHook)
       : !!cfg.token && !!(editing || channel || threadId));
 
-  return (
-    <View>
-      <WindowHeader
-        title={headerTitle}
-        subtitle={
-          sourceMode === 'editDraft' && savedRecordName
-            ? `Editing draft: ${savedRecordName}`
-            : sourceMode === 'editTemplate' && savedRecordName
-              ? `Editing template: ${savedRecordName}`
-              : editing
-                ? `Editing sent message${editing.threadId ? ` in thread ${editing.threadId}` : ''}`
-                : undefined
-        }
-        onBack={onBack}
-      />
+  const maxChars = effectiveSplit.enabled ? HARD_LIMITS.maxTotalChars : 2000;
 
-      {/* Discohook-style Compact Top Action Strip */}
-      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 6 }}>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Share"
-            onPress={() => shareText('Discord Desk Message JSON', JSON.stringify(exportPayload, null, 2))}
-          />
+  return (
+    <View style={{ flex: 1 }}>
+      {/* STICKY HEADER: Title Bar + 3-Mode Toggle */}
+      <View
+        style={{
+          backgroundColor: c.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: c.border,
+          paddingHorizontal: 14,
+          paddingTop: 8,
+          paddingBottom: 10,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 8,
+            gap: 10,
+          }}
+        >
+          <Pressable
+            onPress={onBack}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 }}
+          >
+            <Feather name="arrow-left" size={16} color={c.accent} />
+            <Text style={{ color: c.accent, fontFamily: fonts.medium, fontSize: 14 }}>Back</Text>
+          </Pressable>
+
+          <Text style={[s.title, { fontSize: 17, flex: 1, textAlign: 'center' }]} numberOfLines={1}>
+            {stickyTitle}
+          </Text>
+
+          <View style={{ width: 48 }} />
         </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="JSON"
-            onPress={() =>
-              onOpenWindow({
-                name: 'json',
-                params: {
-                  exportData: exportPayload,
-                  onApply: (parsed) => {
-                    setType(parsed.type);
-                    setF(parsed.f || {});
-                    setFiles([]);
-                    setEditing(null);
-                    setView('Editor');
-                  },
-                },
-              })
-            }
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Clear"
-            onPress={() =>
-              Alert.alert('Clear message fields?', '', [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Clear', style: 'destructive', onPress: resetEmpty },
-              ])
-            }
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet={view !== 'Preview'}
-            title={view === 'Preview' ? 'Editor' : 'Preview'}
-            onPress={() => setView(view === 'Preview' ? 'Editor' : 'Preview')}
-          />
+
+        {/* 3-Mode Segmented Toggle: Normal | JSON | Preview */}
+        <View
+          style={{
+            flexDirection: 'row',
+            backgroundColor: c.bg,
+            borderWidth: 1,
+            borderColor: c.border,
+            borderRadius: 9,
+            padding: 3,
+            gap: 4,
+          }}
+        >
+          {['Normal', 'JSON', 'Preview'].map((tab) => {
+            const active = modeTab === tab;
+            return (
+              <Pressable
+                key={tab}
+                onPress={() => setModeTab(tab)}
+                style={{
+                  flex: 1,
+                  paddingVertical: 7,
+                  borderRadius: 7,
+                  backgroundColor: active ? c.accent : 'transparent',
+                  alignItems: 'center',
+                }}
+              >
+                <Text
+                  style={{
+                    color: active ? c.bg : c.muted,
+                    fontFamily: fonts.medium,
+                    fontSize: 13,
+                  }}
+                >
+                  {tab}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
       </View>
 
-      {/* Primary Send + Destination Bar */}
-      <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
+      {/* BODY WORKSPACE SWITCHED BY 3-MODE TOGGLE */}
+      <ScrollView
+        contentContainerStyle={{ padding: 14, paddingBottom: 32 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {modeTab === 'Preview' ? (
+          <Preview
+            message={message}
+            parts={parts}
+            channels={list}
+            roles={roles}
+            files={files}
+            sender={previewSender}
+          />
+        ) : modeTab === 'JSON' ? (
+          <View>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <Text style={s.heading}>Generated Payload</Text>
+              <Button
+                compact
+                quiet
+                title="Share JSON"
+                onPress={() => shareText('Discord Desk Message JSON', exportJsonText)}
+              />
+            </View>
+            <Field
+              multiline
+              mono
+              editable={false}
+              selectTextOnFocus
+              value={exportJsonText}
+              minHeight={200}
+            />
+
+            <Text style={[s.heading, { marginTop: 10, marginBottom: 4 }]}>Import JSON</Text>
+            <Field
+              multiline
+              mono
+              value={jsonImportRaw}
+              onChangeText={(v) => {
+                setJsonImportRaw(v);
+                setJsonChoices([]);
+              }}
+              placeholder='Paste Discohook or Discord message JSON...'
+              minHeight={130}
+            />
+            <Button
+              compact
+              title="Apply JSON to Message"
+              disabled={!jsonImportRaw.trim()}
+              onPress={applyImportedJson}
+            />
+            {jsonChoices.length > 1 ? (
+              <View style={{ marginTop: 8 }}>
+                <Text style={s.muted}>Select a message from this backup:</Text>
+                {jsonChoices.map((msg, idx) => (
+                  <Button
+                    key={idx}
+                    compact
+                    quiet
+                    title={`Load Message ${idx + 1}${msg.content ? ` — ${msg.content.slice(0, 24)}` : ''}`}
+                    onPress={() => {
+                      try {
+                        const parsed = fromMessage(msg);
+                        setType(parsed.type);
+                        setF(parsed.f || {});
+                        setFiles([]);
+                        setEditing(null);
+                        setModeTab('Normal');
+                      } catch (e) {
+                        Alert.alert('Could not load message', e.message);
+                      }
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : (
+          /* NORMAL MODE */
+          <View>
+            {/* Channel Options (Only for New / Saved Messages) */}
+            {!editing ? (
+              <View style={{ marginBottom: 10 }}>
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start' }}>
+                  <View style={{ flex: 1 }}>
+                    <Dropdown
+                      value={channel}
+                      options={channelDropdownOptions}
+                      placeholder={
+                        channelDropdownOptions.length
+                          ? 'Select channel...'
+                          : 'Tap Refresh to load channels'
+                      }
+                      searchable
+                      searchPlaceholder="Search channel or server..."
+                      onSelect={(val) => {
+                        setChannel(val);
+                      }}
+                      style={{ marginBottom: 4 }}
+                    />
+                  </View>
+                  <Button
+                    compact
+                    quiet
+                    title={loadingChannels ? '...' : 'Refresh'}
+                    disabled={loadingChannels || !cfg.token}
+                    onPress={loadChannels}
+                    style={{ marginVertical: 0, height: 40, paddingHorizontal: 12 }}
+                  />
+                </View>
+
+                {updated ? (
+                  <Text style={[s.muted, { marginTop: 0, marginBottom: 4 }]}>
+                    Cached {list.length} channels/threads • {updated}
+                  </Text>
+                ) : null}
+
+                {/* + Button below channel + refresh */}
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                  <Pressable
+                    onPress={handleToggleExtraTargets}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      backgroundColor: c.card,
+                      borderWidth: 1,
+                      borderColor: showExtraTargets ? c.accent : c.border,
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                    }}
+                  >
+                    <Feather
+                      name={showExtraTargets ? 'minus' : 'plus'}
+                      size={14}
+                      color={showExtraTargets ? c.accent : c.text}
+                    />
+                    <Text style={{ color: c.text, fontFamily: fonts.medium, fontSize: 12 }}>
+                      Thread / Webhook
+                    </Text>
+                  </Pressable>
+                </View>
+
+                {showExtraTargets ? (
+                  <View
+                    style={{
+                      backgroundColor: c.surface,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      borderRadius: 10,
+                      padding: 10,
+                      marginTop: 8,
+                    }}
+                  >
+                    <Dropdown
+                      label="Thread (optional)"
+                      value={creatingThread ? '__NEW__' : threadId}
+                      options={threadDropdownOptions}
+                      searchable
+                      searchPlaceholder="Search threads..."
+                      onSelect={(val) => {
+                        if (val === '__NEW__') {
+                          setCreatingThread(true);
+                          setF((old) => ({ ...old, threadId: '' }));
+                        } else {
+                          setCreatingThread(false);
+                          setF((old) => ({ ...old, threadId: val, threadName: '' }));
+                        }
+                      }}
+                    />
+
+                    {creatingThread ? (
+                      <Field
+                        label="New thread / forum post title"
+                        value={f.threadName || ''}
+                        onChangeText={set('threadName')}
+                        maxLength={100}
+                        autoCapitalize="sentences"
+                        placeholder="Enter thread title..."
+                      />
+                    ) : null}
+
+                    {hooks.length > 0 ? (
+                      <Dropdown
+                        label="Webhook (optional)"
+                        value={useHook && activeHook ? activeHook.id : ''}
+                        options={webhookDropdownOptions}
+                        onSelect={(val) => {
+                          if (!val) {
+                            setUseHook(false);
+                          } else {
+                            setUseHook(true);
+                            setHookId(val);
+                            setF((old) => ({
+                              ...old,
+                              username: old.username || cfg.defaultWebhookName || '',
+                              avatar: old.avatar || cfg.defaultWebhookAvatar || '',
+                            }));
+                          }
+                        }}
+                        style={{ marginBottom: 0 }}
+                      />
+                    ) : (
+                      <Text style={s.muted}>No webhooks saved in Configure.</Text>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Inline @ and # Suggestion Strip */}
+            {suggestions.length > 0 ? (
+              <View
+                style={{
+                  backgroundColor: c.surface,
+                  borderWidth: 1,
+                  borderColor: c.accent,
+                  borderRadius: 9,
+                  padding: 6,
+                  marginBottom: 6,
+                }}
+              >
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always">
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    {suggestions.map((item) => (
+                      <Pressable
+                        key={item.key}
+                        onPress={() => applySuggestion(item)}
+                        style={{
+                          backgroundColor: c.card,
+                          borderWidth: 1,
+                          borderColor: c.border,
+                          borderRadius: 7,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                        }}
+                      >
+                        <Text style={{ color: c.text, fontFamily: fonts.medium, fontSize: 13 }}>
+                          {item.label}
+                        </Text>
+                        {item.hint ? (
+                          <Text style={{ color: c.muted, fontFamily: fonts.regular, fontSize: 10 }}>
+                            {item.hint}
+                          </Text>
+                        ) : null}
+                      </Pressable>
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            ) : null}
+
+            {/* Scaling Text Panel */}
+            {type !== 'Components' ? (
+              <Field
+                label={type === 'Embed' ? 'Message text above embeds' : 'Message'}
+                multiline
+                minHeight={120}
+                meterSoft={2000}
+                meterMax={maxChars}
+                value={textValue}
+                onChangeText={setTextValue}
+                onSelectionChange={(e) => {
+                  setCursorPos(e.nativeEvent.selection.start);
+                }}
+                autoCapitalize="sentences"
+                placeholder="Write a message... Type @ or # for suggestions"
+              />
+            ) : (
+              <View style={s.card}>
+                <Text style={s.medium}>Components V2 Mode Active</Text>
+                <Text style={s.muted}>
+                  Text and layout blocks are managed inside Edit Components below.
+                </Text>
+              </View>
+            )}
+
+            {/* 2-Column Tabular Configurations */}
+            <View style={{ marginTop: 4, marginBottom: 8 }}>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                <Pressable
+                  onPress={() =>
+                    setActivePanel(activePanel === 'attachments' ? null : 'attachments')
+                  }
+                  style={{
+                    flex: 1,
+                    backgroundColor: activePanel === 'attachments' || files.length > 0 ? c.cardOpen : c.card,
+                    borderWidth: 1,
+                    borderColor: activePanel === 'attachments' || files.length > 0 ? c.accent : c.border,
+                    borderRadius: 10,
+                    padding: 11,
+                  }}
+                >
+                  <Text style={s.medium}>Attachments</Text>
+                  <Text style={[s.muted, { marginVertical: 1 }]}>
+                    {files.length}/10 attached
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setMentions(!mentions)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: mentions ? c.cardOpen : c.card,
+                    borderWidth: 1,
+                    borderColor: mentions ? c.accent : c.border,
+                    borderRadius: 10,
+                    padding: 11,
+                  }}
+                >
+                  <Text style={s.medium}>Mentions</Text>
+                  <Text style={[s.muted, { marginVertical: 1, color: mentions ? c.accent : c.muted }]}>
+                    {mentions ? 'On' : 'Off'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable
+                  disabled={!!editing}
+                  onPress={() => setSplitEnabled(!splitEnabled)}
+                  style={{
+                    flex: 1,
+                    backgroundColor: !editing && splitEnabled ? c.cardOpen : c.card,
+                    borderWidth: 1,
+                    borderColor: !editing && splitEnabled ? c.accent : c.border,
+                    borderRadius: 10,
+                    padding: 11,
+                    opacity: editing ? 0.5 : 1,
+                  }}
+                >
+                  <Text style={s.medium}>Split</Text>
+                  <Text
+                    style={[
+                      s.muted,
+                      { marginVertical: 1, color: !editing && splitEnabled ? c.accent : c.muted },
+                    ]}
+                  >
+                    {editing ? 'Disabled on edit' : splitEnabled ? 'On (100k limit)' : 'Off (2k limit)'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setActivePanel(activePanel === 'flags' ? null : 'flags')}
+                  style={{
+                    flex: 1,
+                    backgroundColor:
+                      activePanel === 'flags' || f.silent || f.noPreview ? c.cardOpen : c.card,
+                    borderWidth: 1,
+                    borderColor:
+                      activePanel === 'flags' || f.silent || f.noPreview ? c.accent : c.border,
+                    borderRadius: 10,
+                    padding: 11,
+                  }}
+                >
+                  <Text style={s.medium}>Flags</Text>
+                  <Text style={[s.muted, { marginVertical: 1 }]}>
+                    {f.silent || f.noPreview ? 'Active' : 'Default'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Attachments Expandable Panel */}
+            {activePanel === 'attachments' ? (
+              <View style={[s.card, { borderColor: c.accent }]}>
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      compact
+                      quiet
+                      title="Pick Photos"
+                      onPress={pickPhotos}
+                      disabled={files.length >= 10}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      compact
+                      quiet
+                      title="Pick Files"
+                      onPress={pickDocuments}
+                      disabled={files.length >= 10}
+                    />
+                  </View>
+                </View>
+
+                {files.length === 0 ? (
+                  <Text style={s.muted}>No files attached yet (up to 10 files).</Text>
+                ) : (
+                  files.map((file) => (
+                    <View
+                      key={file.id}
+                      style={{
+                        backgroundColor: c.surface,
+                        borderWidth: 1,
+                        borderColor: c.border,
+                        borderRadius: 9,
+                        padding: 10,
+                        marginTop: 6,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                        {file.isImage ? (
+                          <Image
+                            source={{ uri: file.uri }}
+                            style={{ width: 42, height: 42, borderRadius: 7 }}
+                          />
+                        ) : null}
+                        <View style={{ flex: 1 }}>
+                          <Text style={s.medium} numberOfLines={1}>
+                            {file.name}
+                          </Text>
+                          <Text style={s.muted}>{formatBytes(file.size) || 'Ready'}</Text>
+                        </View>
+                        <Button compact quiet title="Remove" onPress={() => removeFile(file.id)} />
+                      </View>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          marginTop: 6,
+                        }}
+                      >
+                        <Text style={s.text}>Mark as spoiler</Text>
+                        <Switch
+                          value={!!file.spoiler}
+                          onValueChange={(v) => updateFile(file.id, { spoiler: v })}
+                          trackColor={{ true: c.accent }}
+                        />
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+            ) : null}
+
+            {/* Flags Expandable Panel */}
+            {activePanel === 'flags' ? (
+              <View style={[s.card, { borderColor: c.accent }]}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginVertical: 4,
+                  }}
+                >
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={s.text}>Silent notification</Text>
+                    <Text style={s.muted}>Mentions will not deliver push notifications</Text>
+                  </View>
+                  <Switch
+                    value={!!f.silent}
+                    onValueChange={set('silent')}
+                    trackColor={{ true: c.accent }}
+                  />
+                </View>
+
+                {type === 'Plain' ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      marginVertical: 4,
+                    }}
+                  >
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={s.text}>Hide link previews</Text>
+                      <Text style={s.muted}>Suppress automatic URL preview cards</Text>
+                    </View>
+                    <Switch
+                      value={!!f.noPreview}
+                      onValueChange={set('noPreview')}
+                      trackColor={{ true: c.accent }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Full-Width Embed / Components Button */}
+            {type === 'Embed' ? (
+              <Button
+                quiet
+                title={`Edit Embed (${(f.embeds || []).length})`}
+                onPress={() => openRichWindow('Embed')}
+              />
+            ) : type === 'Components' ? (
+              <Button
+                quiet
+                title={`Edit Components (${(f.blocks || []).length})`}
+                onPress={() => openRichWindow('Components')}
+              />
+            ) : (
+              <View>
+                <Button
+                  quiet
+                  title={richChooserOpen ? 'Close Layout Options' : 'Enable Embed or Components'}
+                  onPress={() => setRichChooserOpen(!richChooserOpen)}
+                />
+                {richChooserOpen ? (
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        compact
+                        quiet
+                        title="Enable Embed"
+                        onPress={() => openRichWindow('Embed')}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Button
+                        compact
+                        quiet
+                        title="Enable Components"
+                        onPress={() => openRichWindow('Components')}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            )}
+
+            {/* Save Title Input Drawer */}
+            {savingTitleOpen ? (
+              <View style={[s.card, { borderColor: c.accent, marginTop: 8 }]}>
+                <Field
+                  label="Saved message title"
+                  value={saveTitleInput}
+                  onChangeText={setSaveTitleInput}
+                  placeholder="e.g. Server Rules, Event Announcement"
+                  autoCapitalize="sentences"
+                />
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      compact
+                      title="Save"
+                      onPress={() => persistSavedMessage(saveTitleInput)}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button compact quiet title="Cancel" onPress={() => setSavingTitleOpen(false)} />
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
+            {!editing && splitEnabled && parts.length > 1 && !problem ? (
+              <Text style={[s.muted, { color: c.accent, fontFamily: fonts.medium, marginTop: 6 }]}>
+                Will auto-split into {parts.length} messages.
+              </Text>
+            ) : null}
+            {problem ? <Text style={[s.muted, { color: c.danger, marginTop: 6 }]}>{problem}</Text> : null}
+            {threadProblem ? (
+              <Text style={[s.muted, { color: c.danger, marginTop: 4 }]}>{threadProblem}</Text>
+            ) : null}
+            {wrongType ? (
+              <Text style={[s.muted, { color: c.danger }]}>
+                A Components V2 message cannot change to another type.
+              </Text>
+            ) : null}
+            {!cfg.token && !hooked ? (
+              <Text style={s.muted}>Add your bot token in Configure first.</Text>
+            ) : null}
+          </View>
+        )}
+      </ScrollView>
+
+      {/* STICKY BOTTOM BAR: Save & Send */}
+      <View
+        style={{
+          backgroundColor: c.surface,
+          borderTopWidth: 1,
+          borderTopColor: c.border,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          flexDirection: 'row',
+          gap: 10,
+        }}
+      >
         <View style={{ flex: 1 }}>
           <Button
-            compact
             quiet
-            title="Format"
-            onPress={openFormatWindow}
+            title={sourceMode === 'editSaved' ? 'Update Saved' : 'Save'}
+            onPress={() => {
+              if (sourceMode === 'editSaved' && savedRecordId) {
+                persistSavedMessage(savedRecordName);
+              } else {
+                setSaveTitleInput(savedRecordName || '');
+                setSavingTitleOpen(true);
+                setModeTab('Normal');
+              }
+            }}
+            style={{ marginVertical: 0 }}
           />
         </View>
         <View style={{ flex: 2 }}>
           <Button
-            compact
             title={
               busy
                 ? sendProgress || 'Working...'
@@ -918,677 +1496,10 @@ export function Compose({
             }
             disabled={!canSend}
             onPress={confirmSend}
+            style={{ marginVertical: 0 }}
           />
         </View>
       </View>
-
-      {savingTitleMode ? (
-        <View style={[s.card, { borderColor: c.accent }]}>
-          <Field
-            label={savingTitleMode === 'draft' ? 'Draft name' : 'Template name'}
-            value={saveTitleInput}
-            onChangeText={setSaveTitleInput}
-            placeholder={
-              savingTitleMode === 'draft' ? 'e.g. Weekend Event Draft' : 'e.g. Server Rules'
-            }
-            autoCapitalize="sentences"
-          />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Button
-                compact
-                title="Save"
-                onPress={() => persistLibraryRecord(savingTitleMode, saveTitleInput)}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="Cancel" onPress={() => setSavingTitleMode(null)} />
-            </View>
-          </View>
-        </View>
-      ) : null}
-
-      {view === 'Preview' ? (
-        <Preview
-          message={message}
-          parts={parts}
-          channels={list}
-          roles={roles}
-          files={files}
-          sender={previewSender}
-        />
-      ) : (
-        <View>
-          {/* Core Section 1: Destination */}
-          <Section title="Destination" summary={destinationSummary} start={!channel && !hooked}>
-            {hooks.length > 0 && !editing ? (
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <Text style={s.text}>Send via webhook</Text>
-                <Switch
-                  value={useHook}
-                  onValueChange={(v) => {
-                    setUseHook(v);
-                    if (v) {
-                      setF((old) => ({
-                        ...old,
-                        username: old.username || cfg.defaultWebhookName || '',
-                        avatar: old.avatar || cfg.defaultWebhookAvatar || '',
-                      }));
-                    }
-                  }}
-                  trackColor={{ true: c.accent }}
-                />
-              </View>
-            ) : null}
-
-            {hooked && !editing && hooks.length > 1 ? (
-              <Dropdown
-                label="Choose webhook"
-                value={activeHook?.id || ''}
-                options={hooks.map((h) => ({ value: h.id, label: h.name }))}
-                onSelect={setHookId}
-              />
-            ) : null}
-
-            <Field
-              label="Channel ID"
-              mono
-              value={channel}
-              onChangeText={setChannel}
-              keyboardType="number-pad"
-              placeholder="Paste channel ID or choose below"
-            />
-            {picked ? <Text style={s.muted}>{picked.name}</Text> : null}
-
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <View style={{ flex: 2 }}>
-                <Button
-                  compact
-                  quiet
-                  title={chPickerOpen ? 'Hide Channels' : 'Choose Channel'}
-                  onPress={() => {
-                    setChPickerOpen(!chPickerOpen);
-                    if (!chPickerOpen && !list.length && cfg.token) loadChannels();
-                  }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  compact
-                  quiet
-                  title={loading ? 'Loading...' : 'Refresh'}
-                  onPress={loadChannels}
-                  disabled={loading || !cfg.token}
-                />
-              </View>
-            </View>
-
-            {updated ? <Text style={s.muted}>Channel list updated {updated}</Text> : null}
-            {chPickerOpen ? (
-              <ChannelPicker
-                items={list}
-                selectedId={channel}
-                selectedThreadId={threadId}
-                onSelect={(x) => {
-                  if (x.isThread) {
-                    setF((old) => ({ ...old, threadId: x.id, threadName: '' }));
-                    revealExtra('thread');
-                  } else {
-                    setChannel(x.id);
-                  }
-                  setChPickerOpen(false);
-                }}
-              />
-            ) : null}
-          </Section>
-
-          {/* Core Section 2: Message Content */}
-          {type === 'Plain' ? (
-            <Section
-              title="Message 1"
-              summary={
-                (f.body || '').trim()
-                  ? `${(f.body || '').length} characters`
-                  : 'Empty plain text message'
-              }
-              start
-            >
-              <Field
-                label="Content"
-                multiline
-                meterSoft={2000}
-                meterMax={effectiveSplit.enabled ? HARD_LIMITS.maxTotalChars : 2000}
-                value={f.body || ''}
-                onChangeText={set('body')}
-                onSelectionChange={(e) => {
-                  const sel = e.nativeEvent.selection;
-                  plainSelRef.current = { start: sel.start, end: sel.end, touched: true };
-                }}
-                autoCapitalize="sentences"
-                placeholder="Write your Discord message..."
-              />
-            </Section>
-          ) : null}
-
-          {type === 'Embed' ? (
-            <Section
-              title="Embed Content"
-              summary={`${(f.embeds || []).length} embed(s)`}
-              start
-            >
-              <Field
-                label="Content above embeds (optional)"
-                multiline
-                meterSoft={2000}
-                meterMax={effectiveSplit.enabled ? HARD_LIMITS.maxTotalChars : 2000}
-                value={f.above || ''}
-                onChangeText={set('above')}
-                onSelectionChange={(e) => {
-                  const sel = e.nativeEvent.selection;
-                  aboveSelRef.current = { start: sel.start, end: sel.end, touched: true };
-                }}
-                autoCapitalize="sentences"
-                placeholder="Optional text shown above the embed card..."
-              />
-              <Embeds
-                embeds={f.embeds || []}
-                onChange={set('embeds')}
-                files={files}
-                autoSplit={!!effectiveSplit.enabled}
-                onOpenWindow={onOpenWindow}
-              />
-            </Section>
-          ) : null}
-
-          {type === 'Components' ? (
-            <Section
-              title="Components V2 Layout"
-              summary={`${(f.blocks || []).length} block(s)`}
-              start
-            >
-              <Blocks
-                blocks={f.blocks || []}
-                onChange={set('blocks')}
-                files={files}
-                autoSplit={!!effectiveSplit.enabled}
-                onOpenWindow={onOpenWindow}
-              />
-            </Section>
-          ) : null}
-
-          {/* Optional Sections revealed via Add + */}
-          {visibleExtras.thread ? (
-            <Section
-              title="Thread"
-              summary={threadName || (threadId ? `Thread ${threadId}` : 'Not set')}
-              start
-            >
-              <Field
-                label="Forum Thread Name (optional)"
-                value={f.threadName || ''}
-                onChangeText={set('threadName')}
-                maxLength={100}
-                autoCapitalize="sentences"
-                placeholder="Creates a new thread or forum post"
-              />
-              <Field
-                label="Thread ID (optional)"
-                mono
-                value={f.threadId || ''}
-                onChangeText={set('threadId')}
-                keyboardType="number-pad"
-                placeholder="Paste existing thread or forum post ID"
-              />
-              <Button compact quiet title="Remove Section" onPress={() => hideExtra('thread')} />
-            </Section>
-          ) : null}
-
-          {visibleExtras.persona ? (
-            <Section
-              title="Profile"
-              summary={f.username || 'Default webhook identity'}
-              start
-            >
-              <Field
-                label="Name"
-                value={f.username || ''}
-                onChangeText={set('username')}
-                maxLength={80}
-                autoCapitalize="sentences"
-              />
-              <Field
-                label="Avatar URL"
-                value={f.avatar || ''}
-                onChangeText={set('avatar')}
-                placeholder="https://..."
-              />
-              <Button compact quiet title="Remove Section" onPress={() => hideExtra('persona')} />
-            </Section>
-          ) : null}
-
-          {visibleExtras.attachments ? (
-            <Section
-              title={`Attachments (${files.length}/10)`}
-              summary={files.length ? `${files.length} attached` : 'No files attached'}
-              start
-            >
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    compact
-                    quiet
-                    title="Pick Photos"
-                    onPress={pickPhotos}
-                    disabled={files.length >= 10}
-                  />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    compact
-                    quiet
-                    title="Pick Files"
-                    onPress={pickDocuments}
-                    disabled={files.length >= 10}
-                  />
-                </View>
-              </View>
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginVertical: 4,
-                }}
-              >
-                <Text style={[s.text, { flex: 1, paddingRight: 8 }]}>
-                  Compress large photos (~80% quality)
-                </Text>
-                <Switch
-                  value={compressPhotos}
-                  onValueChange={setCompressPhotos}
-                  trackColor={{ true: c.accent }}
-                />
-              </View>
-
-              {files.map((file) => {
-                const over10Mb = file.size > 10 * 1024 * 1024;
-                return (
-                  <View key={file.id} style={[s.card, { marginTop: 8, marginBottom: 4 }]}>
-                    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                      {file.isImage ? (
-                        <Image
-                          source={{ uri: file.uri }}
-                          style={{ width: 44, height: 44, borderRadius: 8 }}
-                        />
-                      ) : null}
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.medium} numberOfLines={1}>
-                          {file.name}
-                        </Text>
-                        <Text style={s.muted}>
-                          {formatBytes(file.size) || 'Ready to upload'}
-                          {over10Mb ? ' • Over 10 MB' : ''}
-                        </Text>
-                      </View>
-                      <Button compact quiet title="Remove" onPress={() => removeFile(file.id)} />
-                    </View>
-
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        marginTop: 6,
-                      }}
-                    >
-                      <Text style={s.text}>Mark as spoiler</Text>
-                      <Switch
-                        value={!!file.spoiler}
-                        onValueChange={(v) => updateFile(file.id, { spoiler: v })}
-                        trackColor={{ true: c.accent }}
-                      />
-                    </View>
-
-                    <Field
-                      label="Alt text / description (optional)"
-                      value={file.description || ''}
-                      onChangeText={(v) => updateFile(file.id, { description: v })}
-                      placeholder="Describe this file..."
-                      autoCapitalize="sentences"
-                      maxLength={1024}
-                    />
-
-                    {file.isImage && type === 'Embed' ? (
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        <View style={{ flex: 1 }}>
-                          <Button
-                            compact
-                            quiet
-                            title="Use in Embed Image"
-                            onPress={() => attachImageToEmbed(file.name, 'image')}
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <Button
-                            compact
-                            quiet
-                            title="Use as Thumbnail"
-                            onPress={() => attachImageToEmbed(file.name, 'thumb')}
-                          />
-                        </View>
-                      </View>
-                    ) : null}
-
-                    {file.isImage && type === 'Components' ? (
-                      <Button
-                        compact
-                        quiet
-                        title="Add to V2 Gallery"
-                        onPress={() => attachImageToV2Gallery(file.name)}
-                      />
-                    ) : null}
-                  </View>
-                );
-              })}
-
-              <Button compact quiet title="Remove Section" onPress={() => hideExtra('attachments')} />
-            </Section>
-          ) : null}
-
-          {visibleExtras.mentions ? (
-            <Section
-              title="Mention Options"
-              summary={mentionSummary(mentionCfg)}
-              start
-            >
-              <Dropdown
-                label="Ping policy"
-                value={mentionCfg.mode}
-                options={[
-                  { value: 'none', label: 'Suppress all pings', hint: 'No notifications are sent' },
-                  { value: 'all', label: 'Allow all mentions', hint: 'Users, roles, @everyone, and @here can ping' },
-                  { value: 'custom', label: 'Custom rules', hint: 'Choose which mention types can notify' },
-                ]}
-                onSelect={(mode) => setMentionCfg((old) => ({ ...old, mode }))}
-              />
-
-              {mentionCfg.mode === 'custom' ? (
-                <View style={{ marginTop: 4 }}>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
-                    <Text style={s.text}>Allow @everyone and @here</Text>
-                    <Switch
-                      value={!!mentionCfg.everyone}
-                      onValueChange={(v) => setMentionCfg((old) => ({ ...old, everyone: v }))}
-                      trackColor={{ true: c.accent }}
-                    />
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
-                    <Text style={s.text}>Allow Role mentions</Text>
-                    <Switch
-                      value={!!mentionCfg.roles}
-                      onValueChange={(v) => setMentionCfg((old) => ({ ...old, roles: v }))}
-                      trackColor={{ true: c.accent }}
-                    />
-                  </View>
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
-                    <Text style={s.text}>Allow User mentions</Text>
-                    <Switch
-                      value={!!mentionCfg.users}
-                      onValueChange={(v) => setMentionCfg((old) => ({ ...old, users: v }))}
-                      trackColor={{ true: c.accent }}
-                    />
-                  </View>
-                </View>
-              ) : null}
-
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
-                <View style={{ flex: 1 }}>
-                  <Button compact quiet title="Insert Mention" onPress={openFormatWindow} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Button compact quiet title="Remove Section" onPress={() => hideExtra('mentions')} />
-                </View>
-              </View>
-            </Section>
-          ) : null}
-
-          {visibleExtras.split && !editing ? (
-            <Section
-              title="Auto-Split Long Messages"
-              summary={splitOpts.enabled ? `${parts.length} part(s) active` : 'Disabled'}
-              start
-            >
-              <View
-                style={{
-                  flexDirection: 'row',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: 8,
-                }}
-              >
-                <Text style={s.text}>Split automatically when over limit</Text>
-                <Switch
-                  value={!!splitOpts.enabled}
-                  onValueChange={(v) => setSplit({ enabled: v })}
-                  trackColor={{ true: c.accent }}
-                />
-              </View>
-
-              {splitOpts.enabled ? (
-                <>
-                  <Dropdown
-                    label="Preferred break point"
-                    value={splitOpts.boundary}
-                    options={[
-                      { value: 'paragraph', label: 'Paragraph' },
-                      { value: 'line', label: 'Line break' },
-                      { value: 'sentence', label: 'Sentence' },
-                    ]}
-                    onSelect={(v) => setSplit({ boundary: v })}
-                  />
-
-                  <Dropdown
-                    label="Part labels"
-                    value={splitOpts.label}
-                    options={[
-                      { value: 'none', label: 'None' },
-                      { value: 'paren', label: '(1/3)' },
-                      { value: 'word', label: 'Part 1/3' },
-                    ]}
-                    onSelect={(v) => setSplit({ label: v })}
-                  />
-
-                  <Dropdown
-                    label={`Max messages per send (cap ${HARD_LIMITS.maxPartsCap})`}
-                    value={splitOpts.maxParts}
-                    options={[
-                      { value: 5, label: '5 messages max' },
-                      { value: 10, label: '10 messages max' },
-                      { value: 20, label: '20 messages max' },
-                    ]}
-                    onSelect={(v) => setSplit({ maxParts: v })}
-                  />
-
-                  <Dropdown
-                    label="Send pace (rate-limit protection)"
-                    value={splitOpts.delayMs}
-                    options={[
-                      { value: 600, label: '0.6s Fast' },
-                      { value: 1200, label: '1.2s Safe' },
-                      { value: 2500, label: '2.5s Slow' },
-                    ]}
-                    onSelect={(v) => setSplit({ delayMs: v })}
-                  />
-                </>
-              ) : null}
-
-              <Button compact quiet title="Remove Section" onPress={() => hideExtra('split')} />
-            </Section>
-          ) : null}
-
-          {visibleExtras.flags ? (
-            <Section
-              title="Message Flags"
-              summary={f.silent || f.noPreview ? 'Active' : 'Default'}
-              start
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
-                <View style={{ flex: 1, paddingRight: 8 }}>
-                  <Text style={s.text}>Silent</Text>
-                  <Text style={s.muted}>Mentions will not deliver push notifications</Text>
-                </View>
-                <Switch value={!!f.silent} onValueChange={set('silent')} trackColor={{ true: c.accent }} />
-              </View>
-              {type === 'Plain' ? (
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={s.text}>Hide embeds / link previews</Text>
-                    <Text style={s.muted}>Suppress automatic URL preview cards</Text>
-                  </View>
-                  <Switch
-                    value={!!f.noPreview}
-                    onValueChange={set('noPreview')}
-                    trackColor={{ true: c.accent }}
-                  />
-                </View>
-              ) : null}
-              <Button compact quiet title="Remove Section" onPress={() => hideExtra('flags')} />
-            </Section>
-          ) : null}
-
-          {/* Discohook-style Bottom Add + & Options Row */}
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 }}>
-            {availableOptionalItems.length > 0 ? (
-              <View style={{ flex: 1 }}>
-                <Button
-                  compact
-                  title={addMenuOpen ? 'Close Add +' : 'Add +'}
-                  onPress={() => {
-                    setAddMenuOpen(!addMenuOpen);
-                    setOptionsOpen(false);
-                  }}
-                />
-              </View>
-            ) : null}
-            <View style={{ flex: 1 }}>
-              <Button
-                compact
-                quiet
-                title={optionsOpen ? 'Close Options' : 'Options'}
-                onPress={() => {
-                  setOptionsOpen(!optionsOpen);
-                  setAddMenuOpen(false);
-                }}
-              />
-            </View>
-          </View>
-
-          {addMenuOpen && availableOptionalItems.length > 0 ? (
-            <View style={[s.card, { backgroundColor: c.surface, marginBottom: 10 }]}>
-              <Text style={s.muted}>Add optional section:</Text>
-              {availableOptionalItems.map((item) => (
-                <Button
-                  key={item.key}
-                  compact
-                  quiet
-                  title={item.label}
-                  onPress={() => revealExtra(item.key)}
-                />
-              ))}
-            </View>
-          ) : null}
-
-          {optionsOpen ? (
-            <View style={[s.card, { backgroundColor: c.surface, marginBottom: 10 }]}>
-              <Button
-                compact
-                quiet
-                title={sourceMode === 'editDraft' ? 'Update Draft' : 'Save as Draft'}
-                onPress={() => {
-                  setOptionsOpen(false);
-                  if (sourceMode === 'editDraft' && savedRecordId) {
-                    persistLibraryRecord('draft', savedRecordName);
-                  } else {
-                    setSaveTitleInput(savedRecordName || '');
-                    setSavingTitleMode('draft');
-                  }
-                }}
-              />
-              <Button
-                compact
-                quiet
-                title={sourceMode === 'editTemplate' ? 'Update Template' : 'Save as Template'}
-                onPress={() => {
-                  setOptionsOpen(false);
-                  if (sourceMode === 'editTemplate' && savedRecordId) {
-                    persistLibraryRecord('template', savedRecordName);
-                  } else {
-                    setSaveTitleInput(savedRecordName || '');
-                    setSavingTitleMode('template');
-                  }
-                }}
-              />
-              <Button
-                compact
-                quiet
-                title="JSON Editor"
-                onPress={() => {
-                  setOptionsOpen(false);
-                  onOpenWindow({
-                    name: 'json',
-                    params: {
-                      exportData: exportPayload,
-                      onApply: (parsed) => {
-                        setType(parsed.type);
-                        setF(parsed.f || {});
-                        setFiles([]);
-                        setEditing(null);
-                        setView('Editor');
-                      },
-                    },
-                  });
-                }}
-              />
-              <Button
-                compact
-                quiet
-                title="Format & Mentions"
-                onPress={() => {
-                  setOptionsOpen(false);
-                  openFormatWindow();
-                }}
-              />
-            </View>
-          ) : null}
-        </View>
-      )}
-
-      {!editing && splitOpts.enabled && parts.length > 1 && !problem ? (
-        <Text style={[s.muted, { color: c.accent, fontFamily: fonts.medium }]}>
-          Ready to auto-split into {parts.length} messages ({(splitOpts.delayMs / 1000).toFixed(1)}s apart).
-        </Text>
-      ) : null}
-      {problem ? <Text style={[s.muted, { color: c.danger }]}>{problem}</Text> : null}
-      {threadProblem ? <Text style={[s.muted, { color: c.danger }]}>{threadProblem}</Text> : null}
-
-      <Button
-        title={
-          busy
-            ? sendProgress || 'Working...'
-            : editing
-              ? 'Save Changes'
-              : parts.length > 1
-                ? `Send ${parts.length} Split Messages`
-                : 'Send Message'
-        }
-        onPress={confirmSend}
-        disabled={!canSend}
-      />
-
-      {wrongType ? <Text style={s.muted}>A Components V2 message cannot change to another type.</Text> : null}
-      {!cfg.token && !hooked ? (
-        <Text style={s.muted}>Add your bot token in Config / Settings first.</Text>
-      ) : null}
     </View>
   );
 }
@@ -1604,7 +1515,6 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
   const [hookUrl, setHookUrl] = useState('');
   const [testingBot, setTestingBot] = useState(false);
   const [testingHookId, setTestingHookId] = useState('');
-  const [chOpen, setChOpen] = useState(false);
   const [chLoading, setChLoading] = useState(false);
   const [chList, setChList] = useState([]);
   const [chUpdated, setChUpdated] = useState(null);
@@ -1666,9 +1576,6 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
       />
     </View>
   );
-
-  const setSplitDefault = (patch) =>
-    setD({ ...d, split: { ...(d.split || DEFAULT_SPLIT), ...patch } });
 
   async function testBot() {
     setTestingBot(true);
@@ -1751,7 +1658,7 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
       return;
     }
     if (action === 'clearChannels') {
-      Alert.alert('Clear cached server data?', 'Removes saved channels, roles, and custom emojis until you refresh.', [
+      Alert.alert('Clear cached server data?', 'Removes saved channels, roles, members, and emojis until you refresh.', [
         { text: 'Cancel', style: 'cancel' },
         {
           text: 'Clear',
@@ -1760,7 +1667,7 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
             await Cache.removeItem('channels').catch(() => {});
             setChList([]);
             setChUpdated(null);
-            Alert.alert('Channel cache cleared');
+            Alert.alert('Server cache cleared');
           },
         },
       ]);
@@ -1783,7 +1690,7 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
     if (action === 'resetSettings') {
       Alert.alert(
         'Reset all settings?',
-        'Restores default preferences and split options. Your saved drafts and templates are kept.',
+        'Restores default preferences. Your saved messages are kept.',
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Reset', style: 'destructive', onPress: () => setD(buildSettingsState({})) },
@@ -1792,14 +1699,19 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
     }
   }
 
-  const pickedChannel = useMemo(() => chList.find((x) => x.id === d.channel), [chList, d.channel]);
-  const sp = d.split || DEFAULT_SPLIT;
+  const channelOptions = useMemo(
+    () => [
+      { value: '', label: 'None' },
+      ...chList.map((x) => ({ value: x.id, label: x.label || x.name, hint: x.guild })),
+    ],
+    [chList]
+  );
 
   return (
     <View>
       <WindowHeader
-        title="Config / Settings"
-        subtitle="Manage credentials, defaults, and backups"
+        title="Configure"
+        subtitle="Bot token, default channel, webhooks, and backups"
         onBack={onBack}
       />
 
@@ -1817,44 +1729,27 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
           onPress={testBot}
         />
 
-        {field('channel', 'Default channel ID', { keyboardType: 'number-pad', mono: true })}
-        {pickedChannel ? <Text style={s.muted}>{pickedChannel.name}</Text> : null}
-
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <View style={{ flex: 2 }}>
-            <Button
-              compact
-              quiet
-              title={chOpen ? 'Hide Channels' : 'Choose Default Channel'}
-              onPress={() => {
-                setChOpen(!chOpen);
-                if (!chOpen && !chList.length && (d.token || '').trim()) loadChannelsForPicker();
-              }}
-            />
-          </View>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end', marginTop: 4 }}>
           <View style={{ flex: 1 }}>
-            <Button
-              compact
-              quiet
-              title={chLoading ? 'Loading...' : 'Refresh'}
-              disabled={chLoading || !(d.token || '').trim()}
-              onPress={loadChannelsForPicker}
+            <Dropdown
+              label="Default channel"
+              value={d.channel || ''}
+              options={channelOptions}
+              searchable
+              searchPlaceholder="Search channels..."
+              onSelect={(v) => setD({ ...d, channel: v })}
             />
           </View>
-        </View>
-
-        {chUpdated ? <Text style={s.muted}>Channel list updated {chUpdated}</Text> : null}
-        {chOpen ? (
-          <ChannelPicker
-            items={chList}
-            selectedId={d.channel}
-            placeholder="Type channel or server name..."
-            onSelect={(x) => {
-              setD({ ...d, channel: x.id });
-              setChOpen(false);
-            }}
+          <Button
+            compact
+            quiet
+            title={chLoading ? '...' : 'Refresh'}
+            disabled={chLoading || !(d.token || '').trim()}
+            onPress={loadChannelsForPicker}
+            style={{ marginBottom: 8, height: 40, paddingHorizontal: 12 }}
           />
-        ) : null}
+        </View>
+        {chUpdated ? <Text style={s.muted}>Server cache updated {chUpdated}</Text> : null}
 
         <Dropdown
           label="Default sending mode"
@@ -1921,70 +1816,20 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
         </View>
       </Section>
 
-      <Section title="Sending & Safety" summary="Mentions, compression, and confirmation">
+      <Section title="Sending & Media Defaults" summary="Mentions, split, compression, and confirmation">
         {switchRow('defaultMentions', 'Allow mentions to ping by default')}
         {switchRow('defaultSilent', 'Send without notification (@silent) by default')}
-        {switchRow('defaultNoPreview', 'Hide link previews by default (Plain)')}
+        {switchRow('defaultNoPreview', 'Hide link previews by default')}
         {switchRow('compressPhotos', 'Compress large photos (~80% quality)')}
         {switchRow('confirmSend', 'Confirm before sending messages')}
-      </Section>
-
-      <Section
-        title="Auto-Split Defaults"
-        summary={sp.enabled ? `Enabled (${sp.boundary}, max ${sp.maxParts})` : 'Disabled'}
-      >
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <Text style={s.text}>Enable auto-split by default</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 5 }}>
+          <Text style={[s.text, { flex: 1, paddingRight: 8 }]}>Enable auto-split by default</Text>
           <Switch
-            value={!!sp.enabled}
-            onValueChange={(v) => setSplitDefault({ enabled: v })}
+            value={!!d.split?.enabled}
+            onValueChange={(v) => setD({ ...d, split: { ...(d.split || DEFAULT_SPLIT), enabled: v } })}
             trackColor={{ true: c.accent }}
           />
         </View>
-
-        <Dropdown
-          label="Default break point"
-          value={sp.boundary}
-          options={[
-            { value: 'paragraph', label: 'Paragraph' },
-            { value: 'line', label: 'Line break' },
-            { value: 'sentence', label: 'Sentence' },
-          ]}
-          onSelect={(v) => setSplitDefault({ boundary: v })}
-        />
-
-        <Dropdown
-          label="Default part labels"
-          value={sp.label}
-          options={[
-            { value: 'none', label: 'None' },
-            { value: 'paren', label: '(1/3)' },
-            { value: 'word', label: 'Part 1/3' },
-          ]}
-          onSelect={(v) => setSplitDefault({ label: v })}
-        />
-
-        <Dropdown
-          label="Default max messages per send"
-          value={sp.maxParts}
-          options={[
-            { value: 5, label: '5 messages max' },
-            { value: 10, label: '10 messages max' },
-            { value: 20, label: '20 messages max' },
-          ]}
-          onSelect={(v) => setSplitDefault({ maxParts: v })}
-        />
-
-        <Dropdown
-          label="Default send pace"
-          value={sp.delayMs}
-          options={[
-            { value: 600, label: '0.6s Fast' },
-            { value: 1200, label: '1.2s Safe' },
-            { value: 2500, label: '2.5s Slow' },
-          ]}
-          onSelect={(v) => setSplitDefault({ delayMs: v })}
-        />
       </Section>
 
       <Section title="Backup, Cache & Reset" summary="Export backups or clear stored data">
@@ -1994,7 +1839,7 @@ export function Settings({ cfg, save, onBack, onDirtyChange, onOpenBackup }) {
           placeholder="Choose backup or cache action..."
           options={[
             { value: 'backup', label: 'Open App Backup & Restore Window' },
-            { value: 'clearChannels', label: 'Clear cached channels, roles & emojis' },
+            { value: 'clearChannels', label: 'Clear cached channels, roles & members' },
             { value: 'clearHistory', label: 'Clear recent sent history' },
             { value: 'resetSettings', label: 'Reset all settings to defaults' },
           ]}

@@ -36,7 +36,7 @@ function AttachmentChips({ imageFiles, label, onPick }) {
   );
 }
 
-export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, onOpenWindow }) => {
+export const Embeds = ({ embeds, onChange, files = [], autoSplit = false, onOpenWindow }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -44,22 +44,17 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, onOpenW
       onChange={onChange}
       name="Embed"
       max={autoSplit ? 25 : 10}
-      adds={[['Embed', {}]]}
+      adds={[['Embed', { title: '', body: '', color: '4FB6A8' }]]}
       render={(e, set) => {
         const f = input(e, set);
         return (
           <View>
-            <Section title="Author" summary={e.author || 'None'}>
-              {f('author', 'Name', { maxLength: 256 })}
-              {f('authorUrl', 'Link')}
-              {f('authorIcon', 'Icon URL')}
-            </Section>
             <Section title="Body" summary={e.title || 'Title, description & color'} start>
               {f('title', 'Title', { maxLength: 256 })}
               {f('body', 'Description', {
                 ...long,
                 meterSoft: 4096,
-                meterMax: autoSplit ? 40000 : 4096,
+                meterMax: autoSplit ? 100000 : 4096,
               })}
               {f('url', 'Title link')}
               <ColorField
@@ -67,6 +62,11 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, onOpenW
                 onChange={(v) => set('color', v)}
                 onOpenWindow={onOpenWindow}
               />
+            </Section>
+            <Section title="Author" summary={e.author || 'None'}>
+              {f('author', 'Author name', { maxLength: 256 })}
+              {f('authorUrl', 'Author link')}
+              {f('authorIcon', 'Author icon URL')}
             </Section>
             <Section title="Fields" summary={`${(e.fields || []).length} field(s)`}>
               <List
@@ -89,7 +89,8 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, onOpenW
               <AttachmentChips
                 imageFiles={imageFiles}
                 label="Insert attached photo into Embed Images:"
-                onPick={(ref) => set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)}
+                onPick={(ref) => set('images', e.images ? `${e.images.trim()}
+${ref}` : ref)}
               />
               {f('thumb', 'Thumbnail URL')}
               <AttachmentChips
@@ -117,14 +118,14 @@ const inner = [
   ['Link Buttons', { kind: 'Buttons' }],
   ['Separator', { kind: 'Separator', line: true }],
 ];
-const outer = [['Container', { kind: 'Container' }], ...inner];
+const outer = [['Container', { kind: 'Container', color: '4FB6A8' }], ...inner];
 const sides = [
   { value: '', label: 'None' },
   { value: 'thumb', label: 'Thumbnail' },
   { value: 'button', label: 'Link button' },
 ];
 
-export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true, onOpenWindow }) => {
+export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = false, onOpenWindow }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -162,7 +163,8 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true,
               <AttachmentChips
                 imageFiles={imageFiles}
                 label="Insert attached photo into Gallery:"
-                onPick={(ref) => put('images', x.images ? `${x.images.trim()}\n${ref}` : ref)}
+                onPick={(ref) => put('images', x.images ? `${x.images.trim()}
+${ref}` : ref)}
               />
             </View>
           );
@@ -181,7 +183,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true,
             {f('text', 'Content', {
               ...long,
               meterSoft: 4000,
-              meterMax: autoSplit ? 40000 : 4000,
+              meterMax: autoSplit ? 100000 : 4000,
             })}
             <Dropdown
               label="Side accessory"

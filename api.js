@@ -60,7 +60,7 @@ export async function fetchServerData(token) {
   if (!clean) throw new Error('Enter a bot token first.');
   const guilds = await discord(clean, '/users/@me/guilds');
   if (!Array.isArray(guilds) || !guilds.length) {
-    return { list: [], roles: [], emojis: [] };
+    return { list: [], roles: [], emojis: [], members: [] };
   }
 
   const results = new Array(guilds.length);
@@ -72,11 +72,12 @@ export async function fetchServerData(token) {
       const i = nextIdx;
       nextIdx += 1;
       const g = guilds[i];
-      const [chs, active, gRoles, gEmojis] = await Promise.all([
+      const [chs, active, gRoles, gEmojis, gMembers] = await Promise.all([
         discord(clean, `/guilds/${g.id}/channels`).catch(() => []),
         discord(clean, `/guilds/${g.id}/threads/active`).catch(() => ({ threads: [] })),
         discord(clean, `/guilds/${g.id}/roles`).catch(() => []),
         discord(clean, `/guilds/${g.id}/emojis`).catch(() => []),
+        discord(clean, `/guilds/${g.id}/members?limit=1000`).catch(() => []),
       ]);
 
       const list = [];
@@ -121,7 +122,22 @@ export async function fetchServerData(token) {
         guildId: g.id,
       }));
 
-      results[i] = { list, roles, emojis };
+      const members = (Array.isArray(gMembers) ? gMembers : [])
+        .filter((m) => m?.user?.id)
+        .map((m) => {
+          const u = m.user;
+          const display = m.nick || u.global_name || u.username;
+          return {
+            id: u.id,
+            username: u.username || '',
+            displayName: display || u.username || u.id,
+            bot: !!u.bot,
+            guild: g.name,
+            guildId: g.id,
+          };
+        });
+
+      results[i] = { list, roles, emojis, members };
     }
   }
 
@@ -131,26 +147,36 @@ export async function fetchServerData(token) {
   const list = [];
   const roles = [];
   const emojis = [];
+  const members = [];
+  const seenMembers = new Set();
+
   for (const r of results) {
     if (!r) continue;
     list.push(...r.list);
     roles.push(...r.roles);
     emojis.push(...r.emojis);
+    for (const m of r.members) {
+      const key = `${m.guildId}:${m.id}`;
+      if (!seenMembers.has(key)) {
+        seenMembers.add(key);
+        members.push(m);
+      }
+    }
   }
-  return { list, roles, emojis };
+  return { list, roles, emojis, members };
 }
 
 export const DEFAULT_SPLIT = {
-  enabled: true,
+  enabled: false,
   boundary: 'paragraph',
   label: 'none',
-  maxParts: 10,
+  maxParts: 20,
   delayMs: 1200,
 };
 
 export const HARD_LIMITS = {
-  maxTotalChars: 40000,
-  maxPartsCap: 20,
+  maxTotalChars: 100000,
+  maxPartsCap: 50,
   maxV2Utf8Bytes: 9000,
 };
 
@@ -230,7 +256,8 @@ export function buildAllowedMentions(mentions) {
 }
 
 const hex = (v) => parseInt((v || '4FB6A8').replace('#', ''), 16) || 0;
-const lines = (v) => (v || '').split('\n').map((x) => x.trim()).filter(Boolean);
+const lines = (v) => (v || '').split('
+').map((x) => x.trim()).filter(Boolean);
 const media = (url) => (url ? { url: url.trim() } : undefined);
 
 const utf8Bytes = (str) => {
@@ -244,17 +271,21 @@ const utf8Bytes = (str) => {
 function findSplitIndex(slice, boundary) {
   const minIdx = Math.floor(slice.length * 0.45);
   if (boundary === 'paragraph') {
-    const p = slice.lastIndexOf('\n\n');
+    const p = slice.lastIndexOf('
+
+');
     if (p >= minIdx) return p + 2;
   }
   if (boundary === 'sentence') {
-    const m = [...slice.matchAll(/[.!?]+(?:["')\]])*?(?:\s+|\n)/g)];
+    const m = [...slice.matchAll(/[.!?]+(?:["')\]])*?(?:\s+|
+)/g)];
     for (let i = m.length - 1; i >= 0; i -= 1) {
       const end = m[i].index + m[i][0].length;
       if (end >= minIdx) return end;
     }
   }
-  const nl = slice.lastIndexOf('\n');
+  const nl = slice.lastIndexOf('
+');
   if (nl >= minIdx) return nl + 1;
   const sp = slice.lastIndexOf(' ');
   if (sp >= minIdx) return sp + 1;
@@ -263,7 +294,8 @@ function findSplitIndex(slice, boundary) {
 
 function activeCodeFence(text) {
   let open = null;
-  const fences = text.matchAll(/^```([^\n`]*)/gm);
+  const fences = text.matchAll(/^```([^
+`]*)/gm);
   for (const m of fences) {
     open = open === null ? (m[1] || '').trim() : null;
   }
@@ -283,7 +315,8 @@ export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
   let prefixFence = null;
 
   while (rest.length > 0) {
-    const header = prefixFence !== null ? '```' + prefixFence + '\n' : '';
+    const header = prefixFence !== null ? '```' + prefixFence + '
+' : '';
     const available = Math.max(120, budget - header.length);
     if (header.length + rest.length <= budget) {
       chunks.push(header + rest);
@@ -295,19 +328,23 @@ export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
     let piece = header + rest.slice(0, cut).replace(/\s+$/, '');
     const openFence = activeCodeFence(piece);
     if (openFence !== null) {
-      piece += '\n```';
+      piece += '
+```';
       prefixFence = openFence;
     } else {
       prefixFence = null;
     }
     chunks.push(piece);
-    rest = rest.slice(cut).replace(/^\n+/, '');
+    rest = rest.slice(cut).replace(/^
++/, '');
   }
 
   if (chunks.length > 1 && labelStyle !== 'none') {
     const total = chunks.length;
     return chunks.map((chunk, i) => {
-      const tag = labelStyle === 'word' ? `\n*(Part ${i + 1}/${total})*` : `\n*(${i + 1}/${total})*`;
+      const tag = labelStyle === 'word' ? `
+*(Part ${i + 1}/${total})*` : `
+*(${i + 1}/${total})*`;
       const trimmed = chunk.length + tag.length > maxLen ? chunk.slice(0, maxLen - tag.length) : chunk;
       return trimmed + tag;
     });
@@ -578,9 +615,18 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
       }
     }
 
+    const aboveChunks = aboveText ? splitText(aboveText, 2000, splitOpts) : [];
     const msgs = [];
+
+    if (aboveChunks.length > 1) {
+      aboveChunks.slice(0, -1).forEach((content) => {
+        msgs.push({ allowed_mentions, flags: baseFlags, content });
+      });
+    }
+
     let bucket = [];
     let bChars = 0;
+    const firstAbove = aboveChunks.length ? aboveChunks[aboveChunks.length - 1] : '';
 
     for (const em of expandedEmbeds) {
       const len = embedChars(em);
@@ -588,7 +634,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
         msgs.push({
           allowed_mentions,
           flags: baseFlags,
-          content: msgs.length === 0 ? aboveText.slice(0, 2000) : '',
+          content: msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0) ? firstAbove : '',
           embeds: bucket,
         });
         bucket = [];
@@ -602,7 +648,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
       msgs.push({
         allowed_mentions,
         flags: baseFlags,
-        content: msgs.length === 0 ? aboveText.slice(0, 2000) : '',
+        content: msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0) ? firstAbove : '',
         embeds: bucket,
       });
     }
@@ -802,9 +848,9 @@ export function check(m, files = []) {
 
 export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
   if (!parts || !parts.length) return 'Write a message or attach a file.';
-  const maxParts = Math.min(Math.max(1, splitOpts?.maxParts || 10), HARD_LIMITS.maxPartsCap);
+  const maxParts = Math.min(Math.max(1, splitOpts?.maxParts || 20), HARD_LIMITS.maxPartsCap);
   if (parts.length > maxParts) {
-    return `Needs ${parts.length} messages, which exceeds your ${maxParts}-message limit. Raise Max parts or shorten text.`;
+    return `Needs ${parts.length} messages, which exceeds the ${maxParts}-message limit. Shorten text.`;
   }
   const totalChars = parts.reduce((sum, p) => {
     const m = p.message;

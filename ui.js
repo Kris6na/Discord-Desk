@@ -26,9 +26,8 @@ export const s = StyleSheet.create({
   title: {
     color: c.text,
     fontFamily: fonts.medium,
-    fontSize: 21,
-    lineHeight: 28,
-    marginBottom: 10,
+    fontSize: 19,
+    lineHeight: 25,
   },
   heading: {
     color: c.text,
@@ -94,7 +93,7 @@ export const Button = ({ title, onPress, quiet, danger, compact, disabled, style
         borderWidth: 1,
         borderColor: danger ? c.danger : quiet ? c.border : c.accent,
         borderRadius: 9,
-        paddingVertical: compact ? 7 : 10,
+        paddingVertical: compact ? 8 : 10,
         paddingHorizontal: compact ? 10 : 14,
         marginVertical: compact ? 2 : 3,
         opacity: disabled ? 0.45 : pressed ? 0.78 : 1,
@@ -122,15 +121,15 @@ export function Field({
   label,
   multiline,
   mono,
-  wordWrap = true,
   meterMax,
   meterSoft,
+  minHeight = 96,
   value = '',
   style,
   onContentSizeChange,
   ...p
 }) {
-  const [height, setHeight] = useState(multiline ? 92 : undefined);
+  const [height, setHeight] = useState(multiline ? minHeight : undefined);
   const len = (value || '').length;
   const maxForMeter = meterMax || (p.maxLength > 7 ? p.maxLength : 0);
   const softLimit = meterSoft || maxForMeter;
@@ -168,10 +167,9 @@ export function Field({
         multiline={multiline}
         autoCapitalize="none"
         placeholderTextColor={c.muted}
-        scrollEnabled={multiline && !wordWrap}
         onContentSizeChange={(e) => {
           if (multiline) {
-            const nextH = Math.max(92, Math.min(340, e.nativeEvent.contentSize.height + 16));
+            const nextH = Math.max(minHeight, Math.min(420, e.nativeEvent.contentSize.height + 16));
             setHeight(nextH);
           }
           onContentSizeChange?.(e);
@@ -179,7 +177,7 @@ export function Field({
         style={[
           s.input,
           mono && { fontFamily: fonts.mono, fontSize: 12, lineHeight: 18 },
-          multiline && { height, minHeight: 92, textAlignVertical: 'top' },
+          multiline && { height, minHeight, textAlignVertical: 'top' },
           style,
         ]}
         {...p}
@@ -314,17 +312,40 @@ export function Section({
   );
 }
 
-export function Dropdown({ label, value, options, onSelect, placeholder = 'Select option' }) {
+export function Dropdown({
+  label,
+  value,
+  options,
+  onSelect,
+  placeholder = 'Select option',
+  searchable = false,
+  searchPlaceholder = 'Search...',
+  style,
+}) {
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const current = options.find((o) => o.value === value);
 
+  const visibleOptions = searchable && query.trim()
+    ? options.filter((o) => {
+        const q = query.trim().toLowerCase();
+        return (
+          (o.label || '').toLowerCase().includes(q) ||
+          (o.hint || '').toLowerCase().includes(q)
+        );
+      })
+    : options;
+
   return (
-    <View style={{ marginBottom: 8 }}>
+    <View style={[{ marginBottom: 8 }, style]}>
       {label ? <Text style={s.muted}>{label}</Text> : null}
       <Pressable
-        onPress={() => setOpen(!open)}
+        onPress={() => {
+          setOpen(!open);
+          if (open) setQuery('');
+        }}
         style={{
-          backgroundColor: c.surface,
+          backgroundColor: c.card,
           borderWidth: 1,
           borderColor: open ? c.accent : c.border,
           borderRadius: 9,
@@ -336,9 +357,16 @@ export function Dropdown({ label, value, options, onSelect, placeholder = 'Selec
           gap: 8,
         }}
       >
-        <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>
-          {current ? current.label : placeholder}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.text, !current && { color: c.muted }]} numberOfLines={1}>
+            {current ? current.label : placeholder}
+          </Text>
+          {current?.hint && !open ? (
+            <Text style={[s.muted, { marginVertical: 0, fontSize: 11 }]} numberOfLines={1}>
+              {current.hint}
+            </Text>
+          ) : null}
+        </View>
         <Feather
           name={open ? 'chevron-up' : 'chevron-down'}
           size={15}
@@ -357,32 +385,50 @@ export function Dropdown({ label, value, options, onSelect, placeholder = 'Selec
             overflow: 'hidden',
           }}
         >
-          {options.map((opt, idx) => {
-            const active = opt.value === value;
-            return (
-              <Pressable
-                key={String(opt.value)}
-                onPress={() => {
-                  onSelect(opt.value);
-                  setOpen(false);
-                }}
-                style={{
-                  paddingHorizontal: 12,
-                  paddingVertical: 9,
-                  backgroundColor: active ? c.cardOpen : 'transparent',
-                  borderTopWidth: idx === 0 ? 0 : 1,
-                  borderTopColor: c.border,
-                }}
-              >
-                <Text style={[s.text, active && { color: c.accent, fontFamily: fonts.medium }]}>
-                  {opt.label}
-                </Text>
-                {opt.hint ? (
-                  <Text style={[s.muted, { marginVertical: 1 }]}>{opt.hint}</Text>
-                ) : null}
-              </Pressable>
-            );
-          })}
+          {searchable && options.length > 6 ? (
+            <View style={{ padding: 8, borderBottomWidth: 1, borderBottomColor: c.border }}>
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder={searchPlaceholder}
+                placeholderTextColor={c.muted}
+                autoCapitalize="none"
+                style={[s.input, { marginBottom: 0, paddingVertical: 7 }]}
+              />
+            </View>
+          ) : null}
+
+          {visibleOptions.length === 0 ? (
+            <Text style={[s.muted, { padding: 12 }]}>No matching options.</Text>
+          ) : (
+            visibleOptions.map((opt, idx) => {
+              const active = opt.value === value;
+              return (
+                <Pressable
+                  key={String(opt.value) + '-' + idx}
+                  onPress={() => {
+                    onSelect(opt.value);
+                    setOpen(false);
+                    setQuery('');
+                  }}
+                  style={{
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    backgroundColor: active ? c.cardOpen : 'transparent',
+                    borderTopWidth: idx === 0 ? 0 : 1,
+                    borderTopColor: c.border,
+                  }}
+                >
+                  <Text style={[s.text, active && { color: c.accent, fontFamily: fonts.medium }]}>
+                    {opt.label}
+                  </Text>
+                  {opt.hint ? (
+                    <Text style={[s.muted, { marginVertical: 1 }]}>{opt.hint}</Text>
+                  ) : null}
+                </Pressable>
+              );
+            })
+          )}
         </View>
       ) : null}
     </View>

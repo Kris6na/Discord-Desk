@@ -1,13 +1,15 @@
 import { useState, useEffect, useMemo } from 'react';
 import Cache from '@react-native-async-storage/async-storage';
-import { Text, View, Alert, Switch, Pressable, Image, Share } from 'react-native';
+import { Text, View, Alert, Switch, Pressable, Share, ScrollView } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Field, Button, Dropdown, s, c, fonts } from './ui';
-import { fromMessage, parseDiscohookJson } from './load';
+import { Field, Button, s, c, fonts } from './ui';
+import { Embeds, Blocks } from './editors';
+import { fromMessage } from './load';
 import { discord, webhook, isWebhook } from './api';
 
-export const DRAFTS_KEY = 'savedDrafts';
-export const TEMPLATES_KEY = 'templates';
+export const SAVED_MESSAGES_KEY = 'savedMessages';
+export const LEGACY_DRAFTS_KEY = 'savedDrafts';
+export const LEGACY_TEMPLATES_KEY = 'templates';
 export const SENT_HISTORY_KEY = 'sentHistory';
 
 export function getWebhooks(cfg) {
@@ -18,14 +20,6 @@ export function getWebhooks(cfg) {
     return [{ id: 'default', name: 'Saved webhook', url: cfg.webhook }];
   }
   return [];
-}
-
-function pad2(n) {
-  return String(n).padStart(2, '0');
-}
-
-function formatLocalInput(d) {
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 export function channelDisplay(item) {
@@ -89,131 +83,148 @@ export function WindowHeader({ title, subtitle, onBack }) {
   );
 }
 
-function summarizeSavedItem(item) {
-  const f = item?.f || {};
-  if (item.type === 'Plain') return (f.body || '').trim() || 'Empty plain text message';
-  if (item.type === 'Embed') {
-    const first = (f.embeds || [])[0];
-    return (
-      (first?.title || first?.body || f.above || '').trim() ||
-      `${(f.embeds || []).length} embed(s)`
-    );
+export async function loadAllSavedMessages() {
+  const [savedRaw, draftsRaw, tplsRaw] = await Promise.all([
+    Cache.getItem(SAVED_MESSAGES_KEY).catch(() => null),
+    Cache.getItem(LEGACY_DRAFTS_KEY).catch(() => null),
+    Cache.getItem(LEGACY_TEMPLATES_KEY).catch(() => null),
+  ]);
+  const mainList = savedRaw ? JSON.parse(savedRaw) : [];
+  if (Array.isArray(mainList) && mainList.length) return mainList;
+
+  // One-time migration from legacy drafts/templates if present
+  const migrated = [
+    ...(Array.isArray(draftsRaw ? JSON.parse(draftsRaw) : []) ? JSON.parse(draftsRaw || '[]') : []),
+    ...(Array.isArray(tplsRaw ? JSON.parse(tplsRaw) : []) ? JSON.parse(tplsRaw || '[]') : []),
+  ];
+  if (migrated.length) {
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(migrated)).catch(() => {});
   }
-  const firstBlock = (f.blocks || []).find((b) => b.text);
-  return (firstBlock?.text || '').trim() || `${(f.blocks || []).length} block(s)`;
+  return migrated;
 }
 
-/* 1. Saved Drafts & Templates Window */
-export function SavedLibraryWindow({ kind, type, onBack, onUseItem, onEditItem }) {
-  const isDrafts = kind === 'drafts';
-  const storageKey = isDrafts ? DRAFTS_KEY : TEMPLATES_KEY;
-  const typeTitle = type === 'Components' ? 'Components V2' : type;
+function summarizeSavedItem(item) {
+  const f = item?.f || {};
+  const text = (f.body || f.above || '').trim();
+  if (item.type === 'Embed') {
+    const first = (f.embeds || [])[0];
+    return text || (first?.title || first?.body || '').trim() || `${(f.embeds || []).length} embed(s)`;
+  }
+  if (item.type === 'Components') {
+    const firstBlock = (f.blocks || []).find((b) => b.text);
+    return text || (firstBlock?.text || '').trim() || `${(f.blocks || []).length} block(s)`;
+  }
+  return text || 'Empty message';
+}
+
+/* 1. Unified Saved Messages Window */
+export function SavedLibraryWindow({ onBack, onUseItem, onEditItem }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Cache.getItem(storageKey)
-      .then((raw) => {
-        const all = raw ? JSON.parse(raw) : [];
-        setItems(Array.isArray(all) ? all : []);
-      })
+    loadAllSavedMessages()
+      .then((all) => setItems(Array.isArray(all) ? all : []))
       .catch(() => setItems([]))
       .finally(() => setLoading(false));
-  }, [storageKey]);
-
-  const filtered = useMemo(
-    () => items.filter((item) => (item.type || 'Plain') === type),
-    [items, type]
-  );
+  }, []);
 
   async function removeItem(target) {
-    Alert.alert(
-      `Delete ${isDrafts ? 'draft' : 'template'}?`,
-      `Remove "${target.name}"?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            const next = items.filter((x) => x.id !== target.id);
-            setItems(next);
-            await Cache.setItem(storageKey, JSON.stringify(next)).catch(() => {});
-          },
+    Alert.alert('Delete saved message?', `Remove "${target.name}"?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          const next = items.filter((x) => x.id !== target.id);
+          setItems(next);
+          await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
         },
-      ]
-    );
+      },
+    ]);
   }
 
   return (
     <View>
       <WindowHeader
-        title={`${typeTitle} ${isDrafts ? 'Drafts' : 'Templates'}`}
-        subtitle={
-          isDrafts
-            ? 'Use a draft to compose, edit the draft directly, or delete it.'
-            : 'Use a template as a starting point, edit the template, or delete it.'
-        }
+        title="Saved Messages"
+        subtitle="Use a saved message to compose, edit it directly, or delete it."
         onBack={onBack}
       />
 
       {loading ? (
         <Text style={s.muted}>Loading...</Text>
-      ) : filtered.length === 0 ? (
+      ) : items.length === 0 ? (
         <View style={s.card}>
-          <Text style={s.medium}>
-            No {typeTitle} {isDrafts ? 'drafts' : 'templates'} yet
-          </Text>
+          <Text style={s.medium}>No saved messages yet</Text>
           <Text style={s.muted}>
-            Open New {typeTitle} and choose Save {isDrafts ? 'Draft' : 'Template'} from Options to store items here.
+            Tap Save in the bottom bar while composing a message to store it here.
           </Text>
         </View>
       ) : (
-        filtered.map((item) => (
-          <View key={item.id} style={s.card}>
-            <Text style={s.heading} numberOfLines={1}>
-              {item.name}
-            </Text>
-            <Text style={[s.muted, { marginVertical: 2 }]}>{item.savedAt}</Text>
-            <Text style={[s.text, { color: c.muted, marginTop: 4, marginBottom: 10 }]} numberOfLines={2}>
-              {summarizeSavedItem(item)}
-            </Text>
+        items.map((item) => {
+          const badge =
+            item.type === 'Components'
+              ? 'Components V2'
+              : item.type === 'Embed'
+                ? 'Embed'
+                : 'Plain Text';
+          return (
+            <View key={item.id} style={s.card}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <Text style={[s.heading, { flex: 1 }]} numberOfLines={1}>
+                  {item.name}
+                </Text>
+                <View
+                  style={{
+                    backgroundColor: c.surface,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    borderRadius: 6,
+                    paddingHorizontal: 7,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <Text style={{ color: c.accent, fontFamily: fonts.medium, fontSize: 11 }}>
+                    {badge}
+                  </Text>
+                </View>
+              </View>
+              <Text style={[s.muted, { marginVertical: 2 }]}>{item.savedAt}</Text>
+              <Text style={[s.text, { color: c.muted, marginTop: 4, marginBottom: 10 }]} numberOfLines={2}>
+                {summarizeSavedItem(item)}
+              </Text>
 
-            <View style={{ flexDirection: 'row', gap: 6 }}>
-              <View style={{ flex: 1 }}>
-                <Button compact title="Use" onPress={() => onUseItem(item)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button compact quiet title="Edit" onPress={() => onEditItem(item)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button compact quiet title="Delete" onPress={() => removeItem(item)} />
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <View style={{ flex: 1 }}>
+                  <Button compact title="Use" onPress={() => onUseItem(item)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button compact quiet title="Edit" onPress={() => onEditItem(item)} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button compact quiet title="Delete" onPress={() => removeItem(item)} />
+                </View>
               </View>
             </View>
-          </View>
-        ))
+          );
+        })
       )}
     </View>
   );
 }
 
-/* 2. Recent Sent & Edit Window */
-export function RecentSentWindow({ cfg, filterType, onBack, onLoadedMessage }) {
+/* 2. Edit Message Window (Link & Recent Sent) */
+export function RecentSentWindow({ cfg, onBack, onLoadedMessage }) {
   const [link, setLink] = useState('');
   const [history, setHistory] = useState([]);
   const [busyId, setBusyId] = useState('');
-  const [showAllTypes, setShowAllTypes] = useState(false);
 
   useEffect(() => {
     Cache.getItem(SENT_HISTORY_KEY)
       .then((v) => setHistory(v ? JSON.parse(v) : []))
       .catch(() => setHistory([]));
   }, []);
-
-  const visibleHistory = useMemo(() => {
-    if (showAllTypes || !filterType) return history;
-    return history.filter((item) => !item.type || item.type === filterType);
-  }, [history, filterType, showAllTypes]);
 
   async function loadFromLink() {
     const clean = link.trim();
@@ -222,7 +233,7 @@ export function RecentSentWindow({ cfg, filterType, onBack, onLoadedMessage }) {
       return Alert.alert('Invalid message link', 'Paste a valid Discord message URL.');
     }
     if (!cfg.token) {
-      return Alert.alert('Bot token needed', 'Add your bot token in Config / Settings first.');
+      return Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
     }
     const [, channelId, messageId] = m;
     setBusyId('link');
@@ -250,7 +261,7 @@ export function RecentSentWindow({ cfg, filterType, onBack, onLoadedMessage }) {
       return Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
     }
     if (!item.hook && !cfg.token) {
-      return Alert.alert('Bot token needed', 'Add your bot token in Config / Settings first.');
+      return Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
     }
     setBusyId(item.id);
     try {
@@ -299,8 +310,8 @@ export function RecentSentWindow({ cfg, filterType, onBack, onLoadedMessage }) {
   return (
     <View>
       <WindowHeader
-        title="Recent Sent & Edit"
-        subtitle="Load a sent message from a link or pick from recent history to edit it."
+        title="Edit Message"
+        subtitle="Load a sent message from a Discord link or pick from recent sent messages."
         onBack={onBack}
       />
 
@@ -321,29 +332,20 @@ export function RecentSentWindow({ cfg, filterType, onBack, onLoadedMessage }) {
       </View>
 
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 6 }}>
-        <Text style={s.heading}>Recent Sent ({visibleHistory.length})</Text>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          {filterType ? (
-            <Pressable onPress={() => setShowAllTypes(!showAllTypes)} style={{ paddingVertical: 4 }}>
-              <Text style={{ color: c.accent, fontFamily: fonts.medium, fontSize: 12 }}>
-                {showAllTypes ? `Filter: ${filterType}` : 'Show all types'}
-              </Text>
-            </Pressable>
-          ) : null}
-          {history.length > 0 ? (
-            <Pressable onPress={clearHistory} style={{ paddingVertical: 4 }}>
-              <Text style={[s.muted, { marginVertical: 0 }]}>Clear list</Text>
-            </Pressable>
-          ) : null}
-        </View>
+        <Text style={s.heading}>Recent Sent ({history.length})</Text>
+        {history.length > 0 ? (
+          <Pressable onPress={clearHistory} style={{ paddingVertical: 4 }}>
+            <Text style={[s.muted, { marginVertical: 0 }]}>Clear list</Text>
+          </Pressable>
+        ) : null}
       </View>
 
-      {visibleHistory.length === 0 ? (
+      {history.length === 0 ? (
         <View style={s.card}>
-          <Text style={s.muted}>No recent sent messages found for this view.</Text>
+          <Text style={s.muted}>No recent sent messages recorded yet.</Text>
         </View>
       ) : (
-        visibleHistory.map((item) => (
+        history.map((item) => (
           <View key={item.id} style={s.card}>
             <Text style={s.medium} numberOfLines={2}>
               {item.snippet}
@@ -365,466 +367,139 @@ export function RecentSentWindow({ cfg, filterType, onBack, onLoadedMessage }) {
   );
 }
 
-/* 3. Format & Mentions Window */
-export function FormatWindow({
-  channels,
-  roles,
-  emojis,
-  selectedText = '',
+/* 3. Dedicated Rich Layout Window (Embed or Components V2) */
+export function RichEditorWindow({
+  mode,
+  initialEmbeds,
+  initialBlocks,
+  files,
+  autoSplit,
   onBack,
-  onInsert,
+  onOpenWindow,
+  onSave,
+  onRemove,
 }) {
-  const [tab, setTab] = useState(selectedText ? 'Style' : 'Mentions');
-  const [snippet, setSnippet] = useState('');
-  const [userId, setUserId] = useState('');
-  const [mentionQuery, setMentionQuery] = useState('');
-  const [emojiQuery, setEmojiQuery] = useState('');
-  const [timeInput, setTimeInput] = useState(() => formatLocalInput(new Date()));
-  const [timeStyle, setTimeStyle] = useState('R');
-
-  const cleanMention = mentionQuery.trim().toLowerCase();
-  const groupedRoles = useMemo(() => {
-    const filtered = !cleanMention
-      ? roles
-      : roles.filter(
-          (r) =>
-            r.name.toLowerCase().includes(cleanMention) ||
-            (r.guild || '').toLowerCase().includes(cleanMention)
-        );
-    return groupByServer(filtered, (r) => r.guild || 'Server');
-  }, [roles, cleanMention]);
-
-  const groupedChannels = useMemo(() => {
-    const filtered = !cleanMention
-      ? channels
-      : channels.filter((ch) => {
-          const { guild, label } = channelDisplay(ch);
-          return (
-            label.toLowerCase().includes(cleanMention) ||
-            guild.toLowerCase().includes(cleanMention) ||
-            (ch.name || '').toLowerCase().includes(cleanMention)
-          );
-        });
-    return groupByServer(filtered, (ch) => channelDisplay(ch).guild);
-  }, [channels, cleanMention]);
-
-  const filteredEmojis = useMemo(() => {
-    const q = emojiQuery.trim().toLowerCase();
-    return emojis.filter(
-      (e) => !q || e.name.toLowerCase().includes(q) || (e.guild || '').toLowerCase().includes(q)
-    );
-  }, [emojis, emojiQuery]);
-
-  const parsedDate = new Date(timeInput.trim().replace(' ', 'T'));
-  const unix = isNaN(parsedDate.getTime())
-    ? Math.floor(Date.now() / 1000)
-    : Math.floor(parsedDate.getTime() / 1000);
-  const timeTag = `<t:${unix}:${timeStyle}>`;
-
-  const appendTag = (tag) => setSnippet((old) => (old.trim() ? `${old.trim()} ${tag}` : tag));
-
-  const stylesList = [
-    { value: 'R', label: 'Relative (e.g. in 5 minutes)' },
-    { value: 't', label: 'Short Time (e.g. 9:30 PM)' },
-    { value: 'T', label: 'Long Time (e.g. 9:30:00 PM)' },
-    { value: 'd', label: 'Short Date (e.g. 12/12/2026)' },
-    { value: 'D', label: 'Long Date (e.g. December 12, 2026)' },
-    { value: 'f', label: 'Short Date/Time' },
-    { value: 'F', label: 'Long Date/Time' },
-  ];
-
-  const markdownStyles = [
-    ['Bold', '**', '**', 'bold text'],
-    ['Italic', '*', '*', 'italic text'],
-    ['Underline', '__', '__', 'underlined text'],
-    ['Strikethrough', '~~', '~~', 'strikethrough'],
-    ['Spoiler', '||', '||', 'hidden spoiler'],
-    ['Inline code', '`', '`', 'code'],
-    ['Code block', '```\n', '\n```', 'code block'],
-    ['Quote', '> ', '', 'quoted line'],
-    ['Subtext', '-# ', '', 'small subtext'],
-    ['Heading 1', '# ', '', 'Heading'],
-    ['Heading 2', '## ', '', 'Subheading'],
-    ['Masked link', '[', '](https://example.com)', 'Link text'],
-  ];
-
-  const shiftTime = (mins) => {
-    const base = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
-    setTimeInput(formatLocalInput(new Date(base.getTime() + mins * 60000)));
-  };
-
-  return (
-    <View>
-      <WindowHeader
-        title="Format & Mentions"
-        subtitle={selectedText ? `Highlighted: "${selectedText}"` : 'Build mentions, emojis, timestamps, or Markdown tags'}
-        onBack={onBack}
-      />
-
-      <View style={s.card}>
-        <Field
-          label="Ready to insert"
-          mono
-          value={snippet}
-          onChangeText={setSnippet}
-          placeholder="Select items below or type directly..."
-        />
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <View style={{ flex: 2 }}>
-            <Button
-              compact
-              title={selectedText ? 'Replace Selection' : 'Insert into Message'}
-              disabled={!snippet.trim()}
-              onPress={() => onInsert(snippet)}
-            />
-          </View>
-          {snippet ? (
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="Clear" onPress={() => setSnippet('')} />
-            </View>
-          ) : null}
-        </View>
-      </View>
-
-      <Dropdown
-        label="Category"
-        value={tab}
-        options={[
-          { value: 'Mentions', label: 'Mentions & Channels' },
-          { value: 'Emojis', label: 'Custom Server Emojis' },
-          { value: 'Time', label: 'Dynamic Timestamps' },
-          { value: 'Style', label: 'Markdown Formatting' },
-        ]}
-        onSelect={setTab}
-      />
-
-      {tab === 'Mentions' && (
-        <View style={{ marginTop: 6 }}>
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="@everyone" onPress={() => appendTag('@everyone')} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="@here" onPress={() => appendTag('@here')} />
-            </View>
-          </View>
-
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end', marginBottom: 8 }}>
-            <View style={{ flex: 2 }}>
-              <Field
-                label="User ID"
-                mono
-                value={userId}
-                onChangeText={setUserId}
-                keyboardType="number-pad"
-                placeholder="123456789012345678"
-              />
-            </View>
-            <View style={{ flex: 1, marginBottom: 8 }}>
-              <Button
-                compact
-                quiet
-                title="Add User"
-                disabled={!userId.trim()}
-                onPress={() => appendTag(`<@${userId.trim()}>`)}
-              />
-            </View>
-          </View>
-
-          {(roles.length > 0 || channels.length > 0) && (
-            <Field
-              label="Filter roles, channels, or servers"
-              value={mentionQuery}
-              onChangeText={setMentionQuery}
-              placeholder="Search role, channel, or server..."
-            />
-          )}
-
-          {groupedRoles.map((group) => (
-            <View key={`roles-${group.guild}`} style={{ marginBottom: 8 }}>
-              <Text style={[s.muted, { color: c.accent, fontFamily: fonts.medium }]}>
-                Roles • {group.guild}
-              </Text>
-              {group.items.map((r) => (
-                <Button
-                  key={r.id}
-                  compact
-                  quiet
-                  title={`@${r.name}`}
-                  onPress={() => appendTag(`<@&${r.id}>`)}
-                />
-              ))}
-            </View>
-          ))}
-
-          {groupedChannels.map((group) => (
-            <View key={`chs-${group.guild}`} style={{ marginBottom: 8 }}>
-              <Text style={[s.muted, { color: c.accent, fontFamily: fonts.medium }]}>
-                Channels • {group.guild}
-              </Text>
-              {group.items.map((ch) => (
-                <Button
-                  key={ch.id}
-                  compact
-                  quiet
-                  title={channelDisplay(ch).label}
-                  onPress={() => appendTag(`<#${ch.id}>`)}
-                />
-              ))}
-            </View>
-          ))}
-
-          {!roles.length && !channels.length ? (
-            <Text style={s.muted}>Refresh your channel list in Destination to load server roles and channels.</Text>
-          ) : null}
-        </View>
-      )}
-
-      {tab === 'Emojis' && (
-        <View style={{ marginTop: 6 }}>
-          <Field
-            label="Filter server emojis"
-            value={emojiQuery}
-            onChangeText={setEmojiQuery}
-            placeholder="Search emoji or server..."
-          />
-          {filteredEmojis.length === 0 ? (
-            <Text style={s.muted}>No custom emojis cached. Refresh channels with a bot token first.</Text>
-          ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {filteredEmojis.map((e) => (
-                <Pressable
-                  key={e.id}
-                  onPress={() => appendTag(`<${e.animated ? 'a' : ''}:${e.name}:${e.id}>`)}
-                  style={{
-                    backgroundColor: c.card,
-                    borderWidth: 1,
-                    borderColor: c.border,
-                    borderRadius: 9,
-                    padding: 9,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 8,
-                  }}
-                >
-                  <Image
-                    source={{ uri: `https://cdn.discordapp.com/emojis/${e.id}.${e.animated ? 'gif' : 'png'}` }}
-                    style={{ width: 20, height: 20 }}
-                  />
-                  <Text style={s.text}>:{e.name}:</Text>
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </View>
-      )}
-
-      {tab === 'Time' && (
-        <View style={{ marginTop: 6 }}>
-          <Field
-            label="Date & time (YYYY-MM-DD HH:MM)"
-            mono
-            value={timeInput}
-            onChangeText={setTimeInput}
-            placeholder="2026-12-13 21:30"
-          />
-          <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="Now" onPress={() => setTimeInput(formatLocalInput(new Date()))} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="+1h" onPress={() => shiftTime(60)} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="+1d" onPress={() => shiftTime(1440)} />
-            </View>
-          </View>
-
-          <Dropdown
-            label="Timestamp display style"
-            value={timeStyle}
-            options={stylesList}
-            onSelect={(code) => {
-              setTimeStyle(code);
-              setSnippet(`<t:${unix}:${code}>`);
-            }}
-          />
-
-          <Button compact title={`Use ${timeTag}`} onPress={() => setSnippet(timeTag)} />
-        </View>
-      )}
-
-      {tab === 'Style' && (
-        <View style={{ marginTop: 6 }}>
-          {markdownStyles.map(([label, prefix, suffix, placeholder]) => {
-            const preview = `${prefix}${selectedText || placeholder}${suffix}`;
-            return (
-              <Button
-                key={label}
-                compact
-                quiet
-                title={`${label} — ${preview.replace(/\n/g, ' ').slice(0, 32)}`}
-                onPress={() => setSnippet(preview)}
-              />
-            );
-          })}
-        </View>
-      )}
-    </View>
+  const isEmbed = mode === 'Embed';
+  const [embeds, setEmbeds] = useState(() =>
+    initialEmbeds?.length
+      ? initialEmbeds
+      : [{ id: `${Date.now()}-1`, title: '', body: '', color: '4FB6A8' }]
   );
-}
+  const [blocks, setBlocks] = useState(() =>
+    initialBlocks?.length
+      ? initialBlocks
+      : [
+          {
+            id: `${Date.now()}-1`,
+            kind: 'Container',
+            color: '4FB6A8',
+            blocks: [{ id: `${Date.now()}-2`, kind: 'Text', text: '' }],
+          },
+        ]
+  );
 
-/* 4. JSON Editor Window (JetBrains Mono) */
-export function JsonWindow({ exportData, onBack, onApply }) {
-  const [tab, setTab] = useState('Export');
-  const [wordWrap, setWordWrap] = useState(true);
-  const [raw, setRaw] = useState('');
-  const [choices, setChoices] = useState([]);
-
-  const exportJson = useMemo(() => {
-    if (!exportData) return '';
-    return JSON.stringify(exportData, null, 2);
-  }, [exportData]);
-
-  function prettifyImport() {
-    try {
-      const parsed = JSON.parse(raw);
-      setRaw(JSON.stringify(parsed, null, 2));
-    } catch (e) {
-      Alert.alert('Invalid JSON', e.message);
-    }
-  }
-
-  function handleImport() {
-    try {
-      const list = parseDiscohookJson(raw);
-      if (list.length > 1) {
-        setChoices(list);
-        return;
-      }
-      const parsed = fromMessage(list[0]);
-      onApply(parsed);
-    } catch (e) {
-      Alert.alert('Could not import JSON', e.message);
-    }
+  function confirmRemove() {
+    Alert.alert(
+      `Remove ${isEmbed ? 'Embed' : 'Components V2'}?`,
+      `This will clear all ${isEmbed ? 'embeds' : 'Components V2 blocks'} from this message and return to plain text.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: onRemove },
+      ]
+    );
   }
 
   return (
-    <View>
-      <WindowHeader
-        title="JSON Editor"
-        subtitle="Inspect, prettify, share, or import Discord and Discohook JSON payloads"
-        onBack={onBack}
-      />
-
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
-        {['Export', 'Import'].map((t) => (
-          <View key={t} style={{ flex: 1 }}>
-            <Button compact quiet={tab !== t} title={t} onPress={() => setTab(t)} />
-          </View>
-        ))}
-      </View>
-
+    <View style={{ flex: 1 }}>
+      {/* Sticky Header */}
       <View
         style={{
+          backgroundColor: c.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: c.border,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
           flexDirection: 'row',
-          justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: 8,
-          paddingHorizontal: 4,
+          justifyContent: 'space-between',
+          gap: 10,
         }}
       >
-        <Text style={s.text}>Word Wrap</Text>
-        <Switch value={wordWrap} onValueChange={setWordWrap} trackColor={{ true: c.accent }} />
+        <Pressable
+          onPress={onBack}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 }}
+        >
+          <Feather name="arrow-left" size={16} color={c.accent} />
+          <Text style={{ color: c.accent, fontFamily: fonts.medium, fontSize: 14 }}>Back</Text>
+        </Pressable>
+        <Text style={[s.title, { fontSize: 17, flex: 1, textAlign: 'center' }]} numberOfLines={1}>
+          {isEmbed ? 'Edit Embed' : 'Edit Components V2'}
+        </Text>
+        <View style={{ width: 48 }} />
       </View>
 
-      {tab === 'Export' ? (
-        <View>
-          <Field
-            label="Discord Message JSON"
-            multiline
-            mono
-            wordWrap={wordWrap}
-            editable={false}
-            selectTextOnFocus
-            value={exportJson}
-            style={{ minHeight: 240 }}
+      <ScrollView
+        contentContainerStyle={{ padding: 14, paddingBottom: 32 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {isEmbed ? (
+          <Embeds
+            embeds={embeds}
+            onChange={setEmbeds}
+            files={files}
+            autoSplit={autoSplit}
+            onOpenWindow={onOpenWindow}
           />
-          <Button
-            compact
-            title="Share / Export JSON"
-            disabled={!exportJson}
-            onPress={() => shareText('Discord Desk Message JSON', exportJson)}
+        ) : (
+          <Blocks
+            blocks={blocks}
+            onChange={setBlocks}
+            files={files}
+            autoSplit={autoSplit}
+            onOpenWindow={onOpenWindow}
           />
-        </View>
-      ) : (
-        <View>
-          <Field
-            label="Paste Discohook or Discord message JSON"
-            multiline
-            mono
-            wordWrap={wordWrap}
-            value={raw}
-            onChangeText={(v) => {
-              setRaw(v);
-              setChoices([]);
-            }}
-            placeholder='{"content":"Hello","embeds":[...]}'
-            style={{ minHeight: 210 }}
-          />
-          <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
-            <View style={{ flex: 1 }}>
-              <Button compact quiet title="Prettify JSON" disabled={!raw.trim()} onPress={prettifyImport} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button compact title="Apply JSON" disabled={!raw.trim()} onPress={handleImport} />
-            </View>
-          </View>
+        )}
 
-          {choices.length > 1 ? (
-            <View style={{ marginTop: 8 }}>
-              <Text style={s.muted}>
-                This backup contains {choices.length} messages. Choose one to load:
-              </Text>
-              {choices.map((msg, idx) => (
-                <Button
-                  key={idx}
-                  compact
-                  quiet
-                  title={`Load Message ${idx + 1}${msg.content ? ` — ${msg.content.slice(0, 24)}` : ''}`}
-                  onPress={() => {
-                    try {
-                      onApply(fromMessage(msg));
-                    } catch (e) {
-                      Alert.alert('Could not load message', e.message);
-                    }
-                  }}
-                />
-              ))}
-            </View>
-          ) : null}
+        <View style={{ marginTop: 14 }}>
+          <Button
+            danger
+            quiet
+            title={isEmbed ? 'Remove Embed' : 'Remove Components'}
+            onPress={confirmRemove}
+          />
         </View>
-      )}
+      </ScrollView>
+
+      {/* Sticky Bottom Bar */}
+      <View
+        style={{
+          backgroundColor: c.surface,
+          borderTopWidth: 1,
+          borderTopColor: c.border,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+        }}
+      >
+        <Button
+          title={isEmbed ? 'Done & Apply Embed' : 'Done & Apply Components'}
+          onPress={() => onSave(isEmbed ? { embeds } : { blocks })}
+        />
+      </View>
     </View>
   );
 }
 
-/* 5. App Backup & Restore Window (JetBrains Mono) */
+/* 4. App Backup & Restore Window */
 export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
   const [tab, setTab] = useState('Export');
   const [includeSecrets, setIncludeSecrets] = useState(false);
-  const [templates, setTemplates] = useState([]);
-  const [drafts, setDrafts] = useState([]);
+  const [savedItems, setSavedItems] = useState([]);
   const [raw, setRaw] = useState('');
 
   useEffect(() => {
-    Promise.all([
-      Cache.getItem(TEMPLATES_KEY).catch(() => null),
-      Cache.getItem(DRAFTS_KEY).catch(() => null),
-    ]).then(([tRaw, dRaw]) => {
-      setTemplates(tRaw ? JSON.parse(tRaw) : []);
-      setDrafts(dRaw ? JSON.parse(dRaw) : []);
-    });
+    loadAllSavedMessages()
+      .then((list) => setSavedItems(list))
+      .catch(() => setSavedItems([]));
   }, []);
 
   const backupJson = useMemo(() => {
@@ -837,33 +512,34 @@ export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
     return JSON.stringify(
       {
         app: 'Discord Desk',
-        version: 2,
+        version: 3,
         exportedAt: new Date().toISOString(),
         settings: safeSettings,
-        templates,
-        drafts,
+        savedMessages: savedItems,
       },
       null,
       2
     );
-  }, [includeSecrets, currentSettings, templates, drafts]);
+  }, [includeSecrets, currentSettings, savedItems]);
 
   async function handleRestore() {
     try {
       const parsed = JSON.parse(raw);
-      if (!parsed || typeof parsed !== 'object' || (!parsed.settings && !parsed.templates && !parsed.drafts)) {
+      if (!parsed || typeof parsed !== 'object' || (!parsed.settings && !parsed.savedMessages && !parsed.templates)) {
         throw new Error('Paste a valid Discord Desk backup JSON.');
       }
-      if (Array.isArray(parsed.templates)) {
-        await Cache.setItem(TEMPLATES_KEY, JSON.stringify(parsed.templates));
-      }
-      if (Array.isArray(parsed.drafts)) {
-        await Cache.setItem(DRAFTS_KEY, JSON.stringify(parsed.drafts));
+      const restoredList = Array.isArray(parsed.savedMessages)
+        ? parsed.savedMessages
+        : Array.isArray(parsed.templates)
+          ? parsed.templates
+          : null;
+      if (restoredList) {
+        await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(restoredList));
       }
       if (parsed.settings && typeof parsed.settings === 'object') {
         onImportSettings(parsed.settings);
       }
-      Alert.alert('Backup restored', 'Tap Save Settings in Config / Settings to keep restored preferences.');
+      Alert.alert('Backup restored', 'Tap Save Settings in Configure to keep restored preferences.');
     } catch (e) {
       Alert.alert('Could not restore backup', e.message);
     }
@@ -873,7 +549,7 @@ export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
     <View>
       <WindowHeader
         title="App Backup & Restore"
-        subtitle="Export or restore settings, saved drafts, and templates"
+        subtitle="Export or restore settings and saved messages"
         onBack={onBack}
       />
 
@@ -892,8 +568,8 @@ export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
               <Text style={s.text}>Include secrets (bot token & webhooks)</Text>
               <Text style={s.muted}>
                 {includeSecrets
-                  ? `Full export: includes credentials, ${getWebhooks(currentSettings).length} webhook(s), ${templates.length} template(s), and ${drafts.length} draft(s).`
-                  : `Safe export: excludes credentials; includes preferences, ${templates.length} template(s), and ${drafts.length} draft(s).`}
+                  ? `Full export: includes credentials, ${getWebhooks(currentSettings).length} webhook(s), and ${savedItems.length} saved message(s).`
+                  : `Safe export: excludes credentials; includes preferences and ${savedItems.length} saved message(s).`}
               </Text>
             </View>
             <Switch
@@ -917,7 +593,7 @@ export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
             editable={false}
             selectTextOnFocus
             value={backupJson}
-            style={{ minHeight: 220 }}
+            minHeight={220}
           />
         </View>
       ) : (
@@ -929,7 +605,7 @@ export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
             value={raw}
             onChangeText={setRaw}
             placeholder='{"app":"Discord Desk","settings":{...}}'
-            style={{ minHeight: 200 }}
+            minHeight={200}
           />
           <Button compact title="Restore Backup" disabled={!raw.trim()} onPress={handleRestore} />
         </View>
@@ -938,7 +614,7 @@ export function BackupWindow({ currentSettings, onBack, onImportSettings }) {
   );
 }
 
-/* 6. Color Picker Window */
+/* 5. Color Picker Window */
 const toHex = (h, sat, l) =>
   [0, 8, 4]
     .map((n) => {

@@ -23,31 +23,12 @@ import { Compose, Settings } from './screens';
 import {
   SavedLibraryWindow,
   RecentSentWindow,
-  FormatWindow,
-  JsonWindow,
+  RichEditorWindow,
   BackupWindow,
   ColorPickerWindow,
 } from './windows';
 import { DEFAULT_CFG, DEFAULT_SPLIT } from './api';
 import { c, s, fonts } from './ui';
-
-const MESSAGE_TYPES = [
-  {
-    key: 'Plain',
-    title: 'Plain Text',
-    subtitle: 'Standard text message with Markdown, mentions, and auto-split',
-  },
-  {
-    key: 'Embed',
-    title: 'Embed',
-    subtitle: 'Rich cards with titles, fields, accent colors, thumbnails, and images',
-  },
-  {
-    key: 'Components',
-    title: 'Components V2',
-    subtitle: 'Containers, text blocks, galleries, separators, and link buttons',
-  },
-];
 
 function mergeCfg(secretsObj, prefsObj) {
   const merged = {
@@ -71,7 +52,6 @@ export default function App() {
   });
 
   const [cfg, setCfg] = useState(null);
-  const [expandedType, setExpandedType] = useState(null);
   const [stack, setStack] = useState([{ name: 'home' }]);
   const [settingsDirty, setSettingsDirty] = useState(false);
 
@@ -92,10 +72,7 @@ export default function App() {
           setCfg(mergeCfg(sec, prefs));
         } else if (legacyRaw) {
           const legacy = JSON.parse(legacyRaw);
-          const merged = mergeCfg(
-            { token: legacy.token || '' },
-            legacy
-          );
+          const merged = mergeCfg({ token: legacy.token || '' }, legacy);
           const { token, ...prefs } = merged;
           await Promise.all([
             Store.setItemAsync('secrets', JSON.stringify({ token })).catch(() => {}),
@@ -124,7 +101,7 @@ export default function App() {
     if (current.name === 'settings' && settingsDirty) {
       Alert.alert(
         'Discard unsaved settings?',
-        'You have changes in Config / Settings that have not been saved yet.',
+        'You have changes in Configure that have not been saved yet.',
         [
           { text: 'Keep editing', style: 'cancel' },
           {
@@ -143,11 +120,6 @@ export default function App() {
     setStack((old) => (old.length > 1 ? old.slice(0, -1) : [{ name: 'home' }]));
   }, [current.name, settingsDirty]);
 
-  const goHome = useCallback(() => {
-    setSettingsDirty(false);
-    setStack([{ name: 'home' }]);
-  }, []);
-
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (current.name === 'home') return false;
@@ -159,10 +131,7 @@ export default function App() {
 
   async function saveSettings(next) {
     try {
-      const normalized = mergeCfg(
-        { token: (next.token || '').trim() },
-        next
-      );
+      const normalized = mergeCfg({ token: (next.token || '').trim() }, next);
       const { token, ...prefs } = normalized;
       await Promise.all([
         Store.setItemAsync('secrets', JSON.stringify({ token })),
@@ -188,311 +157,171 @@ export default function App() {
     );
   }
 
-  const typeLabel = (t) =>
-    t === 'Components' ? 'Components V2' : t === 'Embed' ? 'Embed' : 'Plain Text';
+  const menuItems = [
+    {
+      key: 'new',
+      icon: 'edit-3',
+      title: 'New Message',
+      subtitle: 'Compose and send a new message to a channel, thread, or webhook',
+      accent: true,
+      onPress: () =>
+        pushWindow({
+          name: 'compose',
+          params: { sourceMode: 'new', seed: null },
+        }),
+    },
+    {
+      key: 'edit',
+      icon: 'rotate-ccw',
+      title: 'Edit Message',
+      subtitle: 'Load a sent message from a link or recent history to edit it',
+      onPress: () => pushWindow({ name: 'recent' }),
+    },
+    {
+      key: 'saved',
+      icon: 'bookmark',
+      title: 'Saved Messages',
+      subtitle: 'Reuse, edit, or delete saved messages and templates',
+      onPress: () => pushWindow({ name: 'saved' }),
+    },
+    {
+      key: 'settings',
+      icon: 'sliders',
+      title: 'Configure',
+      subtitle: 'Bot token, default channel, webhooks, compression, and backups',
+      onPress: () => pushWindow({ name: 'settings' }),
+    },
+  ];
 
   const renderWindow = () => {
     if (current.name === 'home') {
       return (
-        <View>
-          <Text style={s.title}>Discord Desk</Text>
-          <Text style={[s.muted, { marginBottom: 14 }]}>
-            Select a message type to compose, or open drafts, templates, and recent messages.
+        <ScrollView
+          contentContainerStyle={{ padding: 16, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={[s.title, { fontSize: 23, marginBottom: 4 }]}>Discord Desk</Text>
+          <Text style={[s.muted, { marginBottom: 16 }]}>
+            Personal Discord message studio
           </Text>
 
-          {MESSAGE_TYPES.map((item) => {
-            const isOpen = expandedType === item.key;
-            return (
+          {menuItems.map((item) => (
+            <Pressable
+              key={item.key}
+              onPress={item.onPress}
+              style={[
+                s.card,
+                {
+                  padding: 16,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  borderLeftWidth: item.accent ? 4 : 1,
+                  borderLeftColor: item.accent ? c.accent : c.border,
+                },
+              ]}
+            >
               <View
-                key={item.key}
                 style={{
-                  backgroundColor: isOpen ? c.cardOpen : c.card,
-                  borderWidth: 1,
-                  borderColor: isOpen ? c.accent : c.border,
-                  borderRadius: 12,
-                  marginBottom: 10,
-                  overflow: 'hidden',
+                  width: 36,
+                  height: 36,
+                  borderRadius: 9,
+                  backgroundColor: item.accent ? c.accent : c.surface,
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
               >
-                <Pressable
-                  onPress={() => setExpandedType(isOpen ? null : item.key)}
-                  style={{
-                    padding: 15,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                  }}
-                >
-                  <Feather
-                    name={isOpen ? 'chevron-down' : 'chevron-right'}
-                    size={18}
-                    color={isOpen ? c.accent : c.muted}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[s.heading, { fontSize: 16 }]}>{item.title}</Text>
-                    <Text style={[s.muted, { marginVertical: 2 }]}>{item.subtitle}</Text>
-                  </View>
-                  <View
-                    style={{
-                      paddingHorizontal: 8,
-                      paddingVertical: 3,
-                      borderRadius: 6,
-                      backgroundColor: isOpen ? c.accent : c.surface,
-                      borderWidth: 1,
-                      borderColor: isOpen ? c.accent : c.border,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        color: isOpen ? c.bg : c.muted,
-                        fontFamily: fonts.medium,
-                        fontSize: 11,
-                      }}
-                    >
-                      {isOpen ? 'Open' : 'Closed'}
-                    </Text>
-                  </View>
-                </Pressable>
-
-                {isOpen ? (
-                  <View
-                    style={{
-                      borderTopWidth: 1,
-                      borderTopColor: c.border,
-                      padding: 12,
-                      backgroundColor: c.surface,
-                      gap: 6,
-                    }}
-                  >
-                    <Pressable
-                      onPress={() =>
-                        pushWindow({
-                          name: 'compose',
-                          params: {
-                            type: item.key,
-                            sourceMode: 'new',
-                            seed: null,
-                          },
-                        })
-                      }
-                      style={{
-                        backgroundColor: c.accent,
-                        borderRadius: 9,
-                        paddingVertical: 10,
-                        paddingHorizontal: 14,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text style={{ color: c.bg, fontFamily: fonts.medium, fontSize: 14 }}>
-                        New {item.title}
-                      </Text>
-                      <Feather name="plus" size={16} color={c.bg} />
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() =>
-                        pushWindow({
-                          name: 'saved',
-                          params: { kind: 'drafts', type: item.key },
-                        })
-                      }
-                      style={{
-                        backgroundColor: c.card,
-                        borderWidth: 1,
-                        borderColor: c.border,
-                        borderRadius: 9,
-                        paddingVertical: 9,
-                        paddingHorizontal: 14,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text style={s.medium}>Drafts</Text>
-                      <Feather name="chevron-right" size={15} color={c.muted} />
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() =>
-                        pushWindow({
-                          name: 'saved',
-                          params: { kind: 'templates', type: item.key },
-                        })
-                      }
-                      style={{
-                        backgroundColor: c.card,
-                        borderWidth: 1,
-                        borderColor: c.border,
-                        borderRadius: 9,
-                        paddingVertical: 9,
-                        paddingHorizontal: 14,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text style={s.medium}>Templates</Text>
-                      <Feather name="chevron-right" size={15} color={c.muted} />
-                    </Pressable>
-
-                    <Pressable
-                      onPress={() =>
-                        pushWindow({
-                          name: 'recent',
-                          params: { type: item.key },
-                        })
-                      }
-                      style={{
-                        backgroundColor: c.card,
-                        borderWidth: 1,
-                        borderColor: c.border,
-                        borderRadius: 9,
-                        paddingVertical: 9,
-                        paddingHorizontal: 14,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text style={s.medium}>Recent Sent & Edit</Text>
-                      <Feather name="chevron-right" size={15} color={c.muted} />
-                    </Pressable>
-                  </View>
-                ) : null}
+                <Feather
+                  name={item.icon}
+                  size={17}
+                  color={item.accent ? c.bg : c.text}
+                />
               </View>
-            );
-          })}
-
-          <Pressable
-            onPress={() => pushWindow({ name: 'settings' })}
-            style={[
-              s.card,
-              {
-                marginTop: 4,
-                padding: 15,
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 10,
-              },
-            ]}
-          >
-            <Feather name="sliders" size={17} color={c.muted} />
-            <View style={{ flex: 1 }}>
-              <Text style={[s.heading, { fontSize: 16 }]}>Config / Settings</Text>
-              <Text style={[s.muted, { marginVertical: 2 }]}>
-                Bot token, webhooks, defaults, and backups
-              </Text>
-            </View>
-            <Feather name="chevron-right" size={16} color={c.muted} />
-          </Pressable>
-        </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.heading, { fontSize: 16 }]}>{item.title}</Text>
+                <Text style={[s.muted, { marginVertical: 2 }]}>{item.subtitle}</Text>
+              </View>
+              <Feather name="chevron-right" size={17} color={c.muted} />
+            </Pressable>
+          ))}
+        </ScrollView>
       );
     }
 
     if (current.name === 'compose') {
-      const { type, sourceMode, seed } = current.params || {};
-      const headerTitle =
-        sourceMode === 'editDraft'
-          ? `Edit ${typeLabel(type)} Draft`
-          : sourceMode === 'editTemplate'
-            ? `Edit ${typeLabel(type)} Template`
-            : sourceMode === 'editSent'
-              ? `Edit Sent ${typeLabel(type)}`
-              : `New ${typeLabel(type)}`;
-
+      const { sourceMode, seed } = current.params || {};
       return (
         <Compose
           cfg={cfg}
-          initialType={type || 'Plain'}
           sourceMode={sourceMode || 'new'}
           seed={seed || null}
-          headerTitle={headerTitle}
           onBack={popWindow}
-          onGoHome={goHome}
           onOpenWindow={pushWindow}
         />
       );
     }
 
     if (current.name === 'saved') {
-      const { kind, type } = current.params;
       return (
-        <SavedLibraryWindow
-          kind={kind}
-          type={type}
-          onBack={popWindow}
-          onUseItem={(item) =>
-            replaceTop({
-              name: 'compose',
-              params: {
-                type: item.type || type,
-                sourceMode: 'useSaved',
-                seed: item,
-              },
-            })
-          }
-          onEditItem={(item) =>
-            replaceTop({
-              name: 'compose',
-              params: {
-                type: item.type || type,
-                sourceMode: kind === 'drafts' ? 'editDraft' : 'editTemplate',
-                seed: item,
-              },
-            })
-          }
-        />
+        <ScrollView
+          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <SavedLibraryWindow
+            onBack={popWindow}
+            onUseItem={(item) =>
+              replaceTop({
+                name: 'compose',
+                params: { sourceMode: 'useSaved', seed: item },
+              })
+            }
+            onEditItem={(item) =>
+              replaceTop({
+                name: 'compose',
+                params: { sourceMode: 'editSaved', seed: item },
+              })
+            }
+          />
+        </ScrollView>
       );
     }
 
     if (current.name === 'recent') {
-      const { type } = current.params || {};
       return (
-        <RecentSentWindow
-          cfg={cfg}
-          filterType={type}
-          onBack={popWindow}
-          onLoadedMessage={(loaded) =>
-            replaceTop({
-              name: 'compose',
-              params: {
-                type: loaded.type,
-                sourceMode: 'editSent',
-                seed: loaded,
-              },
-            })
-          }
-        />
+        <ScrollView
+          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <RecentSentWindow
+            cfg={cfg}
+            onBack={popWindow}
+            onLoadedMessage={(loaded) =>
+              replaceTop({
+                name: 'compose',
+                params: { sourceMode: 'editSent', seed: loaded },
+              })
+            }
+          />
+        </ScrollView>
       );
     }
 
-    if (current.name === 'format') {
+    if (current.name === 'richEditor') {
       return (
-        <FormatWindow
-          channels={current.params?.channels || []}
-          roles={current.params?.roles || []}
-          emojis={current.params?.emojis || []}
-          selectedText={current.params?.selectedText || ''}
+        <RichEditorWindow
+          mode={current.params?.mode || 'Embed'}
+          initialEmbeds={current.params?.embeds || []}
+          initialBlocks={current.params?.blocks || []}
+          files={current.params?.files || []}
+          autoSplit={!!current.params?.autoSplit}
           onBack={popWindow}
-          onInsert={(snippet) => {
-            current.params?.onInsert?.(snippet);
+          onOpenWindow={pushWindow}
+          onSave={(updated) => {
+            current.params?.onSave?.(updated);
             popWindow();
           }}
-        />
-      );
-    }
-
-    if (current.name === 'json') {
-      return (
-        <JsonWindow
-          exportData={current.params?.exportData || null}
-          onBack={popWindow}
-          onApply={(parsed) => {
-            current.params?.onApply?.(parsed);
+          onRemove={() => {
+            current.params?.onRemove?.();
             popWindow();
           }}
         />
@@ -501,44 +330,59 @@ export default function App() {
 
     if (current.name === 'colorPicker') {
       return (
-        <ColorPickerWindow
-          initialColor={current.params?.value || ''}
-          onBack={popWindow}
-          onSelect={(hexVal) => {
-            current.params?.onChange?.(hexVal);
-            popWindow();
-          }}
-        />
+        <ScrollView
+          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <ColorPickerWindow
+            initialColor={current.params?.value || ''}
+            onBack={popWindow}
+            onSelect={(hexVal) => {
+              current.params?.onChange?.(hexVal);
+              popWindow();
+            }}
+          />
+        </ScrollView>
       );
     }
 
     if (current.name === 'backup') {
       return (
-        <BackupWindow
-          currentSettings={current.params?.currentSettings || cfg}
-          onBack={popWindow}
-          onImportSettings={(imported) => {
-            current.params?.onImportSettings?.(imported);
-            popWindow();
-          }}
-        />
+        <ScrollView
+          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <BackupWindow
+            currentSettings={current.params?.currentSettings || cfg}
+            onBack={popWindow}
+            onImportSettings={(imported) => {
+              current.params?.onImportSettings?.(imported);
+              popWindow();
+            }}
+          />
+        </ScrollView>
       );
     }
 
     if (current.name === 'settings') {
       return (
-        <Settings
-          cfg={cfg}
-          save={saveSettings}
-          onBack={popWindow}
-          onDirtyChange={setSettingsDirty}
-          onOpenBackup={(currentSettings, onImportSettings) =>
-            pushWindow({
-              name: 'backup',
-              params: { currentSettings, onImportSettings },
-            })
-          }
-        />
+        <ScrollView
+          contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Settings
+            cfg={cfg}
+            save={saveSettings}
+            onBack={popWindow}
+            onDirtyChange={setSettingsDirty}
+            onOpenBackup={(currentSettings, onImportSettings) =>
+              pushWindow({
+                name: 'backup',
+                params: { currentSettings, onImportSettings },
+              })
+            }
+          />
+        </ScrollView>
       );
     }
 
@@ -553,12 +397,7 @@ export default function App() {
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <ScrollView
-            contentContainerStyle={{ padding: 14, paddingBottom: 48 }}
-            keyboardShouldPersistTaps="handled"
-          >
-            {renderWindow()}
-          </ScrollView>
+          {renderWindow()}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </SafeAreaProvider>
