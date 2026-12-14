@@ -170,6 +170,115 @@ export async function verifyBotToken(token) {
   return discord(clean, '/users/@me');
 }
 
+export async function fetchGuildsList(token) {
+  const clean = (token || '').trim();
+  if (!clean) throw new Error('Enter a bot token first.');
+  const all = [];
+  let after = '';
+  for (let page = 0; page < 10; page += 1) {
+    const q = after
+      ? `/users/@me/guilds?limit=200&after=${encodeURIComponent(after)}`
+      : '/users/@me/guilds?limit=200';
+    const batch = await discord(clean, q);
+    if (!Array.isArray(batch) || !batch.length) break;
+    all.push(...batch);
+    if (batch.length < 200) break;
+    after = batch[batch.length - 1]?.id || '';
+    if (!after) break;
+  }
+  return all.map((g) => ({
+    id: g.id,
+    name: g.name || `Server (${g.id})`,
+    icon: g.icon
+      ? `https://cdn.discordapp.com/icons/${g.id}/${g.icon}.${
+          String(g.icon).startsWith('a_') ? 'gif' : 'png'
+        }?size=128`
+      : '',
+  }));
+}
+
+export async function fetchSingleGuildData(token, guild) {
+  const clean = (token || '').trim();
+  if (!clean) throw new Error('Enter a bot token first.');
+  const guildId = typeof guild === 'string' ? guild : guild?.id;
+  if (!guildId) throw new Error('Select a server first.');
+  const guildName =
+    typeof guild === 'object' && guild?.name ? guild.name : `Server (${guildId})`;
+
+  const [chs, active, gRoles, gMembers, gEmojis] = await Promise.all([
+    discord(clean, `/guilds/${guildId}/channels`).catch(() => []),
+    discord(clean, `/guilds/${guildId}/threads/active`).catch(() => ({ threads: [] })),
+    discord(clean, `/guilds/${guildId}/roles`).catch(() => []),
+    discord(clean, `/guilds/${guildId}/members?limit=200`).catch(() => []),
+    discord(clean, `/guilds/${guildId}/emojis`).catch(() => []),
+  ]);
+
+  const list = [];
+  (Array.isArray(chs) ? chs : [])
+    .filter((x) => x.type === 0 || x.type === 5 || x.type === 15)
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .forEach((x) => {
+      const label = `${x.type === 15 ? '[Forum] ' : ''}#${x.name}`;
+      list.push({
+        id: x.id,
+        type: x.type,
+        guild: guildName,
+        guildId,
+        label,
+        name: `${label} in ${guildName}`,
+      });
+    });
+
+  (active?.threads || []).forEach((t) => {
+    const label = `↳ ${t.name}`;
+    list.push({
+      id: t.id,
+      type: t.type,
+      isThread: true,
+      parentId: t.parent_id || '',
+      guild: guildName,
+      guildId,
+      label,
+      name: `${label} in ${guildName}`,
+    });
+  });
+
+  const roles = (Array.isArray(gRoles) ? gRoles : [])
+    .filter((r) => r.id !== guildId)
+    .sort((a, b) => (b.position ?? 0) - (a.position ?? 0))
+    .map((r) => ({ id: r.id, name: r.name, guild: guildName, guildId }));
+
+  const members = (Array.isArray(gMembers) ? gMembers : [])
+    .filter((m) => m?.user?.id)
+    .map((m) => ({
+      id: m.user.id,
+      username: m.user.username || '',
+      name: m.nick || m.user.global_name || m.user.username || m.user.id,
+      guild: guildName,
+      guildId,
+    }));
+
+  const emojis = (Array.isArray(gEmojis) ? gEmojis : [])
+    .filter((e) => e?.id && e?.name)
+    .map((e) => ({
+      id: e.id,
+      name: e.name,
+      animated: !!e.animated,
+      guild: guildName,
+      guildId,
+    }));
+
+  return {
+    guildId,
+    guildName,
+    list,
+    roles,
+    members,
+    emojis,
+    time: Date.now(),
+  };
+}
+
 export async function fetchServerData(token) {
   const clean = (token || '').trim();
   if (!clean) throw new Error('Enter a bot token first.');

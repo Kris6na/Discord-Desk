@@ -16,6 +16,7 @@ export function getBots(cfg) {
         name: 'Default Bot',
         discordName: '',
         avatarUrl: '',
+        servers: [],
         token: cfg.token.trim(),
       },
     ];
@@ -55,7 +56,7 @@ export function getDefaultSender(cfg) {
 export function channelDisplay(list, id) {
   if (!id) return '';
   const hit = (list || []).find((x) => x.id === id);
-  return hit ? hit.name : `Channel (${id})`;
+  return hit ? hit.label || hit.name : `Channel (${id})`;
 }
 
 export function SearchablePickerModal({
@@ -90,7 +91,7 @@ export function SearchablePickerModal({
   let lastGroup = null;
 
   return (
-    <CenterModal visible={visible} onClose={onClose} padding={18}>
+    <CenterModal visible={visible} onClose={onClose} padding={16}>
       <View
         style={{
           backgroundColor: c.card,
@@ -98,7 +99,7 @@ export function SearchablePickerModal({
           borderWidth: 1,
           borderColor: c.border,
           padding: 16,
-          maxHeight: '82%',
+          maxHeight: '88%',
         }}
       >
         <View
@@ -110,7 +111,13 @@ export function SearchablePickerModal({
           }}
         >
           <Text style={s.title}>{title}</Text>
-          <Pressable onPress={onClose} style={{ padding: 6 }}>
+          <Pressable
+            onPress={() => {
+              setQuery('');
+              onClose();
+            }}
+            style={{ padding: 6 }}
+          >
             <Feather name="x" size={20} color={c.muted} />
           </Pressable>
         </View>
@@ -123,7 +130,7 @@ export function SearchablePickerModal({
           style={[s.input, { marginBottom: 10 }]}
         />
 
-        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 360 }}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 500 }}>
           {allowClear ? (
             <Pressable
               onPress={() => {

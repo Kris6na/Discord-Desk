@@ -59,7 +59,8 @@ import {
 import {
   discord,
   createThread,
-  fetchServerData,
+  fetchGuildsList,
+  fetchSingleGuildData,
   buildMessage,
   buildMessages,
   checkParts,
@@ -83,7 +84,8 @@ const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
 const MAX_SENT_HISTORY = 25;
 
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
-const botCacheKey = (token) => `channels_bot_${botPrefix(token)}`;
+const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
+const legacyBotCacheKey = (token) => `channels_bot_${botPrefix(token)}`;
 
 function defaultFormFromCfg(cfg) {
   return {
@@ -102,7 +104,10 @@ function defaultFormFromCfg(cfg) {
 }
 
 function buildSettingsState(src) {
-  const bots = getBots(src);
+  const bots = getBots(src).map((b) => ({
+    ...b,
+    servers: Array.isArray(b.servers) ? b.servers : [],
+  }));
   const hooks = getWebhooks(src);
   const def = getDefaultSender({ ...src, bots, webhooks: hooks });
   return {
@@ -219,7 +224,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [guildId, setGuildId] = useState('');
   const [channel, setChannel] = useState('');
 
-  // Cached server data for the active bot
+  // Cached data for the active bot's added servers
   const [list, setList] = useState([]);
   const [roles, setRoles] = useState([]);
   const [members, setMembers] = useState([]);
@@ -235,11 +240,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [editing, setEditing] = useState(null);
   const [savedTitle, setSavedTitle] = useState('');
 
-  // Expandable cards inside Compose
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
 
-  // Picker & action modals: null | 'from' | 'server' | 'channel' | 'thread'
   const [pickerModal, setPickerModal] = useState(null);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -249,7 +252,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [newThreadModalOpen, setNewThreadModalOpen] = useState(false);
   const [threadNameDraft, setThreadNameDraft] = useState('');
 
-  // JSON editor state
   const [jsonText, setJsonText] = useState('');
   const [jsonUndoStack, setJsonUndoStack] = useState([]);
   const [jsonRedoStack, setJsonRedoStack] = useState([]);
@@ -288,71 +290,125 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return bots[0] || null;
   }, [activeBot, cfg, bots]);
 
-  const loadServerCache = useCallback(async (targetBot) => {
-    const tok = (targetBot?.token || '').trim();
-    const prefix = botPrefix(tok);
-    if (!prefix) {
+  // Only load cached data for servers explicitly added under this bot in Credentials
+  const loadAddedServersCache = useCallback(async (targetBot) => {
+    if (!targetBot) {
       setList([]);
       setRoles([]);
       setMembers([]);
       setEmojis([]);
       return;
     }
-    try {
-      let raw = await Cache.getItem(botCacheKey(tok));
-      if (!raw) {
-        const legacy = await Cache.getItem('channels');
-        if (legacy) {
-          const parsedLegacy = JSON.parse(legacy);
-          if (parsedLegacy?.bot === prefix) raw = legacy;
-        }
-      }
-      if (!raw) {
-        setList([]);
-        setRoles([]);
-        setMembers([]);
-        setEmojis([]);
-        return;
-      }
-      const saved = JSON.parse(raw);
-      setList(Array.isArray(saved.list) ? saved.list : []);
-      setRoles(Array.isArray(saved.roles) ? saved.roles : []);
-      setMembers(Array.isArray(saved.members) ? saved.members : []);
-      setEmojis(Array.isArray(saved.emojis) ? saved.emojis : []);
-    } catch {
+    const addedServers = Array.isArray(targetBot.servers) ? targetBot.servers : [];
+    if (!addedServers.length) {
       setList([]);
       setRoles([]);
       setMembers([]);
       setEmojis([]);
+      return;
     }
+
+    const allowedIds = new Set(addedServers.map((sItem) => sItem.id));
+    const mergedList = [];
+    const mergedRoles = [];
+    const mergedMembers = [];
+    const mergedEmojis = [];
+
+    let legacyPayload = null;
+    try {
+      const tok = (targetBot.token || '').trim();
+      if (tok) {
+        const rawLeg = await Cache.getItem(legacyBotCacheKey(tok));
+        if (rawLeg) legacyPayload = JSON.parse(rawLeg);
+      }
+    } catch {}
+
+    for (const srv of addedServers) {
+      try {
+        let raw = await Cache.getItem(botGuildCacheKey(targetBot.id, srv.id));
+        let parsed = raw ? JSON.parse(raw) : null;
+        if (!parsed && legacyPayload) {
+          parsed = {
+            list: (legacyPayload.list || []).filter((x) => x.guildId === srv.id),
+            roles: (legacyPayload.roles || []).filter((x) => x.guildId === srv.id),
+            members: (legacyPayload.members || []).filter((x) => x.guildId === srv.id),
+            emojis: (legacyPayload.emojis || []).filter((x) => x.guildId === srv.id),
+          };
+        }
+        if (parsed) {
+          const gName = srv.name || `Server (${srv.id})`;
+          (parsed.list || []).forEach((x) => {
+            if (x.guildId && x.guildId !== srv.id) return;
+            mergedList.push({
+              ...x,
+              guild: x.guild || gName,
+              guildId: srv.id,
+              name: `${x.label || x.name} in ${gName}`,
+            });
+          });
+          (parsed.roles || []).forEach((r) => {
+            if (r.guildId && r.guildId !== srv.id) return;
+            mergedRoles.push({ ...r, guild: r.guild || gName, guildId: srv.id });
+          });
+          (parsed.members || []).forEach((m) => {
+            if (m.guildId && m.guildId !== srv.id) return;
+            mergedMembers.push({ ...m, guild: m.guild || gName, guildId: srv.id });
+          });
+          (parsed.emojis || []).forEach((e) => {
+            if (e.guildId && e.guildId !== srv.id) return;
+            mergedEmojis.push({ ...e, guild: e.guild || gName, guildId: srv.id });
+          });
+        }
+      } catch {}
+    }
+
+    setList(mergedList.filter((x) => allowedIds.has(x.guildId)));
+    setRoles(mergedRoles.filter((x) => allowedIds.has(x.guildId)));
+    setMembers(mergedMembers.filter((x) => allowedIds.has(x.guildId)));
+    setEmojis(mergedEmojis.filter((x) => allowedIds.has(x.guildId)));
   }, []);
 
   useEffect(() => {
-    loadServerCache(cacheBot);
-  }, [cacheBot, loadServerCache]);
+    loadAddedServersCache(cacheBot);
+  }, [cacheBot, loadAddedServersCache]);
 
+  // Servers available in Compose come strictly from the bot's added servers in Credentials
   const servers = useMemo(() => {
-    const map = new Map();
-    for (const item of list) {
-      if (item.guildId && !map.has(item.guildId)) {
-        map.set(item.guildId, {
-          id: item.guildId,
-          name: item.guild || `Server (${item.guildId})`,
-          icon: 'server',
-        });
+    if (senderKind === 'webhook') {
+      const map = new Map();
+      for (const item of list) {
+        if (item.guildId && !map.has(item.guildId)) {
+          map.set(item.guildId, {
+            id: item.guildId,
+            name: item.guild || `Server (${item.guildId})`,
+            icon: 'server',
+          });
+        }
       }
+      return Array.from(map.values());
     }
-    return Array.from(map.values());
-  }, [list]);
+    const added = Array.isArray(activeBot?.servers) ? activeBot.servers : [];
+    return added.map((sItem) => ({
+      id: sItem.id,
+      name: sItem.name || `Server (${sItem.id})`,
+      icon: 'server',
+    }));
+  }, [senderKind, activeBot, list]);
 
   useEffect(() => {
     if (!ready || editing || senderKind !== 'bot') return;
+    if (servers.length === 0) {
+      if (guildId) setGuildId('');
+      if (channel) setChannel('');
+      return;
+    }
     if (servers.length === 1 && guildId !== servers[0].id) {
       setGuildId(servers[0].id);
-    } else if (guildId && servers.length > 0 && !servers.some((srv) => srv.id === guildId)) {
+    } else if (guildId && !servers.some((srv) => srv.id === guildId)) {
       setGuildId('');
+      setChannel('');
     }
-  }, [ready, editing, senderKind, servers, guildId]);
+  }, [ready, editing, senderKind, servers, guildId, channel]);
 
   const activeGuildId = useMemo(() => {
     if (guildId) return guildId;
@@ -972,7 +1028,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         : activeBot?.token) || '';
 
     if (senderKind !== 'webhook' && !editing?.hook && !activeToken.trim()) {
-      Alert.alert('Bot token needed', 'Add a bot token in Settings first.');
+      Alert.alert('Bot token needed', 'Add a bot token in Credentials first.');
       return;
     }
 
@@ -1164,7 +1220,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       const srv = servers.find((sItem) => sItem.id === activeGuildId);
       if (srv) return srv.name;
     }
-    return servers.length ? 'Select server...' : 'No servers cached (sync in Settings)';
+    return servers.length
+      ? 'Select server...'
+      : 'No servers added (add in Credentials)';
   }, [activeGuildId, servers]);
 
   const selectedChannelLabel = useMemo(() => {
@@ -1178,11 +1236,12 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     if (senderKind === 'webhook' && activeHook) {
       return 'Channel auto-detected on send';
     }
+    if (!servers.length) {
+      return 'Add a server in Credentials first';
+    }
     return filteredChannels.length
       ? 'Select channel...'
-      : servers.length
-      ? 'Select channel...'
-      : 'Sync server data in Settings';
+      : 'Fetch server cache in Credentials';
   }, [channel, activeHook, list, editing, senderKind, filteredChannels.length, servers.length]);
 
   const selectedThreadLabel = useMemo(() => {
@@ -1310,24 +1369,22 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     <ComposeContext.Provider value={value}>
       {children}
 
-      {/* Unified From: Picker Modal (Bots & Webhooks) */}
       <SearchablePickerModal
         visible={pickerModal === 'from'}
         title="Send From"
         items={fromPickerItems}
         selectedId={activeFromCompositeId}
-        emptyText="No bots or webhooks configured. Add one in Settings."
+        emptyText="No bots or webhooks configured. Add one in Credentials."
         onSelect={handleSelectSender}
         onClose={() => setPickerModal(null)}
       />
 
-      {/* Server Picker Modal */}
       <SearchablePickerModal
         visible={pickerModal === 'server'}
         title="Select Server"
         items={servers}
         selectedId={activeGuildId}
-        emptyText="No servers cached. Sync your bot in Settings."
+        emptyText="No servers added for this bot. Add servers in Credentials."
         onSelect={(id) => {
           if (id !== guildId) {
             setGuildId(id);
@@ -1338,7 +1395,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setPickerModal(null)}
       />
 
-      {/* Channel Picker Modal */}
       <SearchablePickerModal
         visible={pickerModal === 'channel'}
         title="Select Channel"
@@ -1348,7 +1404,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           subtitle: !guildId ? ch.guild : '',
         }))}
         selectedId={channel}
-        emptyText="No channels found for this server."
+        emptyText="No channels cached for this server. Tap Fetch in Credentials."
         onSelect={(id) => {
           const hit = textChannels.find((x) => x.id === id);
           if (hit?.guildId) setGuildId(hit.guildId);
@@ -1358,7 +1414,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setPickerModal(null)}
       />
 
-      {/* Thread Picker Modal */}
       <SearchablePickerModal
         visible={pickerModal === 'thread'}
         title="Select Thread"
@@ -1385,7 +1440,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setPickerModal(null)}
       />
 
-      {/* Attach Photo or File Modal */}
       <CenterModal
         visible={attachSheetOpen}
         onClose={() => setAttachSheetOpen(false)}
@@ -1419,7 +1473,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         </View>
       </CenterModal>
 
-      {/* Create New Thread Modal */}
       <CenterModal
         visible={newThreadModalOpen}
         onClose={() => setNewThreadModalOpen(false)}
@@ -1463,7 +1516,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         </View>
       </CenterModal>
 
-      {/* Save Message Title Modal */}
       <CenterModal
         visible={saveModalOpen}
         onClose={() => {
@@ -1498,7 +1550,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         </View>
       </CenterModal>
 
-      {/* Import JSON Modal */}
       <CenterModal
         visible={importModalOpen}
         onClose={() => setImportModalOpen(false)}
@@ -1948,7 +1999,6 @@ export function Compose({ navigation, route }) {
             <View style={{ width: 68 }} />
           </View>
 
-          {/* Single 3-Mode Toggle Bar */}
           <SegmentedTabs
             options={['Normal', 'JSON', 'Preview']}
             value={mode}
@@ -2013,13 +2063,7 @@ export function Compose({ navigation, route }) {
                     <AvatarBadge
                       uri={senderAvatar}
                       fallback={senderDisplayName}
-                      icon={
-                        isWebhookSender
-                          ? 'link'
-                          : activeBot
-                          ? 'cpu'
-                          : 'user'
-                      }
+                      icon={isWebhookSender ? 'link' : activeBot ? 'cpu' : 'user'}
                       size={28}
                       accent={!!(activeBot || activeHook)}
                     />
@@ -2055,7 +2099,6 @@ export function Compose({ navigation, route }) {
                     />
                   </Pressable>
 
-                  {/* Webhook Per-Message Username / Avatar Overrides */}
                   {isWebhookSender && !editing ? (
                     <View style={{ marginTop: 6 }}>
                       <Pressable
@@ -2126,7 +2169,7 @@ export function Compose({ navigation, route }) {
                   ) : null}
                 </View>
 
-                {/* 2. To: Cascading Destination Card (Server > Channel > Thread) */}
+                {/* 2. To: Separate Full-Width Rows for Server, Channel, and Thread */}
                 <View
                   style={[
                     s.card,
@@ -2148,28 +2191,27 @@ export function Compose({ navigation, route }) {
                     }}
                   >
                     <Text style={[s.smallMedium, { color: c.muted }]}>
-                      {isWebhookSender ? 'To (Webhook Destination)' : 'To (Server › Channel › Thread)'}
+                      {isWebhookSender ? 'To (Webhook Destination)' : 'To'}
                     </Text>
                     {editing ? <Feather name="lock" size={13} color={c.muted} /> : null}
                   </View>
 
                   {isWebhookSender ? (
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                    <View style={{ gap: 8 }}>
                       <View
                         style={{
-                          flex: 1.2,
-                          minHeight: 40,
-                          borderRadius: 9,
+                          minHeight: 42,
+                          borderRadius: 10,
                           backgroundColor: c.bg,
                           borderWidth: 1,
                           borderColor: c.border,
-                          paddingHorizontal: 10,
+                          paddingHorizontal: 12,
                           flexDirection: 'row',
                           alignItems: 'center',
-                          gap: 6,
+                          gap: 8,
                         }}
                       >
-                        <Feather name="hash" size={14} color={c.accent} />
+                        <Feather name="hash" size={15} color={c.accent} />
                         <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
                           {selectedChannelLabel}
                         </Text>
@@ -2178,120 +2220,23 @@ export function Compose({ navigation, route }) {
                         disabled={!!editing}
                         onPress={() => setPickerModal('thread')}
                         style={{
-                          flex: 1,
-                          minHeight: 40,
-                          borderRadius: 9,
+                          minHeight: 42,
+                          borderRadius: 10,
                           backgroundColor: c.bg,
                           borderWidth: 1,
                           borderColor:
                             f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
-                          paddingHorizontal: 10,
+                          paddingHorizontal: 12,
                           flexDirection: 'row',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          gap: 6,
-                        }}
-                      >
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            s.smallMedium,
-                            {
-                              flex: 1,
-                              color:
-                                f.threadId || (f.threadName || '').trim()
-                                  ? c.text
-                                  : c.muted,
-                            },
-                          ]}
-                        >
-                          {selectedThreadLabel}
-                        </Text>
-                        <Feather name="chevron-down" size={14} color={c.muted} />
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View style={{ gap: 8 }}>
-                      {/* Server Selector */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('server')}
-                        style={{
-                          minHeight: 40,
-                          borderRadius: 9,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: activeGuildId ? c.accent : c.border,
-                          paddingHorizontal: 10,
-                          flexDirection: 'row',
-                          alignItems: 'center',
                           gap: 8,
                         }}
                       >
-                        <Feather name="server" size={14} color={activeGuildId ? c.accent : c.muted} />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            s.text,
-                            { flex: 1, color: activeGuildId ? c.text : c.muted },
-                          ]}
-                        >
-                          {selectedServerLabel}
-                        </Text>
-                        <Feather name="chevron-down" size={14} color={c.muted} />
-                      </Pressable>
-
-                      {/* Channel + Thread Row */}
-                      <View style={{ flexDirection: 'row', gap: 8 }}>
-                        <Pressable
-                          disabled={!!editing}
-                          onPress={() => setPickerModal('channel')}
-                          style={{
-                            flex: 1.25,
-                            minHeight: 40,
-                            borderRadius: 9,
-                            backgroundColor: c.bg,
-                            borderWidth: 1,
-                            borderColor: channel ? c.accent : c.border,
-                            paddingHorizontal: 10,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 6,
-                          }}
-                        >
-                          <Feather name="hash" size={14} color={channel ? c.accent : c.muted} />
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              s.text,
-                              { flex: 1, color: channel ? c.text : c.muted },
-                            ]}
-                          >
-                            {selectedChannelLabel}
-                          </Text>
-                          <Feather name="chevron-down" size={14} color={c.muted} />
-                        </Pressable>
-
-                        <Pressable
-                          disabled={!!editing}
-                          onPress={() => setPickerModal('thread')}
-                          style={{
-                            flex: 0.95,
-                            minHeight: 40,
-                            borderRadius: 9,
-                            backgroundColor: c.bg,
-                            borderWidth: 1,
-                            borderColor:
-                              f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
-                            paddingHorizontal: 10,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 6,
-                          }}
-                        >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
                           <Feather
                             name="corner-down-right"
-                            size={14}
+                            size={15}
                             color={
                               f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
                             }
@@ -2299,7 +2244,7 @@ export function Compose({ navigation, route }) {
                           <Text
                             numberOfLines={1}
                             style={[
-                              s.smallMedium,
+                              s.text,
                               {
                                 flex: 1,
                                 color:
@@ -2311,9 +2256,115 @@ export function Compose({ navigation, route }) {
                           >
                             {selectedThreadLabel}
                           </Text>
-                          <Feather name="chevron-down" size={14} color={c.muted} />
-                        </Pressable>
-                      </View>
+                        </View>
+                        <Feather name="chevron-down" size={15} color={c.muted} />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View style={{ gap: 8 }}>
+                      {/* Row 1: Full-Width Server */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('server')}
+                        style={{
+                          minHeight: 42,
+                          borderRadius: 10,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: activeGuildId ? c.accent : c.border,
+                          paddingHorizontal: 12,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Feather
+                          name="server"
+                          size={15}
+                          color={activeGuildId ? c.accent : c.muted}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            s.text,
+                            { flex: 1, color: activeGuildId ? c.text : c.muted },
+                          ]}
+                        >
+                          {selectedServerLabel}
+                        </Text>
+                        <Feather name="chevron-down" size={15} color={c.muted} />
+                      </Pressable>
+
+                      {/* Row 2: Full-Width Channel */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('channel')}
+                        style={{
+                          minHeight: 42,
+                          borderRadius: 10,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: channel ? c.accent : c.border,
+                          paddingHorizontal: 12,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Feather name="hash" size={15} color={channel ? c.accent : c.muted} />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            s.text,
+                            { flex: 1, color: channel ? c.text : c.muted },
+                          ]}
+                        >
+                          {selectedChannelLabel}
+                        </Text>
+                        <Feather name="chevron-down" size={15} color={c.muted} />
+                      </Pressable>
+
+                      {/* Row 3: Full-Width Thread */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('thread')}
+                        style={{
+                          minHeight: 42,
+                          borderRadius: 10,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor:
+                            f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
+                          paddingHorizontal: 12,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Feather
+                          name="corner-down-right"
+                          size={15}
+                          color={
+                            f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
+                          }
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            s.text,
+                            {
+                              flex: 1,
+                              color:
+                                f.threadId || (f.threadName || '').trim()
+                                  ? c.text
+                                  : c.muted,
+                            },
+                          ]}
+                        >
+                          {selectedThreadLabel}
+                        </Text>
+                        <Feather name="chevron-down" size={15} color={c.muted} />
+                      </Pressable>
                     </View>
                   )}
                 </View>
@@ -2380,7 +2431,6 @@ export function Compose({ navigation, route }) {
                       }}
                     />
 
-                    {/* 1-Row Swipeable Formatting & Insert Toolbar */}
                     <View
                       style={{
                         borderTopWidth: 1,
@@ -2556,7 +2606,7 @@ export function Compose({ navigation, route }) {
                   </PressScale>
                 </View>
 
-                {/* 5A. Modular Attachments Card (visible when files attached or opened) */}
+                {/* 5A. Modular Attachments Card */}
                 {showAttachmentsCard ? (
                   <View style={[s.card, { marginBottom: 10 }]}>
                     <View
@@ -2613,10 +2663,7 @@ export function Compose({ navigation, route }) {
                             size={15}
                             color={file.spoiler ? c.accent : c.muted}
                           />
-                          <Text
-                            numberOfLines={1}
-                            style={[s.text, { flex: 1 }]}
-                          >
+                          <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
                             {file.name}
                           </Text>
                           {file.isImage ? (
@@ -2654,7 +2701,7 @@ export function Compose({ navigation, route }) {
                   </View>
                 ) : null}
 
-                {/* 5B. Inline Embeds Editor (when Embed mode active) */}
+                {/* 5B. Inline Embeds Editor */}
                 {type === 'Embed' ? (
                   <View style={{ marginBottom: 10 }}>
                     <View
@@ -2691,7 +2738,7 @@ export function Compose({ navigation, route }) {
                   </View>
                 ) : null}
 
-                {/* 5C. Inline Components V2 Editor (when Components mode active) */}
+                {/* 5C. Inline Components V2 Editor */}
                 {type === 'Components' ? (
                   <View style={{ marginBottom: 10 }}>
                     <View
@@ -2846,6 +2893,824 @@ export function Compose({ navigation, route }) {
   );
 }
 
+export function Credentials({ cfg, save, navigation }) {
+  const [tab, setTab] = useState('Bots');
+  const [d, setD] = useState(() => buildSettingsState(cfg));
+  const [expandedBots, setExpandedBots] = useState({});
+
+  const [addBotOpen, setAddBotOpen] = useState(false);
+  const [botNickname, setBotNickname] = useState('');
+  const [botTokenDraft, setBotTokenDraft] = useState('');
+  const [addingBot, setAddingBot] = useState(false);
+
+  const [loadingGuildsBotId, setLoadingGuildsBotId] = useState('');
+  const [guildPickerBot, setGuildPickerBot] = useState(null);
+  const [availableGuilds, setAvailableGuilds] = useState([]);
+  const [fetchingKey, setFetchingKey] = useState('');
+  const [guildStats, setGuildStats] = useState({});
+
+  const [addHookOpen, setAddHookOpen] = useState(false);
+  const [hookName, setHookName] = useState('');
+  const [hookUrl, setHookUrl] = useState('');
+  const [addingHook, setAddingHook] = useState(false);
+
+  // Load cached counts for each bot's added servers
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const nextStats = {};
+      for (const b of d.bots || []) {
+        for (const srv of b.servers || []) {
+          const key = `${b.id}:${srv.id}`;
+          try {
+            const raw = await Cache.getItem(botGuildCacheKey(b.id, srv.id));
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              nextStats[key] = {
+                channels: (parsed.list || []).length,
+                syncedAt: parsed.time || null,
+              };
+            }
+          } catch {}
+        }
+      }
+      if (!cancelled) setGuildStats(nextStats);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [d.bots]);
+
+  const persistBotsAndDefault = async (nextBots, nextDefault, successMsg = '') => {
+    const cleaned = {
+      ...d,
+      bots: nextBots,
+      token:
+        (nextDefault?.kind === 'bot'
+          ? nextBots.find((b) => b.id === nextDefault.id)?.token
+          : '') ||
+        nextBots[0]?.token ||
+        '',
+      defaultSender: nextDefault,
+    };
+    setD(cleaned);
+    await save?.(cleaned, { silent: !successMsg });
+    if (successMsg) Alert.alert('Updated', successMsg);
+  };
+
+  const persistHooksAndDefault = async (nextHooks, nextDefault) => {
+    const cleaned = {
+      ...d,
+      webhooks: nextHooks,
+      webhook: nextHooks[0]?.url || '',
+      defaultSender: nextDefault,
+    };
+    setD(cleaned);
+    await save?.(cleaned, { silent: true });
+  };
+
+  const addBot = async () => {
+    const cleanToken = botTokenDraft.trim();
+    if (!cleanToken) {
+      Alert.alert('Bot token needed', 'Paste a Discord bot token first.');
+      return;
+    }
+    if ((d.bots || []).some((b) => (b.token || '').trim() === cleanToken)) {
+      Alert.alert('Already added', 'This bot is already in your list.');
+      return;
+    }
+    setAddingBot(true);
+    try {
+      const info = await verifyBotToken(cleanToken);
+      const discordName = info?.username || '';
+      const resolvedName =
+        botNickname.trim() || info?.global_name || discordName || 'Discord Bot';
+      const avatarUrl = botAvatarUrl(info);
+      const newId = info?.id ? `${info.id}-${Date.now()}` : `${Date.now()}`;
+      const newBot = {
+        id: newId,
+        name: resolvedName,
+        discordName,
+        avatarUrl,
+        servers: [],
+        token: cleanToken,
+      };
+      easeLayout();
+      const nextBots = [...(d.bots || []), newBot];
+      const nextDefault = d.defaultSender || { kind: 'bot', id: newId };
+      setBotNickname('');
+      setBotTokenDraft('');
+      setAddBotOpen(false);
+      await persistBotsAndDefault(nextBots, nextDefault);
+    } catch (e) {
+      Alert.alert('Invalid bot token', e.message);
+    } finally {
+      setAddingBot(false);
+    }
+  };
+
+  const removeBot = (botItem) => {
+    Alert.alert(
+      'Remove bot?',
+      `Remove "${botItem.name}" and clear its cached servers?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            for (const srv of botItem.servers || []) {
+              await Cache.removeItem(botGuildCacheKey(botItem.id, srv.id)).catch(() => {});
+            }
+            easeLayout();
+            const nextBots = (d.bots || []).filter((b) => b.id !== botItem.id);
+            let nextDefault = d.defaultSender;
+            if (nextDefault?.kind === 'bot' && nextDefault.id === botItem.id) {
+              nextDefault = nextBots[0]
+                ? { kind: 'bot', id: nextBots[0].id }
+                : (d.webhooks || [])[0]
+                ? { kind: 'webhook', id: d.webhooks[0].id }
+                : null;
+            }
+            await persistBotsAndDefault(nextBots, nextDefault);
+          },
+        },
+      ]
+    );
+  };
+
+  // Fetch accessible servers on demand when tapping Select Server
+  const openSelectServer = async (botItem) => {
+    if (!botItem?.token) return;
+    setLoadingGuildsBotId(botItem.id);
+    try {
+      const guilds = await fetchGuildsList(botItem.token);
+      setAvailableGuilds(guilds);
+      setGuildPickerBot(botItem);
+    } catch (e) {
+      Alert.alert('Could not fetch servers', e.message);
+    } finally {
+      setLoadingGuildsBotId('');
+    }
+  };
+
+  const handlePickGuildToAdd = async (pickedGuildId) => {
+    if (!pickedGuildId || !guildPickerBot) return;
+    const gObj = availableGuilds.find((g) => g.id === pickedGuildId);
+    if (!gObj) return;
+
+    const currentServers = Array.isArray(guildPickerBot.servers)
+      ? guildPickerBot.servers
+      : [];
+    if (currentServers.some((sItem) => sItem.id === gObj.id)) {
+      setExpandedBots((prev) => ({ ...prev, [guildPickerBot.id]: true }));
+      return;
+    }
+
+    easeLayout();
+    const nextBots = (d.bots || []).map((b) =>
+      b.id === guildPickerBot.id
+        ? {
+            ...b,
+            servers: [...currentServers, { id: gObj.id, name: gObj.name, icon: gObj.icon || '' }],
+          }
+        : b
+    );
+    setExpandedBots((prev) => ({ ...prev, [guildPickerBot.id]: true }));
+    await persistBotsAndDefault(nextBots, d.defaultSender);
+  };
+
+  const runFetchGuildCache = async (botItem, srv) => {
+    const key = `${botItem.id}:${srv.id}`;
+    setFetchingKey(key);
+    try {
+      const res = await fetchSingleGuildData(botItem.token, srv);
+      await Cache.setItem(botGuildCacheKey(botItem.id, srv.id), JSON.stringify(res));
+      setGuildStats((prev) => ({
+        ...prev,
+        [key]: {
+          channels: res.list.length,
+          syncedAt: res.time,
+        },
+      }));
+      Alert.alert(
+        'Server Fetched',
+        `Cached ${res.list.length} channels/threads, ${res.roles.length} roles, and ${res.emojis.length} emojis for ${srv.name}.`
+      );
+    } catch (e) {
+      Alert.alert('Fetch Failed', e.message);
+    } finally {
+      setFetchingKey('');
+    }
+  };
+
+  const confirmFetchGuild = (botItem, srv) => {
+    const key = `${botItem.id}:${srv.id}`;
+    const alreadyCached = !!guildStats[key]?.syncedAt;
+    Alert.alert(
+      alreadyCached ? 'Fetch server again?' : 'Fetch server data?',
+      alreadyCached
+        ? `Fetch channels, threads, roles, members, and emojis again for "${srv.name}"?`
+        : `Fetch channels, threads, roles, members, and emojis for "${srv.name}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: alreadyCached ? 'Fetch again' : 'Fetch', onPress: () => runFetchGuildCache(botItem, srv) },
+      ]
+    );
+  };
+
+  const confirmRemoveGuild = (botItem, srv) => {
+    Alert.alert(
+      'Remove server?',
+      `Remove "${srv.name}" from ${botItem.name} and clear its cached data?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            await Cache.removeItem(botGuildCacheKey(botItem.id, srv.id)).catch(() => {});
+            easeLayout();
+            const nextBots = (d.bots || []).map((b) =>
+              b.id === botItem.id
+                ? {
+                    ...b,
+                    servers: (b.servers || []).filter((sItem) => sItem.id !== srv.id),
+                  }
+                : b
+            );
+            setGuildStats((prev) => {
+              const copy = { ...prev };
+              delete copy[`${botItem.id}:${srv.id}`];
+              return copy;
+            });
+            await persistBotsAndDefault(nextBots, d.defaultSender);
+          },
+        },
+      ]
+    );
+  };
+
+  const addWebhook = async () => {
+    const cleanUrl = hookUrl.trim();
+    const label = hookName.trim();
+    if (!label || !cleanUrl) {
+      Alert.alert('Missing fields', 'Enter both a webhook name and URL.');
+      return;
+    }
+    if (!isWebhook(cleanUrl)) {
+      Alert.alert('Invalid URL', 'Enter a valid Discord webhook URL.');
+      return;
+    }
+    setAddingHook(true);
+    let channelId = '';
+    let guildIdFound = '';
+    let avatarUrl = '';
+    let discordName = '';
+    try {
+      const info = await verifyWebhookUrl(cleanUrl);
+      channelId = info?.channel_id || '';
+      guildIdFound = info?.guild_id || '';
+      avatarUrl = webhookAvatarUrl(info);
+      discordName = info?.name || '';
+    } catch {}
+    easeLayout();
+    const newId = `${Date.now()}`;
+    const nextHooks = [
+      ...(d.webhooks || []),
+      {
+        id: newId,
+        name: label,
+        url: cleanUrl,
+        channelId,
+        guildId: guildIdFound,
+        avatarUrl,
+        discordName,
+      },
+    ];
+    const nextDefault = d.defaultSender || { kind: 'webhook', id: newId };
+    setHookName('');
+    setHookUrl('');
+    setAddHookOpen(false);
+    await persistHooksAndDefault(nextHooks, nextDefault);
+  };
+
+  const removeWebhook = (hookItem) => {
+    Alert.alert(
+      'Remove webhook?',
+      `Remove "${hookItem.name}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            easeLayout();
+            const nextHooks = (d.webhooks || []).filter((h) => h.id !== hookItem.id);
+            let nextDefault = d.defaultSender;
+            if (nextDefault?.kind === 'webhook' && nextDefault.id === hookItem.id) {
+              nextDefault = (d.bots || [])[0]
+                ? { kind: 'bot', id: d.bots[0].id }
+                : nextHooks[0]
+                ? { kind: 'webhook', id: nextHooks[0].id }
+                : null;
+            }
+            await persistHooksAndDefault(nextHooks, nextDefault);
+          },
+        },
+      ]
+    );
+  };
+
+  const addedServerIdsForPicker = useMemo(() => {
+    if (!guildPickerBot) return new Set();
+    return new Set((guildPickerBot.servers || []).map((sItem) => sItem.id));
+  }, [guildPickerBot]);
+
+  return (
+    <View style={{ flex: 1 }}>
+      {/* Top Header */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          paddingHorizontal: 18,
+          paddingTop: 18,
+          paddingBottom: 12,
+        }}
+      >
+        <Pressable
+          onPress={() => navigation?.goBack()}
+          style={{
+            height: BTN_HEIGHT,
+            paddingHorizontal: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <Feather name="arrow-left" size={18} color={c.accent} />
+          <Text style={[s.medium, { color: c.accent }]}>Back</Text>
+        </Pressable>
+        <Text style={s.title}>Credentials</Text>
+        <View style={{ width: 68 }} />
+      </View>
+
+      <View style={{ paddingHorizontal: 18, marginBottom: 12 }}>
+        <SegmentedTabs
+          options={['Bots', 'Webhooks']}
+          value={tab}
+          onChange={(v) => {
+            easeLayout();
+            setTab(v);
+          }}
+          height={36}
+          bg={c.card}
+          radius={11}
+          innerRadius={8}
+        />
+      </View>
+
+      <FocusScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
+      >
+        {tab === 'Bots' ? (
+          <View>
+            {/* Collapsible + Add Bot */}
+            {!addBotOpen ? (
+              <Button
+                quiet
+                icon="plus"
+                title="Add Bot"
+                onPress={() => {
+                  easeLayout();
+                  setAddBotOpen(true);
+                }}
+                style={{ marginBottom: 12 }}
+              />
+            ) : (
+              <View style={s.card}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 8,
+                  }}
+                >
+                  <Text style={s.medium}>Add Bot</Text>
+                  <Pressable
+                    onPress={() => {
+                      easeLayout();
+                      setAddBotOpen(false);
+                    }}
+                    style={{ padding: 4 }}
+                  >
+                    <Feather name="x" size={16} color={c.muted} />
+                  </Pressable>
+                </View>
+                <Field
+                  label="Bot token"
+                  value={botTokenDraft}
+                  onChangeText={setBotTokenDraft}
+                  secureTextEntry
+                  placeholder="Paste Discord bot token"
+                />
+                <Field
+                  label="Nickname (optional)"
+                  value={botNickname}
+                  onChangeText={setBotNickname}
+                  placeholder="Auto-fills from Discord if blank"
+                />
+                <Button
+                  icon="check"
+                  title={addingBot ? 'Verifying…' : 'Save Bot'}
+                  disabled={addingBot}
+                  onPress={addBot}
+                />
+              </View>
+            )}
+
+            {(d.bots || []).length === 0 ? (
+              <View style={s.card}>
+                <Text style={[s.muted, { textAlign: 'center', marginBottom: 0 }]}>
+                  No bots added yet. Tap Add Bot to store a bot token securely.
+                </Text>
+              </View>
+            ) : (
+              (d.bots || []).map((b) => {
+                const isDef = d.defaultSender?.kind === 'bot' && d.defaultSender.id === b.id;
+                const isExpanded = !!expandedBots[b.id];
+                const botServers = Array.isArray(b.servers) ? b.servers : [];
+                const isLoadingGuilds = loadingGuildsBotId === b.id;
+
+                return (
+                  <View key={b.id} style={[s.card, { padding: 12, marginBottom: 10 }]}>
+                    {/* Compact Bot Header */}
+                    <Pressable
+                      onPress={() => {
+                        easeLayout();
+                        setExpandedBots((prev) => ({ ...prev, [b.id]: !prev[b.id] }));
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
+                      }}
+                    >
+                      <AvatarBadge
+                        uri={b.avatarUrl}
+                        fallback={b.name}
+                        icon="cpu"
+                        size={34}
+                        accent={isDef}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={s.medium}>
+                          {b.name}
+                        </Text>
+                        <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                          {[
+                            b.discordName ? `@${b.discordName}` : null,
+                            `${botServers.length} ${
+                              botServers.length === 1 ? 'server' : 'servers'
+                            }`,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </Text>
+                      </View>
+
+                      <Pressable
+                        onPress={() => persistBotsAndDefault(d.bots || [], { kind: 'bot', id: b.id })}
+                        style={{
+                          height: 28,
+                          paddingHorizontal: 9,
+                          borderRadius: 7,
+                          backgroundColor: isDef ? '#19292D' : c.bg,
+                          borderWidth: 1,
+                          borderColor: isDef ? c.accent : c.border,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Text
+                          style={[
+                            s.smallMedium,
+                            { color: isDef ? c.accent : c.muted },
+                          ]}
+                        >
+                          {isDef ? 'Default' : 'Set default'}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => removeBot(b)}
+                        hitSlop={8}
+                        style={{ padding: 4 }}
+                      >
+                        <Feather name="trash-2" size={16} color={c.danger} />
+                      </Pressable>
+                    </Pressable>
+
+                    {/* Action Strip: Select Server + Expand Toggle */}
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                      <Pressable
+                        disabled={isLoadingGuilds}
+                        onPress={() => openSelectServer(b)}
+                        style={{
+                          flex: 1,
+                          height: 36,
+                          borderRadius: 9,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: c.border,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <Feather name="server" size={14} color={c.accent} />
+                        <Text style={s.smallMedium}>
+                          {isLoadingGuilds ? 'Loading servers…' : 'Select Server'}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => {
+                          easeLayout();
+                          setExpandedBots((prev) => ({ ...prev, [b.id]: !prev[b.id] }));
+                        }}
+                        style={{
+                          height: 36,
+                          paddingHorizontal: 12,
+                          borderRadius: 9,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: c.border,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                        }}
+                      >
+                        <Text style={[s.smallMedium, { color: c.muted }]}>
+                          {botServers.length}
+                        </Text>
+                        <Feather
+                          name={isExpanded ? 'chevron-up' : 'chevron-down'}
+                          size={14}
+                          color={c.muted}
+                        />
+                      </Pressable>
+                    </View>
+
+                    {/* Expanded Section: Added Servers (Server Name + Fetch + Remove) */}
+                    {isExpanded ? (
+                      <View
+                        style={{
+                          marginTop: 10,
+                          paddingTop: 8,
+                          borderTopWidth: 1,
+                          borderColor: c.border,
+                          gap: 6,
+                        }}
+                      >
+                        {botServers.length === 0 ? (
+                          <Text style={[s.muted, { marginBottom: 0, paddingVertical: 4 }]}>
+                            No servers added yet. Tap Select Server to add one.
+                          </Text>
+                        ) : (
+                          botServers.map((srv) => {
+                            const statKey = `${b.id}:${srv.id}`;
+                            const isFetching = fetchingKey === statKey;
+                            const cachedCount = guildStats[statKey]?.channels;
+                            return (
+                              <View
+                                key={srv.id}
+                                style={{
+                                  backgroundColor: c.bg,
+                                  borderRadius: 9,
+                                  borderWidth: 1,
+                                  borderColor: c.border,
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 8,
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                }}
+                              >
+                                <View style={{ flex: 1 }}>
+                                  <Text numberOfLines={1} style={s.smallMedium}>
+                                    {srv.name}
+                                  </Text>
+                                  <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                                    {typeof cachedCount === 'number'
+                                      ? `${cachedCount} cached`
+                                      : 'Not fetched'}
+                                  </Text>
+                                </View>
+
+                                <Pressable
+                                  disabled={!!fetchingKey}
+                                  onPress={() => confirmFetchGuild(b, srv)}
+                                  style={{
+                                    height: 30,
+                                    paddingHorizontal: 9,
+                                    borderRadius: 7,
+                                    backgroundColor: c.card,
+                                    borderWidth: 1,
+                                    borderColor: c.border,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                  }}
+                                >
+                                  <Feather name="download" size={12} color={c.accent} />
+                                  <Text style={s.smallMedium}>
+                                    {isFetching ? 'Fetching…' : 'Fetch'}
+                                  </Text>
+                                </Pressable>
+
+                                <Pressable
+                                  onPress={() => confirmRemoveGuild(b, srv)}
+                                  hitSlop={6}
+                                  style={{ padding: 4 }}
+                                >
+                                  <Feather name="x" size={15} color={c.danger} />
+                                </Pressable>
+                              </View>
+                            );
+                          })
+                        )}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+          </View>
+        ) : (
+          <View>
+            {/* Collapsible + Add Webhook */}
+            {!addHookOpen ? (
+              <Button
+                quiet
+                icon="plus"
+                title="Add Webhook"
+                onPress={() => {
+                  easeLayout();
+                  setAddHookOpen(true);
+                }}
+                style={{ marginBottom: 12 }}
+              />
+            ) : (
+              <View style={s.card}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 8,
+                  }}
+                >
+                  <Text style={s.medium}>Add Webhook</Text>
+                  <Pressable
+                    onPress={() => {
+                      easeLayout();
+                      setAddHookOpen(false);
+                    }}
+                    style={{ padding: 4 }}
+                  >
+                    <Feather name="x" size={16} color={c.muted} />
+                  </Pressable>
+                </View>
+                <Field
+                  label="Webhook name"
+                  value={hookName}
+                  onChangeText={setHookName}
+                  placeholder="e.g. Announcements"
+                />
+                <Field
+                  label="Webhook URL"
+                  value={hookUrl}
+                  onChangeText={setHookUrl}
+                  placeholder="https://discord.com/api/webhooks/..."
+                />
+                <Button
+                  icon="check"
+                  title={addingHook ? 'Adding…' : 'Save Webhook'}
+                  disabled={addingHook}
+                  onPress={addWebhook}
+                />
+              </View>
+            )}
+
+            {(d.webhooks || []).length === 0 ? (
+              <View style={s.card}>
+                <Text style={[s.muted, { textAlign: 'center', marginBottom: 0 }]}>
+                  No webhooks added yet. Tap Add Webhook to save a webhook URL.
+                </Text>
+              </View>
+            ) : (
+              (d.webhooks || []).map((h) => {
+                const isDef = d.defaultSender?.kind === 'webhook' && d.defaultSender.id === h.id;
+                const destHint = h.channelId
+                  ? `Channel ID: ${h.channelId}`
+                  : h.guildId
+                  ? `Server ID: ${h.guildId}`
+                  : 'Webhook URL';
+                return (
+                  <View
+                    key={h.id}
+                    style={[
+                      s.card,
+                      {
+                        padding: 12,
+                        marginBottom: 10,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
+                      },
+                    ]}
+                  >
+                    <AvatarBadge
+                      uri={h.avatarUrl}
+                      fallback={h.name}
+                      icon="link"
+                      size={34}
+                      accent={isDef}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={s.medium}>
+                        {h.name}
+                      </Text>
+                      <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                        {destHint}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        persistHooksAndDefault(d.webhooks || [], { kind: 'webhook', id: h.id })
+                      }
+                      style={{
+                        height: 28,
+                        paddingHorizontal: 9,
+                        borderRadius: 7,
+                        backgroundColor: isDef ? '#19292D' : c.bg,
+                        borderWidth: 1,
+                        borderColor: isDef ? c.accent : c.border,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text
+                        style={[
+                          s.smallMedium,
+                          { color: isDef ? c.accent : c.muted },
+                        ]}
+                      >
+                        {isDef ? 'Default' : 'Set default'}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => removeWebhook(h)}
+                      hitSlop={8}
+                      style={{ padding: 4 }}
+                    >
+                      <Feather name="trash-2" size={16} color={c.danger} />
+                    </Pressable>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        )}
+      </FocusScrollView>
+
+      {/* Server Picker Modal for Adding a Server Under a Bot */}
+      <SearchablePickerModal
+        visible={!!guildPickerBot}
+        title={guildPickerBot ? `Select Server (${guildPickerBot.name})` : 'Select Server'}
+        items={availableGuilds.map((g) => ({
+          id: g.id,
+          name: g.name,
+          avatarUrl: g.icon || '',
+          icon: 'server',
+          badge: addedServerIdsForPicker.has(g.id) ? 'Added' : '',
+        }))}
+        selectedId=""
+        emptyText="No servers found for this bot."
+        onSelect={handlePickGuildToAdd}
+        onClose={() => setGuildPickerBot(null)}
+      />
+    </View>
+  );
+}
+
 export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
   const initialJsonRef = useRef('');
   const allowLeaveRef = useRef(false);
@@ -2854,16 +3719,6 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
     initialJsonRef.current = JSON.stringify(init);
     return init;
   });
-
-  const [botNickname, setBotNickname] = useState('');
-  const [botTokenDraft, setBotTokenDraft] = useState('');
-  const [addingBot, setAddingBot] = useState(false);
-  const [syncingBotId, setSyncingBotId] = useState('');
-  const [botCacheStats, setBotCacheStats] = useState({});
-
-  const [hookName, setHookName] = useState('');
-  const [hookUrl, setHookUrl] = useState('');
-  const [addingHook, setAddingHook] = useState(false);
 
   const isDirty = useMemo(() => JSON.stringify(d) !== initialJsonRef.current, [d]);
 
@@ -2905,206 +3760,6 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
     } else {
       onBackHome?.();
     }
-  };
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const nextStats = {};
-      for (const b of d.bots || []) {
-        const prefix = botPrefix(b.token);
-        if (!prefix) continue;
-        try {
-          let raw = await Cache.getItem(botCacheKey(b.token));
-          if (!raw) {
-            const legacy = await Cache.getItem('channels');
-            if (legacy) {
-              const p = JSON.parse(legacy);
-              if (p?.bot === prefix) raw = legacy;
-            }
-          }
-          if (raw) {
-            const saved = JSON.parse(raw);
-            const guildIds = new Set((saved.list || []).map((x) => x.guildId).filter(Boolean));
-            nextStats[b.id] = {
-              servers: guildIds.size,
-              channels: (saved.list || []).length,
-            };
-          }
-        } catch {}
-      }
-      if (!cancelled) setBotCacheStats(nextStats);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [d.bots]);
-
-  const addBot = async () => {
-    const cleanToken = botTokenDraft.trim();
-    if (!cleanToken) {
-      Alert.alert('Bot token needed', 'Paste a Discord bot token first.');
-      return;
-    }
-    if ((d.bots || []).some((b) => (b.token || '').trim() === cleanToken)) {
-      Alert.alert('Already added', 'This bot token is already in your list.');
-      return;
-    }
-    setAddingBot(true);
-    try {
-      const info = await verifyBotToken(cleanToken);
-      const discordName = info?.username || '';
-      const resolvedName =
-        botNickname.trim() || info?.global_name || discordName || 'Discord Bot';
-      const avatarUrl = botAvatarUrl(info);
-      const newId = info?.id ? `${info.id}-${Date.now()}` : `${Date.now()}`;
-      const newBot = {
-        id: newId,
-        name: resolvedName,
-        discordName,
-        avatarUrl,
-        token: cleanToken,
-      };
-      easeLayout();
-      const nextBots = [...(d.bots || []), newBot];
-      const nextDefault = d.defaultSender || { kind: 'bot', id: newId };
-      setD({
-        ...d,
-        bots: nextBots,
-        token: nextBots[0]?.token || '',
-        defaultSender: nextDefault,
-      });
-      setBotNickname('');
-      setBotTokenDraft('');
-    } catch (e) {
-      Alert.alert('Invalid bot token', e.message);
-    } finally {
-      setAddingBot(false);
-    }
-  };
-
-  const removeBot = (id) => {
-    easeLayout();
-    const nextBots = (d.bots || []).filter((b) => b.id !== id);
-    let nextDefault = d.defaultSender;
-    if (nextDefault?.kind === 'bot' && nextDefault.id === id) {
-      nextDefault = nextBots[0]
-        ? { kind: 'bot', id: nextBots[0].id }
-        : (d.webhooks || [])[0]
-        ? { kind: 'webhook', id: d.webhooks[0].id }
-        : null;
-    }
-    setD({
-      ...d,
-      bots: nextBots,
-      token: nextBots[0]?.token || '',
-      defaultSender: nextDefault,
-    });
-  };
-
-  const syncBotCache = async (botItem) => {
-    if (!botItem?.token) return;
-    setSyncingBotId(botItem.id);
-    try {
-      const res = await fetchServerData(botItem.token);
-      const prefix = botPrefix(botItem.token);
-      const payload = {
-        bot: prefix,
-        list: res.list,
-        roles: res.roles,
-        members: res.members,
-        emojis: res.emojis,
-        time: Date.now(),
-      };
-      await Cache.setItem(botCacheKey(botItem.token), JSON.stringify(payload));
-      if (
-        (d.defaultSender?.kind === 'bot' && d.defaultSender.id === botItem.id) ||
-        d.bots?.[0]?.id === botItem.id
-      ) {
-        await Cache.setItem('channels', JSON.stringify(payload));
-      }
-      const guildIds = new Set((res.list || []).map((x) => x.guildId).filter(Boolean));
-      setBotCacheStats((prev) => ({
-        ...prev,
-        [botItem.id]: {
-          servers: guildIds.size,
-          channels: res.list.length,
-        },
-      }));
-      Alert.alert(
-        'Server Data Synced',
-        `Synced ${guildIds.size} ${guildIds.size === 1 ? 'server' : 'servers'} (${res.list.length} channels/threads, ${res.roles.length} roles, ${res.emojis.length} emojis).`
-      );
-    } catch (e) {
-      Alert.alert('Sync Failed', e.message);
-    } finally {
-      setSyncingBotId('');
-    }
-  };
-
-  const addWebhook = async () => {
-    const cleanUrl = hookUrl.trim();
-    const label = hookName.trim();
-    if (!label || !cleanUrl) {
-      Alert.alert('Missing fields', 'Enter both a webhook name and URL.');
-      return;
-    }
-    if (!isWebhook(cleanUrl)) {
-      Alert.alert('Invalid URL', 'Enter a valid Discord webhook URL.');
-      return;
-    }
-    setAddingHook(true);
-    let channelId = '';
-    let avatarUrl = '';
-    let discordName = '';
-    try {
-      const info = await verifyWebhookUrl(cleanUrl);
-      channelId = info?.channel_id || '';
-      avatarUrl = webhookAvatarUrl(info);
-      discordName = info?.name || '';
-    } catch {}
-    easeLayout();
-    const newId = `${Date.now()}`;
-    const nextHooks = [
-      ...(d.webhooks || []),
-      {
-        id: newId,
-        name: label,
-        url: cleanUrl,
-        channelId,
-        avatarUrl,
-        discordName,
-      },
-    ];
-    const nextDefault = d.defaultSender || { kind: 'webhook', id: newId };
-    setD({
-      ...d,
-      webhooks: nextHooks,
-      webhook: nextHooks[0]?.url || '',
-      defaultSender: nextDefault,
-    });
-    setHookName('');
-    setHookUrl('');
-    setAddingHook(false);
-  };
-
-  const removeWebhook = (id) => {
-    easeLayout();
-    const nextHooks = (d.webhooks || []).filter((h) => h.id !== id);
-    let nextDefault = d.defaultSender;
-    if (nextDefault?.kind === 'webhook' && nextDefault.id === id) {
-      nextDefault = (d.bots || [])[0]
-        ? { kind: 'bot', id: d.bots[0].id }
-        : nextHooks[0]
-        ? { kind: 'webhook', id: nextHooks[0].id }
-        : null;
-    }
-    setD({
-      ...d,
-      webhooks: nextHooks,
-      webhook: nextHooks[0]?.url || '',
-      defaultSender: nextDefault,
-    });
   };
 
   const handleSave = async () => {
@@ -3150,217 +3805,13 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        {/* Bots Section */}
-        <Text style={[s.medium, { marginBottom: 8 }]}>Discord Bots</Text>
         <View style={s.card}>
-          <Field
-            label="Bot token"
-            value={botTokenDraft}
-            onChangeText={setBotTokenDraft}
-            secureTextEntry
-            placeholder="Paste Discord bot token"
-          />
-          <Field
-            label="Nickname (optional)"
-            value={botNickname}
-            onChangeText={setBotNickname}
-            placeholder="Auto-fills from Discord if blank"
-          />
-          <Button
-            quiet
-            icon="plus"
-            title={addingBot ? 'Verifying bot…' : 'Add bot'}
-            disabled={addingBot}
-            onPress={addBot}
-          />
-
-          {(d.bots || []).map((b) => {
-            const isDef = d.defaultSender?.kind === 'bot' && d.defaultSender.id === b.id;
-            const stats = botCacheStats[b.id];
-            const isSyncing = syncingBotId === b.id;
-            return (
-              <View
-                key={b.id}
-                style={{
-                  marginTop: 10,
-                  paddingTop: 10,
-                  borderTopWidth: 1,
-                  borderColor: c.border,
-                  gap: 8,
-                }}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <AvatarBadge
-                    uri={b.avatarUrl}
-                    fallback={b.name}
-                    icon="cpu"
-                    size={34}
-                    accent={isDef}
-                  />
-                  <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={s.medium}>
-                      {b.name}
-                    </Text>
-                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                      {[
-                        b.discordName ? `@${b.discordName}` : null,
-                        stats ? `${stats.servers} srv · ${stats.channels} ch` : 'Not synced yet',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => removeBot(b.id)}
-                    hitSlop={8}
-                    style={{ padding: 6 }}
-                  >
-                    <Feather name="trash-2" size={16} color={c.danger} />
-                  </Pressable>
-                </View>
-
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Pressable
-                    onPress={() =>
-                      setD({ ...d, defaultSender: { kind: 'bot', id: b.id }, token: b.token })
-                    }
-                    style={{
-                      flex: 1,
-                      height: 34,
-                      borderRadius: 8,
-                      backgroundColor: isDef ? '#19292D' : c.bg,
-                      borderWidth: 1,
-                      borderColor: isDef ? c.accent : c.border,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <Feather
-                      name={isDef ? 'check-circle' : 'circle'}
-                      size={13}
-                      color={isDef ? c.accent : c.muted}
-                    />
-                    <Text style={[s.smallMedium, { color: isDef ? c.accent : c.text }]}>
-                      {isDef ? 'Default' : 'Set default'}
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    disabled={isSyncing}
-                    onPress={() => syncBotCache(b)}
-                    style={{
-                      flex: 1,
-                      height: 34,
-                      borderRadius: 8,
-                      backgroundColor: c.bg,
-                      borderWidth: 1,
-                      borderColor: c.border,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <Feather name="refresh-cw" size={13} color={c.accent} />
-                    <Text style={s.smallMedium}>
-                      {isSyncing ? 'Syncing…' : 'Sync servers'}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* Webhooks Section */}
-        <Text style={[s.medium, { marginBottom: 8 }]}>Webhooks</Text>
-        <View style={s.card}>
-          <Field
-            label="Webhook name"
-            value={hookName}
-            onChangeText={setHookName}
-            placeholder="e.g. Announcements"
-          />
-          <Field
-            label="Webhook URL"
-            value={hookUrl}
-            onChangeText={setHookUrl}
-            placeholder="https://discord.com/api/webhooks/..."
-          />
-          <Button
-            quiet
-            icon="plus"
-            title={addingHook ? 'Adding…' : 'Add webhook'}
-            disabled={addingHook}
-            onPress={addWebhook}
-          />
-          {(d.webhooks || []).map((h) => {
-            const isDef = d.defaultSender?.kind === 'webhook' && d.defaultSender.id === h.id;
-            return (
-              <View
-                key={h.id}
-                style={{
-                  marginTop: 10,
-                  paddingTop: 10,
-                  borderTopWidth: 1,
-                  borderColor: c.border,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 10,
-                }}
-              >
-                <AvatarBadge
-                  uri={h.avatarUrl}
-                  fallback={h.name}
-                  icon="link"
-                  size={32}
-                  accent={isDef}
-                />
-                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={s.medium}>
-                    {h.name}
-                  </Text>
-                  {h.discordName && h.discordName !== h.name ? (
-                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                      {h.discordName}
-                    </Text>
-                  ) : null}
-                </View>
-                <Pressable
-                  onPress={() => setD({ ...d, defaultSender: { kind: 'webhook', id: h.id } })}
-                  style={{
-                    height: 30,
-                    paddingHorizontal: 10,
-                    borderRadius: 8,
-                    backgroundColor: isDef ? '#19292D' : c.bg,
-                    borderWidth: 1,
-                    borderColor: isDef ? c.accent : c.border,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Text style={[s.smallMedium, { color: isDef ? c.accent : c.text }]}>
-                    {isDef ? 'Default' : 'Set default'}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={() => removeWebhook(h.id)} hitSlop={8} style={{ padding: 6 }}>
-                  <Feather name="trash-2" size={16} color={c.danger} />
-                </Pressable>
-              </View>
-            );
-          })}
-        </View>
-
-        {/* Preferences Section */}
-        <View style={{ marginTop: 4, marginBottom: 16 }}>
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingVertical: 8,
+              paddingVertical: 6,
             }}
           >
             <Text style={s.text}>Typing suggestions</Text>
@@ -3375,7 +3826,7 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingVertical: 8,
+              paddingVertical: 6,
             }}
           >
             <Text style={s.text}>Compress photos</Text>

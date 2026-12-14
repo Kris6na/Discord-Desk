@@ -16,7 +16,7 @@ import Cache from '@react-native-async-storage/async-storage';
 import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Feather } from '@expo/vector-icons';
-import { ComposeProvider, Compose, Settings } from './screens';
+import { ComposeProvider, Compose, Credentials, Settings } from './screens';
 import { useUpdater } from './updates';
 import { SavedMessagesWindow, EditHistoryWindow, getBots } from './windows';
 import { fromMessage } from './load';
@@ -50,6 +50,7 @@ function mergeCfg(secretsObj, prefsObj) {
     ? prefs.bots
         .map((b) => ({
           ...b,
+          servers: Array.isArray(b.servers) ? b.servers : [],
           token: (botTokens[b.id] || b.token || '').trim(),
         }))
         .filter((b) => b.token)
@@ -62,6 +63,7 @@ function mergeCfg(secretsObj, prefsObj) {
         name: 'Default Bot',
         discordName: '',
         avatarUrl: '',
+        servers: [],
         token: sec.token.trim(),
       },
     ];
@@ -145,7 +147,10 @@ export default function App() {
     const botTokens = {};
     const sanitizedBots = cleanBots.map(({ token: bTok, ...meta }) => {
       botTokens[meta.id] = bTok.trim();
-      return meta;
+      return {
+        ...meta,
+        servers: Array.isArray(meta.servers) ? meta.servers : [],
+      };
     });
     const primaryToken =
       (restPrefs.defaultSender?.kind === 'bot'
@@ -198,7 +203,7 @@ export default function App() {
     }
     const botToken = resolveTokenForItem(cfg, item);
     if (!item.hook && !botToken) {
-      Alert.alert('Bot token needed', 'Add a bot token in Settings first.');
+      Alert.alert('Bot token needed', 'Add a bot token in Credentials first.');
       return;
     }
     setLoadingHistoryId(item.id);
@@ -286,7 +291,7 @@ export default function App() {
     }
     const botToken = resolveTokenForItem(cfg, item);
     if (!item.hook && !botToken) {
-      Alert.alert('Bot token needed', 'Add a bot token in Settings first.');
+      Alert.alert('Bot token needed', 'Add a bot token in Credentials first.');
       return;
     }
     Alert.alert(
@@ -337,9 +342,15 @@ export default function App() {
       icon: 'bookmark',
     },
     {
+      id: 'Credentials',
+      title: 'Credentials',
+      subtitle: 'Bots, server caches & webhooks',
+      icon: 'key',
+    },
+    {
       id: 'Settings',
       title: 'Settings',
-      subtitle: 'Bots, webhooks & preferences',
+      subtitle: 'Suggestions, photos & defaults',
       icon: 'sliders',
     },
     {
@@ -478,6 +489,12 @@ export default function App() {
                       onClear={handleClearHistoryItem}
                       onBack={() => navigation.goBack()}
                     />
+                  )}
+                </Stack.Screen>
+
+                <Stack.Screen name="Credentials">
+                  {({ navigation }) => (
+                    <Credentials cfg={cfg} save={saveCfg} navigation={navigation} />
                   )}
                 </Stack.Screen>
 
