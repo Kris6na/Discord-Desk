@@ -348,7 +348,7 @@ export function EditHistoryWindow({ history, loadingId, onPick, onDelete, onClea
           <Feather name="arrow-left" size={16} color={c.accent} />
           <Text style={[s.medium, { color: c.accent }]}>Back</Text>
         </Pressable>
-        <Text style={s.title}>Edit Sent Message</Text>
+        <Text style={s.title}>Sent Messages</Text>
         <View style={{ width: 72 }} />
       </View>
 
@@ -363,33 +363,50 @@ export function EditHistoryWindow({ history, loadingId, onPick, onDelete, onClea
             </Text>
           </View>
         ) : (
-          <>
-            {history.map((item) => (
-              <View key={item.id} style={s.card}>
-                <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
-                  {item.channelName || 'Discord Channel'}
-                </Text>
-                <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
-                  {item.snippet || '(Attachment / Embed / Components)'}
-                </Text>
-                <Button
-                  title={loadingId === item.id ? 'Loading...' : 'Edit Message'}
-                  icon="edit-2"
-                  disabled={!!loadingId}
-                  onPress={() => onPick(item)}
-                />
-                <Button
-                  quiet
-                  danger
-                  title="Delete from Discord"
-                  icon="trash-2"
-                  disabled={!!loadingId}
-                  onPress={() => onDelete(item)}
-                />
+          history.map((item) => (
+            <View key={item.id} style={s.card}>
+              <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
+                {item.channelName || 'Discord Channel'}
+              </Text>
+              <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
+                {item.snippet || '(Attachment / Embed / Components)'}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    title={loadingId === item.id ? 'Loading...' : 'Edit'}
+                    icon="edit-2"
+                    disabled={!!loadingId}
+                    onPress={() => onPick(item)}
+                    style={{ paddingHorizontal: 8 }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    danger
+                    title="Delete"
+                    icon="trash-2"
+                    disabled={!!loadingId}
+                    onPress={() => onDelete(item)}
+                    style={{ paddingHorizontal: 8 }}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    compact
+                    quiet
+                    title="Clear"
+                    icon="x"
+                    disabled={!!loadingId}
+                    onPress={() => onClear(item)}
+                    style={{ paddingHorizontal: 8 }}
+                  />
+                </View>
               </View>
-            ))}
-            <Button quiet danger title="Clear Recent List" icon="trash" onPress={onClear} />
-          </>
+            </View>
+          ))
         )}
       </FocusScrollView>
     </View>

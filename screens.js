@@ -76,6 +76,7 @@ function defaultFormFromCfg(cfg) {
     threadName: '',
     silent: !!cfg.defaultSilent,
     noPreview: !!cfg.defaultNoPreview,
+    spoilerImages: false,
     username: cfg.defaultWebhookName || '',
     avatar: cfg.defaultWebhookAvatar || '',
   };
@@ -290,6 +291,21 @@ export function Compose({
     insidePanelTapRef.current = true;
   };
 
+  // Apply SPOILER_ prefix to attached images when Mark as spoiler is enabled
+  const effectiveFiles = useMemo(
+    () =>
+      files.map((file) => {
+        if (f.spoilerImages && file.isImage) {
+          const name = file.name.startsWith('SPOILER_')
+            ? file.name
+            : `SPOILER_${file.name}`;
+          return { ...file, name, spoiler: true };
+        }
+        return { ...file, spoiler: false };
+      }),
+    [files, f.spoilerImages]
+  );
+
   // An edit updates exactly one message, so never split while editing
   const splitting = splitEnabled && !editing;
 
@@ -304,23 +320,21 @@ export function Compose({
   );
 
   const maxSplitParts = MAX_SPLIT_PARTS;
-  const maxLimit = splitting
-    ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars)
-    : 2000;
+  const maxLimit = splitting ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars) : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
   const parts = useMemo(
-    () => buildMessages(type, f, mentions, files, splitOpts, emojis),
-    [type, f, mentions, files, splitOpts, emojis]
+    () => buildMessages(type, f, mentions, effectiveFiles, splitOpts, emojis),
+    [type, f, mentions, effectiveFiles, splitOpts, emojis]
   );
-  const message = parts[0]?.message || buildMessage(type, f, mentions, files, emojis);
+  const message =
+    parts[0]?.message || buildMessage(type, f, mentions, effectiveFiles, emojis);
 
-  const overCharLimit =
-    mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
+  const overCharLimit = mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
 
   // JSON mode shows the whole, unsplit message so that Apply can't lose text
   const currentPayloadObject = useMemo(() => {
-    const whole = buildMessage(type, f, mentions, files, emojis);
+    const whole = buildMessage(type, f, mentions, effectiveFiles, emojis);
     if (activeHook) {
       return {
         ...whole,
@@ -330,7 +344,7 @@ export function Compose({
       };
     }
     return whole;
-  }, [type, f, mentions, files, emojis, activeHook]);
+  }, [type, f, mentions, effectiveFiles, emojis, activeHook]);
 
   // Sync JSON editor when entering JSON mode
   const enterJsonMode = () => {
@@ -595,7 +609,7 @@ export function Compose({
 
   // Destination readiness check: Send is grayed out unless a channel or webhook is selected
   const hasDestination = editing ? true : !!(activeHook || (channel || '').trim());
-  const validationErr = checkParts(parts, files);
+  const validationErr = checkParts(parts, effectiveFiles);
   const canSend = !busy && hasDestination && !validationErr;
 
   const performSend = async () => {
@@ -605,7 +619,7 @@ export function Compose({
       return;
     }
     if (!activeHook && !(cfg.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
+      Alert.alert('Bot token needed', 'Add your bot token in Settings first.');
       return;
     }
 
@@ -773,9 +787,7 @@ export function Compose({
       return `Channel (${channel})`;
     }
     if (activeHook) return `${activeHook.name} (Webhook Channel)`;
-    return list.length
-      ? 'Select a channel...'
-      : 'No channels cached (refresh in Configure)';
+    return list.length ? 'Select channel...' : 'No channels cached (sync in Settings)';
   }, [channel, list, activeHook]);
 
   const destSummary = useMemo(() => {
@@ -790,7 +802,7 @@ export function Compose({
     return bits.length ? bits.join(' · ') : 'Thread / Webhook';
   }, [activeHook, f.threadId, f.threadName, threadChannels]);
 
-  const flagsActive = !!(f.silent || f.noPreview);
+  const flagsActive = !!(f.silent || f.noPreview || f.spoilerImages);
   const inLayoutEditor = layoutEditorOpen && (type === 'Embed' || type === 'Components');
 
   const headerTitle = inLayoutEditor
@@ -1042,7 +1054,7 @@ export function Compose({
                   channels={list}
                   roles={roles}
                   members={members}
-                  files={files}
+                  files={effectiveFiles}
                   sender={
                     activeHook
                       ? { name: f.username || activeHook.name, avatar: f.avatar }
@@ -1058,7 +1070,7 @@ export function Compose({
                 mode={type}
                 f={f}
                 setF={setF}
-                files={files}
+                files={effectiveFiles}
                 autoSplit={splitting}
               />
             ) : null}
@@ -1258,7 +1270,7 @@ export function Compose({
                     </PressScale>
                   </View>
 
-                  {/* Row 2: Split | Flags */}
+                  {/* Row 2: Auto-Split | Flags */}
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <PressScale
                       containerStyle={{ flex: 1 }}
@@ -1266,7 +1278,7 @@ export function Compose({
                       disabled={!!editing}
                       style={[s.tile, splitting && s.tileActive, editing && s.tileDisabled]}
                     >
-                      <Text style={s.medium}>Split</Text>
+                      <Text style={s.medium}>Auto-Split</Text>
                       <Text style={[s.smallMedium, { color: splitting ? c.accent : c.muted }]}>
                         {splitting ? 'On' : 'Off'}
                       </Text>
@@ -1287,7 +1299,7 @@ export function Compose({
                     </PressScale>
                   </View>
 
-                  {/* Row 3: Embed | Components */}
+                  {/* Row 3: Embeds | Components */}
                   <View style={{ flexDirection: 'row', gap: 8 }}>
                     <PressScale
                       containerStyle={{ flex: 1 }}
@@ -1299,7 +1311,7 @@ export function Compose({
                         type === 'Components' && s.tileDisabled,
                       ]}
                     >
-                      <Text style={s.medium}>Embed</Text>
+                      <Text style={s.medium}>Embeds</Text>
                       <Text
                         style={[
                           s.smallMedium,
@@ -1426,13 +1438,30 @@ export function Compose({
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        marginBottom: 8,
                       }}
                     >
-                      <Text style={s.text}>Suppress link embeds</Text>
+                      <Text style={s.text}>Hide link previews</Text>
                       <Switch
                         value={!!f.noPreview}
                         onValueChange={(v) => {
                           setF((old) => ({ ...old, noPreview: v }));
+                        }}
+                        trackColor={{ true: c.accent }}
+                      />
+                    </View>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                      }}
+                    >
+                      <Text style={s.text}>Mark as spoiler</Text>
+                      <Switch
+                        value={!!f.spoilerImages}
+                        onValueChange={(v) => {
+                          setF((old) => ({ ...old, spoilerImages: v }));
                         }}
                         trackColor={{ true: c.accent }}
                       />
@@ -1451,7 +1480,7 @@ export function Compose({
               <View>
                 {!hasDestination ? (
                   <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
-                    Select a channel or webhook to enable Send.
+                    Select a channel or webhook to send.
                   </Text>
                 ) : validationErr ? (
                   <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
@@ -1498,7 +1527,7 @@ export function Compose({
           items={textChannels}
           selectedId={channel}
           allowClear
-          emptyText="No channels cached. Tap Refresh Server Cache in Configure."
+          emptyText="No channels cached. Tap Sync server data in Settings."
           onSelect={(id) => {
             setUseHook(false);
             setHookId('');
@@ -1543,7 +1572,7 @@ export function Compose({
           }))}
           selectedId={hookId}
           allowClear
-          emptyText="No saved webhooks. Add one in Configure."
+          emptyText="No saved webhooks. Add one in Settings."
           onSelect={handleSelectWebhook}
           onClose={() => setPickerModal(null)}
         />
@@ -1735,11 +1764,11 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         time: payload.time,
       });
       Alert.alert(
-        'Server Cache Updated',
-        `Cached ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.emojis.length} emojis, and ${res.members.length} members.`
+        'Server Data Synced',
+        `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.emojis.length} emojis, and ${res.members.length} members.`
       );
     } catch (e) {
-      Alert.alert('Cache Refresh Failed', e.message);
+      Alert.alert('Sync Failed', e.message);
     } finally {
       setRefreshingCache(false);
     }
@@ -1749,7 +1778,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
     const cleanUrl = hookUrl.trim();
     const label = hookName.trim();
     if (!label || !cleanUrl) {
-      Alert.alert('Missing fields', 'Enter both a webhook label and URL.');
+      Alert.alert('Missing fields', 'Enter both a webhook name and URL.');
       return;
     }
     if (!isWebhook(cleanUrl)) {
@@ -1814,7 +1843,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
           <Feather name="arrow-left" size={18} color={c.accent} />
           <Text style={[s.medium, { color: c.accent }]}>Back</Text>
         </Pressable>
-        <Text style={s.title}>Configure</Text>
+        <Text style={s.title}>Settings</Text>
         <View style={{ width: 68 }} />
       </View>
 
@@ -1832,7 +1861,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         <Button
           quiet
           icon="refresh-cw"
-          title={refreshingCache ? 'Refreshing…' : 'Refresh server cache'}
+          title={refreshingCache ? 'Syncing…' : 'Sync server data'}
           disabled={refreshingCache || !(d.token || '').trim()}
           onPress={refreshAllCache}
         />
@@ -1845,7 +1874,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
 
         <View style={{ marginTop: 20 }}>
           <Field
-            label="Webhook label"
+            label="Webhook name"
             value={hookName}
             onChangeText={setHookName}
             placeholder="e.g. Announcements"
@@ -1874,22 +1903,22 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         </View>
 
         <View style={{ marginTop: 12, marginBottom: 16 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
-          <Text style={s.text}>Typing suggestions</Text>
-          <Switch
-            value={d.suggestionsEnabled !== false}
-            onValueChange={(v) => setD({ ...d, suggestionsEnabled: v })}
-            trackColor={{ true: c.accent }}
-          />
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
-          <Text style={s.text}>Compress uploaded photos</Text>
-          <Switch
-            value={d.compressPhotos !== false}
-            onValueChange={(v) => setD({ ...d, compressPhotos: v })}
-            trackColor={{ true: c.accent }}
-          />
-        </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
+            <Text style={s.text}>Typing suggestions</Text>
+            <Switch
+              value={d.suggestionsEnabled !== false}
+              onValueChange={(v) => setD({ ...d, suggestionsEnabled: v })}
+              trackColor={{ true: c.accent }}
+            />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
+            <Text style={s.text}>Compress photos</Text>
+            <Switch
+              value={d.compressPhotos !== false}
+              onValueChange={(v) => setD({ ...d, compressPhotos: v })}
+              trackColor={{ true: c.accent }}
+            />
+          </View>
         </View>
 
         <Button title="Save" icon="save" onPress={handleSave} />

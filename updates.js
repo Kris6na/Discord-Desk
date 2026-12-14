@@ -97,9 +97,7 @@ export function useUpdater() {
     });
 
   return {
-    subtitle:
-      status ||
-      (release ? `Tap to install ${release.tag}` : `Version ${current} · Tap to check`),
+    subtitle: status || (release ? `Tap to install ${release.tag}` : `v${current} · Tap to check`),
     dot: !!release,
     press: busy ? () => {} : release ? install : check,
   };

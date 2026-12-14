@@ -59,6 +59,7 @@ export default function App() {
   }, []);
 
   const updater = useUpdater();
+
   useEffect(() => {
     (async () => {
       try {
@@ -96,7 +97,7 @@ export default function App() {
     if (page === 'settings' && settingsDirty) {
       Alert.alert(
         'Discard unsaved changes?',
-        'You have unsaved changes in Configure.',
+        'You have unsaved changes in Settings.',
         [
           { text: 'Keep editing', style: 'cancel' },
           {
@@ -142,7 +143,7 @@ export default function App() {
     ]);
     setCfg(nextCfg);
     setSettingsDirty(false);
-    Alert.alert('Saved', 'Configuration saved.');
+    Alert.alert('Saved', 'Settings saved.');
   };
 
   const handleLoadSaved = (item) => {
@@ -162,7 +163,7 @@ export default function App() {
       return;
     }
     if (!item.hook && !(cfg?.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
+      Alert.alert('Bot token needed', 'Add your bot token in Settings first.');
       return;
     }
     setLoadingHistoryId(item.id);
@@ -236,7 +237,7 @@ export default function App() {
       return;
     }
     if (!item.hook && !(cfg?.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
+      Alert.alert('Bot token needed', 'Add your bot token in Settings first.');
       return;
     }
     Alert.alert(
@@ -249,9 +250,10 @@ export default function App() {
     );
   };
 
-  const handleClearHistory = async () => {
-    setSentHistory([]);
-    await Cache.removeItem(SENT_HISTORY_KEY).catch(() => {});
+  const handleClearHistoryItem = async (item) => {
+    const next = sentHistory.filter((x) => x.id !== item.id);
+    setSentHistory(next);
+    await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
   };
 
   if (!fontsLoaded || !cfg) {
@@ -269,26 +271,26 @@ export default function App() {
     {
       id: 'compose',
       title: 'New Message',
-      subtitle: 'Compose plain text, embeds, or Components V2',
+      subtitle: 'Plain text, embeds & Components V2',
       icon: 'edit-3',
       accent: true,
     },
     {
       id: 'edit',
-      title: 'Edit Message',
-      subtitle: 'Modify recently sent Discord messages',
+      title: 'Sent Messages',
+      subtitle: 'Manage recently sent messages',
       icon: 'refresh-cw',
     },
     {
       id: 'saved',
       title: 'Saved Messages',
-      subtitle: 'Load saved drafts and reusable templates',
+      subtitle: 'Drafts and templates',
       icon: 'bookmark',
     },
     {
       id: 'settings',
-      title: 'Configure',
-      subtitle: 'Bot token, server cache, webhooks & media',
+      title: 'Settings',
+      subtitle: 'Bot token, webhooks & preferences',
       icon: 'sliders',
     },
     {
@@ -319,7 +321,7 @@ export default function App() {
                 <View>
                   <Text style={[s.title, { marginBottom: 4 }]}>Discord Desk</Text>
                   <Text style={[s.muted, { marginBottom: 18 }]}>
-                    Mobile Discord bot & webhook studio
+                    Bot & webhook studio for Discord
                   </Text>
 
                   {menuItems.map((item) => (
@@ -401,7 +403,7 @@ export default function App() {
                 loadingId={loadingHistoryId}
                 onPick={handlePickSentHistory}
                 onDelete={handleDeleteSent}
-                onClear={handleClearHistory}
+                onClear={handleClearHistoryItem}
                 onBack={goHome}
               />
             ) : null}
