@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, TextInput } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, CenterModal, s, c, BTN_HEIGHT } from './ui';
+import { Button, CenterModal, FocusScrollView, s, c, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
 
 export function getWebhooks(cfg) {
@@ -264,10 +264,9 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
         <View style={{ width: 72 }} />
       </View>
 
-      <ScrollView
+      <FocusScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
-        keyboardShouldPersistTaps="handled"
       >
         <TextInput
           value={search}
@@ -314,7 +313,7 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
             </View>
           ))
         )}
-      </ScrollView>
+      </FocusScrollView>
     </View>
   );
 }
@@ -353,10 +352,9 @@ export function EditHistoryWindow({ history, loadingId, onPick, onClear, onBack 
         <View style={{ width: 72 }} />
       </View>
 
-      <ScrollView
+      <FocusScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
-        keyboardShouldPersistTaps="handled"
       >
         {history.length === 0 ? (
           <View style={s.card}>
@@ -385,7 +383,7 @@ export function EditHistoryWindow({ history, loadingId, onPick, onClear, onBack 
             <Button quiet danger title="Clear Recent List" icon="trash" onPress={onClear} />
           </>
         )}
-      </ScrollView>
+      </FocusScrollView>
     </View>
   );
 }

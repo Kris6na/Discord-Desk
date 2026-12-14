@@ -6,7 +6,9 @@ const white = { fontFamily: FONT.regular, color: '#DBDEE1', fontSize: 15, lineHe
 const code = { fontFamily: FONT.mono, backgroundColor: '#1E1F22' };
 const pill = { fontFamily: FONT.medium, color: '#C9CDFB', backgroundColor: '#3C4270' };
 const link = { color: '#00A8FC' };
-const TOKEN = /(`[^`]+`|\|\|.+?\|\||\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
+
+const TOKEN =
+  /(`[^`]+`|\|\|.+?\|\||\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
 
 function formatRelativeTime(diffSec) {
   const abs = Math.abs(diffSec);
@@ -29,42 +31,32 @@ function formatRelativeTime(diffSec) {
 }
 
 function formatDiscordTimestamp(unixSec, style = 'f') {
-  const date = new Date(unixSec * 1000);
-  if (isNaN(date.getTime())) return `<t:${unixSec}:${style}>`;
-  try {
-    switch (style) {
-      case 'R':
-        return formatRelativeTime(Math.round((date.getTime() - Date.now()) / 1000));
-      case 't':
-        return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      case 'T':
-        return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-      case 'd':
-        return date.toLocaleDateString([], { month: '2-digit', day: '2-digit', year: 'numeric' });
-      case 'D':
-        return date.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
-      case 'F':
-        return date.toLocaleString([], {
-          weekday: 'long',
-          month: 'long',
-          day: 'numeric',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        });
-      case 'f':
-      default:
-        return date.toLocaleString([], {
-          month: 'long',
-          day: 'numeric',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        });
-    }
-  } catch {
-    return date.toLocaleString();
+  const d = new Date(unixSec * 1000);
+  if (isNaN(d.getTime())) return `<t:${unixSec}:${style}>`;
+  if (style === 'R') {
+    return formatRelativeTime(Math.round((d.getTime() - Date.now()) / 1000));
   }
+  if (style === 't') return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (style === 'T') return d.toLocaleTimeString();
+  if (style === 'd') return d.toLocaleDateString();
+  if (style === 'D')
+    return d.toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+  if (style === 'F')
+    return d.toLocaleString([], {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  return d.toLocaleString([], {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 function groupEmbeds(embeds = []) {
@@ -109,12 +101,12 @@ function Spoiler({ children }) {
   );
 }
 
-function inline(line, ch, roles) {
+function inline(line, ch, roles, members) {
   return line.split(TOKEN).map((p, i) => {
     if (i % 2 === 0) return p;
     const wrap = (n, style) => (
       <Text key={i} style={style}>
-        {inline(p.slice(n, -n), ch, roles)}
+        {inline(p.slice(n, -n), ch, roles, members)}
       </Text>
     );
     let m;
@@ -129,13 +121,19 @@ function inline(line, ch, roles) {
       return (
         <Image
           key={i}
-          source={{ uri: `https://cdn.discordapp.com/emojis/${m[2]}.${m[1] ? 'gif' : 'png'}` }}
+          source={{
+            uri: `https://cdn.discordapp.com/emojis/${m[2]}.${m[1] ? 'gif' : 'png'}`,
+          }}
           style={{ width: 20, height: 20 }}
         />
       );
     }
     if ((m = p.match(/^<t:(-?\d+)(?::([tTdDfFR]))?>$/))) {
-      return <Text key={i} style={code}>{formatDiscordTimestamp(Number(m[1]), m[2] || 'f')}</Text>;
+      return (
+        <Text key={i} style={code}>
+          {formatDiscordTimestamp(Number(m[1]), m[2] || 'f')}
+        </Text>
+      );
     }
     if (p.startsWith('<#')) {
       const found = ch.find((x) => x.id === p.slice(2, -1))?.name?.split(' in ')[0];
@@ -145,13 +143,17 @@ function inline(line, ch, roles) {
       const role = roles.find((x) => x.id === p.slice(3, -1))?.name;
       return <Text key={i} style={pill}>{role ? `@${role}` : '@role'}</Text>;
     }
-    if (p.startsWith('<@')) return <Text key={i} style={pill}>@user</Text>;
+    if (p.startsWith('<@')) {
+      const uid = p.replace(/^<@!?/, '').replace(/>$/, '');
+      const mem = (members || []).find((x) => x.id === uid);
+      return <Text key={i} style={pill}>{mem ? `@${mem.name}` : '@user'}</Text>;
+    }
     if (p[0] === '@') return <Text key={i} style={pill}>{p}</Text>;
     return <Text key={i} style={link}>{p}</Text>;
   });
 }
 
-function Markdown({ text = '', ch, roles }) {
+function Markdown({ text = '', ch, roles, members }) {
   let quoteAll = false;
   return text.split('```').map((chunk, n, all) => {
     if (n % 2 && n < all.length - 1) {
@@ -175,7 +177,15 @@ function Markdown({ text = '', ch, roles }) {
         line = line.slice(2);
       }
       if ((m = line.match(/^(#{1,3}) (.*)/))) {
-        style = [white, { fontFamily: FONT.medium, fontWeight: '700', fontSize: 24 - m[1].length * 3, lineHeight: 28 }];
+        style = [
+          white,
+          {
+            fontFamily: FONT.medium,
+            fontWeight: '700',
+            fontSize: 24 - m[1].length * 3,
+            lineHeight: 28,
+          },
+        ];
         line = m[2];
       } else if (line.startsWith('-# ')) {
         style = [white, { fontSize: 12, color: '#949BA4' }];
@@ -184,8 +194,11 @@ function Markdown({ text = '', ch, roles }) {
         line = line.replace(/^(\s*)[-*] /, '$1• ');
       }
       return (
-        <View key={`${n}-${i}`} style={quote && { borderLeftWidth: 4, borderColor: '#4E5058', paddingLeft: 8 }}>
-          <Text style={style}>{inline(line, ch, roles)}</Text>
+        <View
+          key={`${n}-${i}`}
+          style={quote && { borderLeftWidth: 4, borderColor: '#4E5058', paddingLeft: 8 }}
+        >
+          <Text style={style}>{inline(line, ch, roles, members)}</Text>
         </View>
       );
     });
@@ -197,7 +210,8 @@ const Box = ({ color, children }) => (
     style={{
       backgroundColor: '#2B2D31',
       borderLeftWidth: color === undefined ? 0 : 4,
-      borderLeftColor: color === undefined ? undefined : '#' + color.toString(16).padStart(6, '0'),
+      borderLeftColor:
+        color === undefined ? undefined : '#' + color.toString(16).padStart(6, '0'),
       borderRadius: 8,
       padding: 12,
       marginBottom: 8,
@@ -209,7 +223,9 @@ const Box = ({ color, children }) => (
 );
 
 const Row = ({ children }) => (
-  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>{children}</View>
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+    {children}
+  </View>
 );
 
 const bold = [white, { fontFamily: FONT.medium, fontWeight: '700' }];
@@ -219,7 +235,11 @@ const Btn = ({ b }) => (
     {b.emoji && !b.emoji.id ? b.emoji.name + ' ' : ''}
     {b.emoji?.id ? (
       <Image
-        source={{ uri: `https://cdn.discordapp.com/emojis/${b.emoji.id}.${b.emoji.animated ? 'gif' : 'png'}` }}
+        source={{
+          uri: `https://cdn.discordapp.com/emojis/${b.emoji.id}.${
+            b.emoji.animated ? 'gif' : 'png'
+          }`,
+        }}
         style={{ width: 18, height: 18 }}
       />
     ) : null}
@@ -250,7 +270,9 @@ function SenderHeader({ sender }) {
             justifyContent: 'center',
           }}
         >
-          <Text style={{ fontFamily: FONT.medium, color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}>
+          <Text
+            style={{ fontFamily: FONT.medium, color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}
+          >
             {(displayName[0] || 'W').toUpperCase()}
           </Text>
         </View>
@@ -260,8 +282,17 @@ function SenderHeader({ sender }) {
           <Text style={[white, { fontFamily: FONT.medium, fontWeight: '700', fontSize: 15 }]}>
             {displayName}
           </Text>
-          <View style={{ backgroundColor: '#5865F2', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1 }}>
-            <Text style={{ fontFamily: FONT.medium, color: '#FFFFFF', fontSize: 10, fontWeight: '700' }}>
+          <View
+            style={{
+              backgroundColor: '#5865F2',
+              borderRadius: 4,
+              paddingHorizontal: 5,
+              paddingVertical: 1,
+            }}
+          >
+            <Text
+              style={{ fontFamily: FONT.medium, color: '#FFFFFF', fontSize: 10, fontWeight: '700' }}
+            >
               APP
             </Text>
           </View>
@@ -274,7 +305,7 @@ function SenderHeader({ sender }) {
   );
 }
 
-function MessageCard({ message, channels, roles, files, partFiles, sender, showHeader }) {
+function MessageCard({ message, channels, roles, members, files, partFiles, sender, showHeader }) {
   const resolveUrl = (url) => {
     if (!url || !url.startsWith('attachment://')) return url;
     const name = url.slice('attachment://'.length);
@@ -282,9 +313,14 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
   };
 
   const Picture = ({ url, style }) => (
-    <Image source={{ uri: resolveUrl(url) }} resizeMode="cover" style={[{ width: '100%', height: 180, borderRadius: 8 }, style]} />
+    <Image
+      source={{ uri: resolveUrl(url) }}
+      resizeMode="cover"
+      style={[{ width: '100%', height: 180, borderRadius: 8 }, style]}
+    />
   );
-  const Icon = ({ url }) => (url ? <Picture url={url} style={{ width: 22, height: 22, borderRadius: 11 }} /> : null);
+  const Icon = ({ url }) =>
+    url ? <Picture url={url} style={{ width: 22, height: 22, borderRadius: 11 }} /> : null;
 
   const usedInBody = new Set();
   const track = (u) => {
@@ -307,14 +343,20 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
   const looseFiles = (partFiles || files).filter((f) => !usedInBody.has(f.name));
   const groupedEmbeds = groupEmbeds(message.embeds || []);
 
-  const md = (text) => <Markdown text={text} ch={channels} roles={roles} />;
+  const md = (text) => (
+    <Markdown text={text} ch={channels} roles={roles} members={members} />
+  );
   const part = (p, i) => {
     if (p.type === 10) return <View key={i}>{md(p.content)}</View>;
     if (p.type === 14) {
       return (
         <View
           key={i}
-          style={{ height: 1, backgroundColor: p.divider ? '#4E5058' : 'transparent', marginVertical: p.spacing * 4 }}
+          style={{
+            height: 1,
+            backgroundColor: p.divider ? '#4E5058' : 'transparent',
+            marginVertical: p.spacing * 4,
+          }}
         />
       );
     }
@@ -322,7 +364,11 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
       return (
         <Row key={i}>
           {p.items.map((x, n) => (
-            <Picture key={n} url={x.media.url} style={p.items.length > 1 && { width: '48%', height: 110 }} />
+            <Picture
+              key={n}
+              url={x.media.url}
+              style={p.items.length > 1 && { width: '48%', height: 110 }}
+            />
           ))}
         </Row>
       );
@@ -340,7 +386,11 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
     return (
       <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
         <View style={{ flex: 1 }}>{p.components.map(part)}</View>
-        {a?.type === 11 ? <Picture url={a.media.url} style={{ width: 80, height: 80 }} /> : a ? <Btn b={a} /> : null}
+        {a?.type === 11 ? (
+          <Picture url={a.media.url} style={{ width: 80, height: 80 }} />
+        ) : a ? (
+          <Btn b={a} />
+        ) : null}
       </View>
     );
   };
@@ -410,7 +460,11 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
             file.isImage ? (
               <View key={file.id}>
                 {file.spoiler && <Text style={s.muted}>SPOILER — {file.name}</Text>}
-                <Image source={{ uri: file.uri }} resizeMode="cover" style={{ width: '100%', height: 180, borderRadius: 8 }} />
+                <Image
+                  source={{ uri: file.uri }}
+                  resizeMode="cover"
+                  style={{ width: '100%', height: 180, borderRadius: 8 }}
+                />
               </View>
             ) : (
               <View
@@ -423,9 +477,13 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
                   borderColor: '#3F4147',
                 }}
               >
-                <Text style={[white, { fontFamily: FONT.medium, fontWeight: '700' }]}>📎 {file.name}</Text>
+                <Text style={[white, { fontFamily: FONT.medium, fontWeight: '700' }]}>
+                  📎 {file.name}
+                </Text>
                 {file.description ? (
-                  <Text style={[white, { fontSize: 12, color: '#949BA4' }]}>{file.description}</Text>
+                  <Text style={[white, { fontSize: 12, color: '#949BA4' }]}>
+                    {file.description}
+                  </Text>
                 ) : null}
               </View>
             )
@@ -436,7 +494,15 @@ function MessageCard({ message, channels, roles, files, partFiles, sender, showH
   );
 }
 
-export default function Preview({ message, parts, channels = [], roles = [], files = [], sender = null }) {
+export default function Preview({
+  message,
+  parts,
+  channels = [],
+  roles = [],
+  members = [],
+  files = [],
+  sender = null,
+}) {
   const list = parts && parts.length ? parts : [{ message, files }];
   return (
     <View>
@@ -463,7 +529,12 @@ export default function Preview({ message, parts, channels = [], roles = [], fil
         {list.map((p, idx) => (
           <View key={idx}>
             {list.length > 1 && (
-              <Text style={[s.muted, { fontFamily: FONT.medium, fontWeight: '700', color: c.accent }]}>
+              <Text
+                style={[
+                  s.muted,
+                  { fontFamily: FONT.medium, fontWeight: '700', color: c.accent },
+                ]}
+              >
                 Message {idx + 1} of {list.length}
               </Text>
             )}
@@ -471,6 +542,7 @@ export default function Preview({ message, parts, channels = [], roles = [], fil
               message={p.message}
               channels={channels}
               roles={roles}
+              members={members}
               files={files}
               partFiles={p.files}
               sender={sender}

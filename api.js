@@ -1,14 +1,16 @@
+export const MAX_SPLIT_PARTS = 10;
+
 export const DEFAULT_SPLIT = {
   enabled: false,
   boundary: 'paragraph',
   label: 'none',
-  maxParts: 10,
+  maxParts: MAX_SPLIT_PARTS,
   delayMs: 1200,
 };
 
 export const HARD_LIMITS = {
   maxTotalChars: 100000,
-  maxPartsCap: 50,
+  maxPartsCap: MAX_SPLIT_PARTS,
   maxV2Utf8Bytes: 9000,
 };
 
@@ -26,6 +28,7 @@ export const DEFAULT_CFG = {
   defaultNoPreview: false,
   autoSaveDraft: true,
   compressPhotos: true,
+  suggestionsEnabled: true,
   split: { ...DEFAULT_SPLIT },
 };
 
@@ -123,14 +126,17 @@ export async function createThread(
         type: file.mimeType || 'application/octet-stream',
       });
     });
-    const text = await call(`https://discord.com/api/v10/channels/${channelId}/threads`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bot ${token}`,
-        'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
-      },
-      body: form,
-    });
+    const text = await call(
+      `https://discord.com/api/v10/channels/${channelId}/threads`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bot ${token}`,
+          'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
+        },
+        body: form,
+      }
+    );
     return text ? JSON.parse(text) : {};
   }
   return discord(
@@ -451,7 +457,8 @@ function stamp(v) {
 
 function embed(e) {
   const images = lines(e.images);
-  const autoGroupUrl = images.find((u) => /^https?:\/\//.test(u)) || 'https://discord.com';
+  const autoGroupUrl =
+    images.find((u) => /^https?:\/\//.test(u)) || 'https://discord.com';
   const url = (e.url || '').trim() || (images.length > 1 ? autoGroupUrl : undefined);
   const main = {
     title: e.title || undefined,
@@ -477,7 +484,10 @@ function embed(e) {
       : undefined,
     timestamp: stamp(e.time),
   };
-  return [main, ...images.slice(1, 4).map((u) => ({ url, image: media(u), fields: [] }))];
+  return [
+    main,
+    ...images.slice(1, 4).map((u) => ({ url, image: media(u), fields: [] })),
+  ];
 }
 
 function embedChars(e) {
@@ -912,14 +922,11 @@ export function check(m, files = []) {
   );
 }
 
-export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
+export function checkParts(parts, files = []) {
   if (!parts || !parts.length) return 'Write a message or attach a file.';
-  const maxParts = Math.min(
-    Math.max(1, splitOpts?.maxParts || 10),
-    HARD_LIMITS.maxPartsCap
-  );
+  const maxParts = MAX_SPLIT_PARTS;
   if (parts.length > maxParts) {
-    return `Needs ${parts.length} messages, which exceeds your ${maxParts}-message limit. Raise Max parts or shorten text.`;
+    return `Needs ${parts.length} messages, which exceeds the ${maxParts}-message split limit. Shorten text to fit within ${maxParts} parts.`;
   }
   const totalChars = parts.reduce((sum, p) => {
     const m = p.message;

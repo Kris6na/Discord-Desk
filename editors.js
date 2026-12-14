@@ -8,7 +8,12 @@ import ColorField from './color';
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
 const input = (obj, set) => (k, label, extra) => (
-  <Field label={label} value={obj[k] || ''} onChangeText={(v) => set(k, v)} {...extra} />
+  <Field
+    label={label}
+    value={obj[k] || ''}
+    onChangeText={(v) => set(k, v)}
+    {...extra}
+  />
 );
 
 const ToggleRow = ({ label, value, onValueChange }) => (
@@ -36,7 +41,6 @@ const ToggleRow = ({ label, value, onValueChange }) => (
 );
 
 const long = { multiline: true, autoCapitalize: 'sentences' };
-
 const isCustomOrShortcodeEmoji = (v) =>
   /^<a?:\w+:\d+>$/.test((v || '').trim()) || /^:\w+:$/.test((v || '').trim());
 
@@ -163,7 +167,6 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   }}
                 />
 
-                {/* Link icon button inside text box */}
                 <Pressable
                   accessibilityLabel="Set button link"
                   onPress={() => togglePanel(row.id, 'link')}
@@ -193,7 +196,6 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   />
                 </Pressable>
 
-                {/* Emoji icon button inside text box */}
                 <Pressable
                   accessibilityLabel="Set button emoji"
                   onPress={() => togglePanel(row.id, 'emoji')}
@@ -246,7 +248,6 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               ) : null}
             </View>
 
-            {/* Inline Link Panel (inside button section) */}
             {isLinkOpen ? (
               <View
                 style={{
@@ -313,7 +314,6 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               </View>
             ) : null}
 
-            {/* Inline Emoji Panel (matches Link panel) */}
             {isEmojiOpen ? (
               <View
                 style={{
@@ -427,14 +427,15 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
         return (
           <View>
             <Section title="Author">
-              {f('author', 'Name', { maxLength: 256 })}
+              {f('author', 'Name', { maxLength: 256, suggest: true })}
               {f('authorUrl', 'Link')}
               {f('authorIcon', 'Icon URL')}
             </Section>
             <Section title="Body" start>
-              {f('title', 'Title', { maxLength: 256 })}
+              {f('title', 'Title', { maxLength: 256, suggest: true })}
               {f('body', 'Description', {
                 ...long,
+                suggest: true,
                 ...(autoSplit ? {} : { maxLength: 4096 }),
               })}
               {f('url', 'Title link')}
@@ -451,8 +452,12 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 addButtonIcon={null}
                 render={(x, put) => (
                   <View>
-                    {input(x, put)('name', 'Name', { maxLength: 256 })}
-                    {input(x, put)('value', 'Value', { ...long, maxLength: 1024 })}
+                    {input(x, put)('name', 'Name', { maxLength: 256, suggest: true })}
+                    {input(x, put)('value', 'Value', {
+                      ...long,
+                      suggest: true,
+                      maxLength: 1024,
+                    })}
                     <ToggleRow
                       label="Inline"
                       value={x.inline}
@@ -479,7 +484,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               />
             </Section>
             <Section title="Footer">
-              {f('footer', 'Footer text', { maxLength: 2048 })}
+              {f('footer', 'Footer text', { maxLength: 2048, suggest: true })}
               {f('footerIcon', 'Footer icon URL')}
               {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
             </Section>
@@ -616,6 +621,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
           <View>
             {f('text', 'Content', {
               ...long,
+              suggest: true,
               ...(autoSplit ? {} : { maxLength: 4000 }),
             })}
             <Text style={s.muted}>Side Accessory</Text>

@@ -1,4 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
+import {
+  useState,
+  useEffect,
+  useRef,
+  useContext,
+  createContext,
+  useCallback,
+  useMemo,
+} from 'react';
 import {
   View,
   Text,
@@ -11,6 +19,9 @@ import {
   Platform,
   UIManager,
   Modal,
+  Keyboard,
+  ScrollView,
+  Dimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 
@@ -44,7 +55,6 @@ export const FONT = {
   mono: 'JetBrainsMono_400Regular',
   monoMedium: 'JetBrainsMono_400Regular',
 };
-
 export const fonts = FONT;
 
 // Strict 3-size typographic scale (Regular & Medium)
@@ -76,6 +86,108 @@ export function easeLayout(duration = 190) {
       property: LayoutAnimation.Properties.opacity,
     },
   });
+}
+
+export function useKeyboardHeight() {
+  const [height, setHeight] = useState(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (e) => {
+      setHeight(e?.endCoordinates?.height || 0);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  return { keyboardVisible: height > 0, keyboardHeight: height };
+}
+
+export const FocusScrollContext = createContext(null);
+
+export function FocusScrollView({
+  children,
+  contentContainerStyle,
+  extraBottomSpace = 0,
+  style,
+  ...rest
+}) {
+  const scrollRef = useRef(null);
+  const scrollYRef = useRef(0);
+  const activeInputRef = useRef(null);
+  const { keyboardVisible, keyboardHeight } = useKeyboardHeight();
+  const kbHeightRef = useRef(keyboardHeight);
+  kbHeightRef.current = keyboardHeight;
+
+  const ensureVisible = useCallback((node) => {
+    if (!node || !node.measureInWindow || !scrollRef.current) return;
+    node.measureInWindow((_x, y, _w, h) => {
+      if (typeof y !== 'number' || typeof h !== 'number') return;
+      const winH = Dimensions.get('window').height;
+      const kbH = kbHeightRef.current;
+      // Visible bottom edge of the screen above the keyboard and any floating panel
+      const visibleBottom = winH - (kbH > 0 ? kbH : 0) - extraBottomSpace - 24;
+      const inputBottom = y + Math.min(h, 140);
+      if (inputBottom > visibleBottom) {
+        const delta = inputBottom - visibleBottom;
+        scrollRef.current.scrollTo({
+          y: Math.max(0, scrollYRef.current + delta),
+          animated: true,
+        });
+      } else if (y < 96) {
+        const delta = 96 - y;
+        scrollRef.current.scrollTo({
+          y: Math.max(0, scrollYRef.current - delta),
+          animated: true,
+        });
+      }
+    });
+  }, [extraBottomSpace]);
+
+  const registerFocus = useCallback(
+    (node) => {
+      activeInputRef.current = node;
+      setTimeout(() => ensureVisible(node), 60);
+    },
+    [ensureVisible]
+  );
+
+  useEffect(() => {
+    if (keyboardVisible && activeInputRef.current) {
+      const t = setTimeout(() => ensureVisible(activeInputRef.current), 90);
+      return () => clearTimeout(t);
+    }
+  }, [keyboardVisible, keyboardHeight, extraBottomSpace, ensureVisible]);
+
+  const ctx = useMemo(() => ({ registerFocus }), [registerFocus]);
+
+  return (
+    <FocusScrollContext.Provider value={ctx}>
+      <ScrollView
+        ref={scrollRef}
+        style={style}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+          rest.onScroll?.(e);
+        }}
+        contentContainerStyle={[
+          contentContainerStyle,
+          keyboardVisible && { paddingBottom: 140 + extraBottomSpace },
+        ]}
+        {...rest}
+      >
+        {children}
+      </ScrollView>
+    </FocusScrollContext.Provider>
+  );
 }
 
 export const s = StyleSheet.create({
@@ -350,17 +462,17 @@ export function SegmentedTabs({
 
 export function SlideView({
   transitionKey,
-  direction = 1,
+  direction = 0,
   duration = MOTION.normal,
   style,
   children,
 }) {
   const anim = useRef(new Animated.Value(1)).current;
-  const first = useRef(true);
+  const firstRender = useRef(true);
 
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
+    if (firstRender.current) {
+      firstRender.current = false;
       return;
     }
     anim.setValue(0);
@@ -374,7 +486,7 @@ export function SlideView({
 
   const translateX = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [direction * 14, 0],
+    outputRange: [direction >= 0 ? 18 : -18, 0],
   });
 
   return (
@@ -396,6 +508,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
   const [mounted, setMounted] = useState(visible);
   const backdrop = useRef(new Animated.Value(0)).current;
   const slide = useRef(new Animated.Value(0)).current;
+  const { keyboardHeight } = useKeyboardHeight();
 
   useEffect(() => {
     if (visible) {
@@ -445,7 +558,13 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
 
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'flex-end' }}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'flex-end',
+          paddingBottom: keyboardHeight,
+        }}
+      >
         <Animated.View
           style={{
             position: 'absolute',
@@ -496,6 +615,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
 export function CenterModal({ visible, onClose, padding = 18, children }) {
   const [mounted, setMounted] = useState(visible);
   const anim = useRef(new Animated.Value(0)).current;
+  const { keyboardHeight } = useKeyboardHeight();
 
   useEffect(() => {
     if (visible) {
@@ -528,7 +648,14 @@ export function CenterModal({ visible, onClose, padding = 18, children }) {
 
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: 'center', padding }}>
+      <View
+        style={{
+          flex: 1,
+          justifyContent: 'center',
+          padding,
+          paddingBottom: padding + keyboardHeight,
+        }}
+      >
         <Animated.View
           style={{
             position: 'absolute',
@@ -641,13 +768,50 @@ export function IconButton({
   );
 }
 
-export function Field({ label, value, onChangeText, style, ...rest }) {
+// Optional hook injected by suggestions.js to avoid circular imports
+let suggestHook = null;
+export function registerSuggestHook(fn) {
+  suggestHook = fn;
+}
+
+export function Field({
+  label,
+  value,
+  onChangeText,
+  style,
+  suggest = false,
+  onFocus,
+  onBlur,
+  onSelectionChange,
+  ...rest
+}) {
+  const inputRef = useRef(null);
+  const focusScroll = useContext(FocusScrollContext);
+  const suggestBindings = suggest && suggestHook
+    ? suggestHook({ value, onChangeText, onFocus, onBlur, onSelectionChange })
+    : null;
+
+  const handleFocus = (e) => {
+    focusScroll?.registerFocus(inputRef.current);
+    if (suggestBindings) {
+      suggestBindings.onFocus(e);
+    } else {
+      onFocus?.(e);
+    }
+  };
+
   return (
     <View>
       {label ? <Text style={s.muted}>{label}</Text> : null}
       <TextInput
+        ref={inputRef}
         value={value}
-        onChangeText={onChangeText}
+        onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
+        onFocus={handleFocus}
+        onBlur={suggestBindings ? suggestBindings.onBlur : onBlur}
+        onSelectionChange={
+          suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
+        }
         placeholderTextColor={c.muted}
         style={[s.input, style]}
         {...rest}
@@ -689,11 +853,7 @@ export function Section({ title, children, start, action }) {
           }}
         >
           <Text style={s.medium}>{title}</Text>
-          <Feather
-            name={open ? 'minus' : 'plus'}
-            size={16}
-            color={open ? c.accent : c.muted}
-          />
+          <Feather name={open ? 'minus' : 'plus'} size={16} color={open ? c.accent : c.muted} />
         </Pressable>
         {typeof action === 'function' ? action({ open, openSection }) : action || null}
       </View>

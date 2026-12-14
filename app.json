@@ -13,6 +13,7 @@
       "package": "com.personal.discorddesk",
       "versionCode": 3,
       "allowBackup": false,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/monochrome-icon.png",
