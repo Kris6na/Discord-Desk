@@ -81,10 +81,18 @@ function Card({ item, title, iconName, actions, children }) {
           }}
         >
           <Animated.View style={{ transform: [{ rotate }] }}>
-            <Feather name="chevron-right" size={15} color={open ? c.accent : c.muted} />
+            <Feather
+              name="chevron-right"
+              size={15}
+              color={open ? c.accent : c.muted}
+            />
           </Animated.View>
           {iconName ? (
-            <Feather name={iconName} size={14} color={open ? c.accent : c.muted} />
+            <Feather
+              name={iconName}
+              size={14}
+              color={open ? c.accent : c.muted}
+            />
           ) : null}
           <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
             {title}
@@ -129,6 +137,7 @@ export default function List({
   render,
   addMenuTitle,
   addButtonLabel,
+  addButtonIcon = 'plus',
   hideAdd = false,
 }) {
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -184,21 +193,21 @@ export default function List({
 
       {!hideAdd && items.length < max ? (
         useSheet ? (
-          <View style={{ marginTop: 10 }}>
+          <View style={{ marginTop: items.length ? 10 : 0 }}>
             <Button
               compact
               quiet
-              icon="plus"
+              icon={addButtonIcon}
               title={addButtonLabel || `Add ${name}`}
               onPress={() => setSheetOpen(true)}
             />
           </View>
         ) : adds.length === 1 ? (
-          <View style={{ marginTop: 10 }}>
+          <View style={{ marginTop: items.length ? 10 : 0 }}>
             <Button
               compact
               quiet
-              icon="plus"
+              icon={addButtonIcon}
               title={addButtonLabel || `Add ${adds[0][0]}`}
               onPress={() => add(adds[0][1])}
             />
@@ -210,7 +219,7 @@ export default function List({
                 key={title}
                 compact
                 quiet
-                icon="plus"
+                icon={addButtonIcon}
                 title={`Add ${title}`}
                 onPress={() => add(from)}
               />

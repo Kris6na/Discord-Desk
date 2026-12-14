@@ -39,6 +39,7 @@ import {
 } from './windows';
 import {
   discord,
+  createThread,
   fetchServerData,
   buildMessage,
   buildMessages,
@@ -92,6 +93,7 @@ export function Compose({
   onBackHome,
   initialLoad,
   onClearInitialLoad,
+  backHandlerRef,
 }) {
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
   const [type, setType] = useState('Plain');
@@ -103,6 +105,7 @@ export function Compose({
   const [list, setList] = useState([]);
   const [roles, setRoles] = useState([]);
   const [members, setMembers] = useState([]);
+  const [emojis, setEmojis] = useState([]);
 
   const [f, setF] = useState(() => defaultFormFromCfg(cfg));
   const [files, setFiles] = useState([]);
@@ -121,10 +124,13 @@ export function Compose({
   const insidePanelTapRef = useRef(false);
   const touchStartRef = useRef({ x: 0, y: 0 });
 
-  // Picker modals
+  // Picker & action modals
   const [pickerModal, setPickerModal] = useState(null); // null | 'channel' | 'thread' | 'webhook'
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveNameDraft, setSaveNameDraft] = useState('');
+  const [leaveAfterSave, setLeaveAfterSave] = useState(false);
+  const [newThreadModalOpen, setNewThreadModalOpen] = useState(false);
+  const [threadNameDraft, setThreadNameDraft] = useState('');
 
   // JSON window state (direct editor + undo/redo + import/export/apply/cancel)
   const [jsonText, setJsonText] = useState('');
@@ -135,6 +141,7 @@ export function Compose({
   const [importDraft, setImportDraft] = useState('');
 
   const [ready, setReady] = useState(false);
+  const [baselineSnapshot, setBaselineSnapshot] = useState(null);
 
   const bot = (cfg.token || '').trim().split('.')[0];
   const compressPhotos = cfg.compressPhotos !== false;
@@ -148,12 +155,13 @@ export function Compose({
     setOpenOption((prev) => (prev === key ? null : key));
   };
 
-  // Load cached server data (channels, threads, roles, members)
+  // Load cached server data (channels, threads, roles, members, emojis)
   useEffect(() => {
     if (!bot) {
       setList([]);
       setRoles([]);
       setMembers([]);
+      setEmojis([]);
       return;
     }
     Cache.getItem('channels')
@@ -163,6 +171,7 @@ export function Compose({
           setList(Array.isArray(saved.list) ? saved.list : []);
           setRoles(Array.isArray(saved.roles) ? saved.roles : []);
           setMembers(Array.isArray(saved.members) ? saved.members : []);
+          setEmojis(Array.isArray(saved.emojis) ? saved.emojis : []);
         }
       })
       .catch(() => {});
@@ -197,9 +206,34 @@ export function Compose({
       setEditing(meta);
       setFiles([]);
     }
+    setBaselineSnapshot(null);
     onClearInitialLoad?.();
     setReady(true);
   }, [initialLoad]);
+
+  // Track unsaved manual edits
+  const formSnapshot = useMemo(
+    () =>
+      JSON.stringify({
+        type,
+        f,
+        files: files.map((x) => x.id),
+        mentions,
+        splitEnabled,
+        channel,
+        useHook,
+        hookId,
+      }),
+    [type, f, files, mentions, splitEnabled, channel, useHook, hookId]
+  );
+
+  useEffect(() => {
+    if (ready && baselineSnapshot === null) {
+      setBaselineSnapshot(formSnapshot);
+    }
+  }, [ready, baselineSnapshot, formSnapshot]);
+
+  const isDirty = ready && baselineSnapshot !== null && formSnapshot !== baselineSnapshot;
 
   // Tapping outside an open option menu closes it.
   const handleContainerTouchStart = (e) => {
@@ -210,7 +244,16 @@ export function Compose({
   const handleContainerTouchEnd = (e) => {
     const inside = insidePanelTapRef.current;
     insidePanelTapRef.current = false;
-    if (inside || !openOption || pickerModal || saveModalOpen || importModalOpen) return;
+    if (
+      inside ||
+      !openOption ||
+      pickerModal ||
+      saveModalOpen ||
+      importModalOpen ||
+      newThreadModalOpen
+    ) {
+      return;
+    }
     const { pageX, pageY } = e.nativeEvent;
     const start = touchStartRef.current;
     if (Math.hypot(pageX - start.x, pageY - start.y) > 10) return;
@@ -234,20 +277,23 @@ export function Compose({
     Math.max(1, splitOpts.maxParts || 10),
     HARD_LIMITS.maxPartsCap
   );
-  const maxLimit = splitting ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars) : 2000;
+  const maxLimit = splitting
+    ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars)
+    : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
   const parts = useMemo(
-    () => buildMessages(type, f, mentions, files, splitOpts),
-    [type, f, mentions, files, splitOpts]
+    () => buildMessages(type, f, mentions, files, splitOpts, emojis),
+    [type, f, mentions, files, splitOpts, emojis]
   );
-  const message = parts[0]?.message || buildMessage(type, f, mentions, files);
+  const message = parts[0]?.message || buildMessage(type, f, mentions, files, emojis);
 
-  const overCharLimit = mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
+  const overCharLimit =
+    mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
 
   // JSON mode shows the whole, unsplit message so that Apply can't lose text
   const currentPayloadObject = useMemo(() => {
-    const whole = buildMessage(type, f, mentions, files);
+    const whole = buildMessage(type, f, mentions, files, emojis);
     if (activeHook) {
       return {
         ...whole,
@@ -257,7 +303,7 @@ export function Compose({
       };
     }
     return whole;
-  }, [type, f, mentions, files, activeHook]);
+  }, [type, f, mentions, files, emojis, activeHook]);
 
   // Sync JSON editor when entering JSON mode
   const enterJsonMode = () => {
@@ -505,9 +551,16 @@ export function Compose({
       const next = [entry, ...existing].slice(0, 50);
       await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next));
       setSavedTitle(title);
+      setBaselineSnapshot(formSnapshot);
+      const shouldLeave = leaveAfterSave;
+      setLeaveAfterSave(false);
       setSaveModalOpen(false);
       setSaveNameDraft('');
-      Alert.alert('Saved', `"${title}" saved to Saved Messages.`);
+      if (shouldLeave) {
+        onBackHome();
+      } else {
+        Alert.alert('Saved', `"${title}" saved to Saved Messages.`);
+      }
     } catch (e) {
       Alert.alert('Save failed', e.message);
     }
@@ -551,9 +604,27 @@ export function Compose({
             parts[0].files
           );
         }
+        setBaselineSnapshot(formSnapshot);
         Alert.alert('Updated', 'Message updated on Discord.');
         setEditing(null);
       } else {
+        const newThreadName = (f.threadName || '').trim();
+        const selectedCh = list.find((x) => x.id === channel);
+        const isForum = selectedCh?.type === 15;
+        const isAnnouncement = selectedCh?.type === 5;
+        let createdThreadId = '';
+
+        // For Bot sending to a normal/announcement channel with a new thread name, create thread first
+        if (!activeHook && newThreadName && !isForum) {
+          setSendProgress('Creating thread...');
+          const created = await createThread(cfg.token, channel, {
+            name: newThreadName,
+            isForum: false,
+            isAnnouncement,
+          });
+          createdThreadId = created?.id || '';
+        }
+
         for (let i = 0; i < parts.length; i += 1) {
           if (parts.length > 1) {
             setSendProgress(`Sending ${i + 1}/${parts.length}...`);
@@ -565,18 +636,33 @@ export function Compose({
               ...part.message,
               ...(f.username ? { username: f.username } : {}),
               ...(f.avatar ? { avatar_url: f.avatar } : {}),
-              ...(i === 0 && (f.threadName || '').trim()
-                ? { thread_name: f.threadName.trim() }
-                : {}),
+              ...(i === 0 && newThreadName ? { thread_name: newThreadName } : {}),
             };
             res = await webhook(activeHook.url, {
               body: hookBody,
               method: 'POST',
-              threadId: (f.threadId || '').trim() || undefined,
+              threadId:
+                createdThreadId || (f.threadId || '').trim() || undefined,
               files: part.files,
             });
+            if (i === 0 && newThreadName && res?.channel_id) {
+              createdThreadId = res.channel_id;
+            }
+          } else if (i === 0 && newThreadName && isForum) {
+            setSendProgress('Creating forum post...');
+            const created = await createThread(cfg.token, channel, {
+              name: newThreadName,
+              isForum: true,
+              message: part.message,
+              files: part.files,
+            });
+            createdThreadId = created?.id || '';
+            res = {
+              id: created?.message?.id || created?.id,
+              channel_id: createdThreadId,
+            };
           } else {
-            const targetId = (f.threadId || '').trim() || channel;
+            const targetId = createdThreadId || (f.threadId || '').trim() || channel;
             res = await discord(
               cfg.token,
               `/channels/${targetId}/messages`,
@@ -585,17 +671,25 @@ export function Compose({
               part.files
             );
           }
+
           if (res?.id) {
+            const resolvedThreadId = createdThreadId || (f.threadId || '').trim() || '';
             sentEntries.push({
               id: res.id,
-              channel: res.channel_id || channel,
+              channel: res.channel_id || resolvedThreadId || channel,
               channelName: activeHook
-                ? `${activeHook.name} (${channelDisplay(list, res.channel_id || channel)})`
-                : channelDisplay(list, (f.threadId || '').trim() || channel),
+                ? `${activeHook.name} (${
+                    newThreadName
+                      ? `↳ ${newThreadName}`
+                      : channelDisplay(list, res.channel_id || channel)
+                  })`
+                : newThreadName
+                ? `↳ ${newThreadName}`
+                : channelDisplay(list, resolvedThreadId || channel),
               hook: !!activeHook,
               hookId: activeHook?.id || '',
               hookUrl: activeHook?.url || '',
-              threadId: (f.threadId || '').trim() || '',
+              threadId: resolvedThreadId,
               snippet: (part.message.content || '').slice(0, 90),
               time: Date.now(),
             });
@@ -611,6 +705,7 @@ export function Compose({
           const next = [...sentEntries, ...prev].slice(0, MAX_SENT_HISTORY);
           await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
         }
+        setBaselineSnapshot(formSnapshot);
         Alert.alert(
           'Sent',
           parts.length > 1 ? `Sent in ${parts.length} parts.` : 'Message sent to Discord.'
@@ -631,8 +726,8 @@ export function Compose({
       editing
         ? 'This replaces the message on Discord.'
         : parts.length > 1
-          ? `This posts ${parts.length} messages to Discord.`
-          : 'This posts the message to Discord.',
+        ? `This posts ${parts.length} messages to Discord.`
+        : 'This posts the message to Discord.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: action, onPress: performSend },
@@ -660,8 +755,8 @@ export function Compose({
     if (f.threadId) {
       const th = threadChannels.find((t) => t.id === f.threadId);
       bits.push(`Thread: ${th ? th.label : f.threadId}`);
-    } else if (f.threadName) {
-      bits.push(`New forum post: ${f.threadName}`);
+    } else if ((f.threadName || '').trim()) {
+      bits.push(`New thread: ${f.threadName.trim()}`);
     }
     return bits.length ? bits.join(' · ') : 'Thread / Webhook';
   }, [activeHook, f.threadId, f.threadName, threadChannels]);
@@ -674,8 +769,8 @@ export function Compose({
       ? 'Embed Editor'
       : 'Components V2'
     : editing
-      ? 'Editing Message'
-      : savedTitle || 'New Message';
+    ? 'Editing Message'
+    : savedTitle || 'New Message';
 
   const handleHeaderBack = () => {
     if (inLayoutEditor) {
@@ -684,8 +779,35 @@ export function Compose({
       setMode('Normal');
       return;
     }
+    if (isDirty) {
+      Alert.alert(
+        'Unsaved message',
+        'Do you want to save this message before leaving, or discard your changes?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Discard', style: 'destructive', onPress: onBackHome },
+          {
+            text: 'Save',
+            onPress: () => {
+              setSaveNameDraft(savedTitle);
+              setLeaveAfterSave(true);
+              setSaveModalOpen(true);
+            },
+          },
+        ]
+      );
+      return;
+    }
     onBackHome();
   };
+
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = handleHeaderBack;
+    return () => {
+      backHandlerRef.current = null;
+    };
+  });
 
   const contentKey = `${mode}-${inLayoutEditor ? type : 'main'}`;
 
@@ -952,7 +1074,10 @@ export function Compose({
                       backgroundColor: c.card,
                       borderWidth: 1,
                       borderColor:
-                        openOption === 'dest' || activeHook || f.threadId || f.threadName
+                        openOption === 'dest' ||
+                        activeHook ||
+                        f.threadId ||
+                        (f.threadName || '').trim()
                           ? c.accent
                           : c.border,
                       paddingHorizontal: 14,
@@ -962,7 +1087,9 @@ export function Compose({
                       justifyContent: 'space-between',
                     }}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}
+                    >
                       <Feather name="plus" size={16} color={c.accent} />
                       <Text numberOfLines={1} style={s.medium}>
                         {destSummary}
@@ -1000,22 +1127,15 @@ export function Compose({
                         title={
                           f.threadId
                             ? channelDisplay(threadChannels, f.threadId)
+                            : (f.threadName || '').trim()
+                            ? `New thread: ${f.threadName.trim()}`
                             : 'Select active thread...'
                         }
                         onPress={() => {
                           setPickerModal('thread');
                         }}
-                        style={{ justifyContent: 'space-between', marginBottom: 10 }}
+                        style={{ justifyContent: 'space-between' }}
                       />
-
-                      {activeHook ? (
-                        <Field
-                          label="Forum post title"
-                          value={f.threadName || ''}
-                          onChangeText={(v) => setF((old) => ({ ...old, threadName: v }))}
-                          placeholder="Creates a new forum thread when sending"
-                        />
-                      ) : null}
                     </View>
                   ) : null}
                 </View>
@@ -1125,7 +1245,9 @@ export function Compose({
                     style={[s.tile, (openOption === 'flags' || flagsActive) && s.tileActive]}
                   >
                     <Text style={s.medium}>Flags</Text>
-                    <Text style={[s.smallMedium, { color: flagsActive ? c.accent : c.muted }]}>
+                    <Text
+                      style={[s.smallMedium, { color: flagsActive ? c.accent : c.muted }]}
+                    >
                       {flagsActive ? 'On' : 'Off'}
                     </Text>
                   </PressScale>
@@ -1224,7 +1346,10 @@ export function Compose({
                           borderColor: c.border,
                         }}
                       >
-                        <Text numberOfLines={1} style={[s.text, { flex: 1, paddingRight: 8 }]}>
+                        <Text
+                          numberOfLines={1}
+                          style={[s.text, { flex: 1, paddingRight: 8 }]}
+                        >
                           {file.name}
                         </Text>
                         <Pressable
@@ -1314,6 +1439,7 @@ export function Compose({
               quiet
               title="Save"
               onPress={() => {
+                setLeaveAfterSave(false);
                 setSaveNameDraft(savedTitle);
                 setSaveModalOpen(true);
               }}
@@ -1352,8 +1478,19 @@ export function Compose({
         items={threadChannels}
         selectedId={f.threadId}
         allowClear
+        actionLabel="Create New Thread"
+        actionIcon="plus"
+        actionActive={!!(f.threadName || '').trim()}
+        actionSubtitle={
+          (f.threadName || '').trim() ? `New thread: ${f.threadName.trim()}` : ''
+        }
+        onAction={() => {
+          setPickerModal(null);
+          setThreadNameDraft(f.threadName || '');
+          setNewThreadModalOpen(true);
+        }}
         emptyText="No active threads cached."
-        onSelect={(id) => setF((old) => ({ ...old, threadId: id }))}
+        onSelect={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
         onClose={() => setPickerModal(null)}
       />
 
@@ -1375,10 +1512,57 @@ export function Compose({
         onClose={() => setPickerModal(null)}
       />
 
+      {/* Create New Thread Modal */}
+      <CenterModal
+        visible={newThreadModalOpen}
+        onClose={() => setNewThreadModalOpen(false)}
+        padding={20}
+      >
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 10 }]}>Create New Thread</Text>
+          <Field
+            label="Thread name"
+            value={threadNameDraft}
+            onChangeText={setThreadNameDraft}
+            maxLength={100}
+            placeholder="e.g. Patch Notes Discussion"
+          />
+          <Text style={[s.muted, { marginBottom: 10 }]}>
+            The thread will be created automatically when you tap Send.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                quiet
+                title="Cancel"
+                onPress={() => setNewThreadModalOpen(false)}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Set Thread"
+                disabled={!threadNameDraft.trim()}
+                onPress={() => {
+                  setF((old) => ({
+                    ...old,
+                    threadId: '',
+                    threadName: threadNameDraft.trim(),
+                  }));
+                  setNewThreadModalOpen(false);
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </CenterModal>
+
       {/* Save Message Title Modal */}
       <CenterModal
         visible={saveModalOpen}
-        onClose={() => setSaveModalOpen(false)}
+        onClose={() => {
+          setLeaveAfterSave(false);
+          setSaveModalOpen(false);
+        }}
         padding={20}
       >
         <View style={s.card}>
@@ -1391,7 +1575,14 @@ export function Compose({
           />
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
             <View style={{ flex: 1 }}>
-              <Button quiet title="Cancel" onPress={() => setSaveModalOpen(false)} />
+              <Button
+                quiet
+                title="Cancel"
+                onPress={() => {
+                  setLeaveAfterSave(false);
+                  setSaveModalOpen(false);
+                }}
+              />
             </View>
             <View style={{ flex: 1 }}>
               <Button title="Save" onPress={confirmSaveMessage} />
@@ -1471,6 +1662,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
           setCacheStats({
             channels: (saved.list || []).length,
             roles: (saved.roles || []).length,
+            emojis: (saved.emojis || []).length,
             members: (saved.members || []).length,
             time: saved.time || null,
           });
@@ -1506,18 +1698,20 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         list: res.list,
         roles: res.roles,
         members: res.members,
+        emojis: res.emojis,
         time: Date.now(),
       };
       await Cache.setItem('channels', JSON.stringify(payload));
       setCacheStats({
         channels: res.list.length,
         roles: res.roles.length,
+        emojis: res.emojis.length,
         members: res.members.length,
         time: payload.time,
       });
       Alert.alert(
         'Server Cache Updated',
-        `Cached ${res.list.length} channels/threads, ${res.roles.length} roles, and ${res.members.length} members.`
+        `Cached ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.emojis.length} emojis, and ${res.members.length} members.`
       );
     } catch (e) {
       Alert.alert('Cache Refresh Failed', e.message);
@@ -1628,11 +1822,11 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
           {cacheStats ? (
             <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
               Cached: {cacheStats.channels} channels/threads · {cacheStats.roles} roles ·{' '}
-              {cacheStats.members} members
+              {cacheStats.emojis} emojis · {cacheStats.members} members
             </Text>
           ) : (
             <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
-              Refreshes channels, threads, roles, and members in one step.
+              Refreshes channels, threads, roles, emojis, and members in one step.
             </Text>
           )}
         </Section>

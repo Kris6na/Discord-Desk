@@ -682,10 +682,18 @@ export function Section({ title, children, start, action }) {
           onPress={toggle}
           style={{
             flex: 1,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
             paddingVertical: 4,
           }}
         >
           <Text style={s.medium}>{title}</Text>
+          <Feather
+            name={open ? 'minus' : 'plus'}
+            size={16}
+            color={open ? c.accent : c.muted}
+          />
         </Pressable>
         {typeof action === 'function' ? action({ open, openSection }) : action || null}
       </View>

@@ -89,6 +89,61 @@ export async function discord(token, path, body, method, files) {
   return text ? JSON.parse(text) : {};
 }
 
+export async function createThread(
+  token,
+  channelId,
+  { name, isForum = false, isAnnouncement = false, message = null, files = [] }
+) {
+  const cleanName = (name || '').trim().slice(0, 100);
+  if (!cleanName) throw new Error('Enter a thread name.');
+  if (isForum) {
+    if (!files || !files.length) {
+      return discord(
+        token,
+        `/channels/${channelId}/threads`,
+        { name: cleanName, message },
+        'POST'
+      );
+    }
+    const form = new FormData();
+    const attachments = files.map((file, idx) => ({
+      id: idx,
+      filename: file.name,
+      ...(file.description ? { description: file.description } : {}),
+    }));
+    const payload = {
+      name: cleanName,
+      message: { ...(message || {}), attachments },
+    };
+    form.append('payload_json', JSON.stringify(payload));
+    files.forEach((file, idx) => {
+      form.append(`files[${idx}]`, {
+        uri: file.uri,
+        name: file.name,
+        type: file.mimeType || 'application/octet-stream',
+      });
+    });
+    const text = await call(`https://discord.com/api/v10/channels/${channelId}/threads`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bot ${token}`,
+        'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
+      },
+      body: form,
+    });
+    return text ? JSON.parse(text) : {};
+  }
+  return discord(
+    token,
+    `/channels/${channelId}/threads`,
+    {
+      name: cleanName,
+      type: isAnnouncement ? 10 : 11,
+    },
+    'POST'
+  );
+}
+
 export async function verifyBotToken(token) {
   const clean = (token || '').trim();
   if (!clean) throw new Error('Enter a bot token first.');
@@ -100,7 +155,7 @@ export async function fetchServerData(token) {
   if (!clean) throw new Error('Enter a bot token first.');
   const guilds = await discord(clean, '/users/@me/guilds');
   if (!Array.isArray(guilds) || !guilds.length) {
-    return { list: [], roles: [], members: [] };
+    return { list: [], roles: [], members: [], emojis: [] };
   }
 
   const results = new Array(guilds.length);
@@ -112,11 +167,12 @@ export async function fetchServerData(token) {
       const i = nextIdx;
       nextIdx += 1;
       const g = guilds[i];
-      const [chs, active, gRoles, gMembers] = await Promise.all([
+      const [chs, active, gRoles, gMembers, gEmojis] = await Promise.all([
         discord(clean, `/guilds/${g.id}/channels`).catch(() => []),
         discord(clean, `/guilds/${g.id}/threads/active`).catch(() => ({ threads: [] })),
         discord(clean, `/guilds/${g.id}/roles`).catch(() => []),
         discord(clean, `/guilds/${g.id}/members?limit=200`).catch(() => []),
+        discord(clean, `/guilds/${g.id}/emojis`).catch(() => []),
       ]);
 
       const list = [];
@@ -164,27 +220,44 @@ export async function fetchServerData(token) {
           guildId: g.id,
         }));
 
-      results[i] = { list, roles, members };
+      const emojis = (Array.isArray(gEmojis) ? gEmojis : [])
+        .filter((e) => e?.id && e?.name)
+        .map((e) => ({
+          id: e.id,
+          name: e.name,
+          animated: !!e.animated,
+          guild: g.name,
+          guildId: g.id,
+        }));
+
+      results[i] = { list, roles, members, emojis };
     }
   }
 
-  const workers = Array.from({ length: Math.min(CONCURRENCY, guilds.length) }, () => worker());
+  const workers = Array.from(
+    { length: Math.min(CONCURRENCY, guilds.length) },
+    () => worker()
+  );
   await Promise.all(workers);
 
   const list = [];
   const roles = [];
   const members = [];
+  const emojis = [];
   for (const r of results) {
     if (!r) continue;
     list.push(...r.list);
     roles.push(...r.roles);
     members.push(...r.members);
+    emojis.push(...r.emojis);
   }
-  return { list, roles, members };
+  return { list, roles, members, emojis };
 }
 
 export const isWebhook = (u) =>
-  /^https:\/\/(\w+\.)?discord(app)?\.com\/api\/(v\d+\/)?webhooks\/\d+\/[\w-]+$/.test(u || '');
+  /^https:\/\/(\w+\.)?discord(app)?\.com\/api\/(v\d+\/)?webhooks\/\d+\/[\w-]+$/.test(
+    u || ''
+  );
 
 export async function verifyWebhookUrl(url) {
   const clean = (url || '').trim();
@@ -195,7 +268,9 @@ export async function verifyWebhookUrl(url) {
 
 export async function webhook(url, { id, body, method, threadId, files }) {
   const path = id ? `${url}/messages/${id}` : url;
-  const query = `wait=true&with_components=true${threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''}`;
+  const query = `wait=true&with_components=true${
+    threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''
+  }`;
   const req = makeRequest(body, files);
   const text = await call(`${path}?${query}`, {
     method: method || 'POST',
@@ -218,7 +293,11 @@ export function editBody(m) {
 }
 
 const hex = (v) => parseInt((v || '4FB6A8').replace('#', ''), 16) || 0;
-const lines = (v) => (v || '').split('\n').map((x) => x.trim()).filter(Boolean);
+const lines = (v) =>
+  (v || '')
+    .split('\n')
+    .map((x) => x.trim())
+    .filter(Boolean);
 const media = (url) => (url ? { url: url.trim() } : undefined);
 
 const utf8Bytes = (str) => {
@@ -236,7 +315,7 @@ function findSplitIndex(slice, boundary) {
     if (p >= minIdx) return p + 2;
   }
   if (boundary === 'sentence') {
-    const m = [...slice.matchAll(/[.!?]+(?:[\x22')\]])*?(?:\s+|\n)/g)];
+    const m = [...slice.matchAll(/[.!?]+(?:["')\]])*?(?:\s+|\n)/g)];
     for (let i = m.length - 1; i >= 0; i -= 1) {
       const end = m[i].index + m[i][0].length;
       if (end >= minIdx) return end;
@@ -295,38 +374,64 @@ export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
   if (chunks.length > 1 && labelStyle !== 'none') {
     const total = chunks.length;
     return chunks.map((chunk, i) => {
-      const tag = labelStyle === 'word' ? `\n*(Part ${i + 1}/${total})*` : `\n*(${i + 1}/${total})*`;
-      const trimmed = chunk.length + tag.length > maxLen ? chunk.slice(0, maxLen - tag.length) : chunk;
+      const tag =
+        labelStyle === 'word'
+          ? `\n*(Part ${i + 1}/${total})*`
+          : `\n*(${i + 1}/${total})*`;
+      const trimmed =
+        chunk.length + tag.length > maxLen
+          ? chunk.slice(0, maxLen - tag.length)
+          : chunk;
       return trimmed + tag;
     });
   }
   return chunks;
 }
 
-function button(line) {
+function resolveEmoji(raw, emojis = []) {
+  const clean = (raw || '').trim();
+  if (!clean) return undefined;
+  const custom = clean.match(/^<(a?):(\w+):(\d+)>$/);
+  if (custom) {
+    return { animated: !!custom[1], name: custom[2], id: custom[3] };
+  }
+  const short = clean.match(/^:(\w+):$/);
+  if (short && Array.isArray(emojis) && emojis.length) {
+    const target = short[1].toLowerCase();
+    const hit = emojis.find((e) => (e.name || '').toLowerCase() === target);
+    if (hit) {
+      return { animated: !!hit.animated, name: hit.name, id: hit.id };
+    }
+  }
+  return { name: clean };
+}
+
+function button(line, emojis = []) {
   const [label, url = '', emoji] = line.split('|').map((x) => x.trim());
-  const m = emoji && emoji.match(/^<(a?):(\w+):(\d+)>$/);
   return {
     type: 2,
     style: 5,
     label: label || 'Open link',
     url,
-    emoji: m ? { animated: !!m[1], name: m[2], id: m[3] } : emoji ? { name: emoji } : undefined,
+    emoji: resolveEmoji(emoji, emojis),
   };
 }
 
-function block(b) {
+function block(b, emojis = []) {
   if (b.kind === 'Container') {
     return {
       type: 17,
       accent_color: b.color ? hex(b.color) : undefined,
       spoiler: !!b.spoiler,
-      components: (b.blocks || []).map(block),
+      components: (b.blocks || []).map((child) => block(child, emojis)),
     };
   }
-  if (b.kind === 'Separator') return { type: 14, divider: !!b.line, spacing: b.large ? 2 : 1 };
-  if (b.kind === 'Gallery') return { type: 12, items: lines(b.images).map((u) => ({ media: media(u) })) };
-  if (b.kind === 'Buttons') return { type: 1, components: lines(b.buttons).map(button) };
+  if (b.kind === 'Separator')
+    return { type: 14, divider: !!b.line, spacing: b.large ? 2 : 1 };
+  if (b.kind === 'Gallery')
+    return { type: 12, items: lines(b.images).map((u) => ({ media: media(u) })) };
+  if (b.kind === 'Buttons')
+    return { type: 1, components: lines(b.buttons).map((l) => button(l, emojis)) };
   const text = { type: 10, content: b.text || '' };
   if (!b.side) return text;
   const side =
@@ -334,7 +439,7 @@ function block(b) {
       ? b.thumb
         ? { type: 11, media: media(b.thumb) }
         : undefined
-      : lines(b.buttons).map(button)[0];
+      : lines(b.buttons).map((l) => button(l, emojis))[0];
   return { type: 9, components: [text], accessory: side };
 }
 
@@ -367,7 +472,9 @@ function embed(e) {
       value: x.value || '',
       inline: !!x.inline,
     })),
-    footer: e.footer ? { text: e.footer, icon_url: (e.footerIcon || '').trim() || undefined } : undefined,
+    footer: e.footer
+      ? { text: e.footer, icon_url: (e.footerIcon || '').trim() || undefined }
+      : undefined,
     timestamp: stamp(e.time),
   };
   return [main, ...images.slice(1, 4).map((u) => ({ url, image: media(u), fields: [] }))];
@@ -446,7 +553,7 @@ function assignFilesToMessages(messages, files) {
   });
 }
 
-export function buildMessage(type, f, mentions, files = []) {
+export function buildMessage(type, f, mentions, files = [], emojis = []) {
   const base = {
     allowed_mentions: { parse: mentions ? ['everyone', 'roles', 'users'] : [] },
     ...(files.length
@@ -461,13 +568,25 @@ export function buildMessage(type, f, mentions, files = []) {
   };
   const flags = (f.silent ? 4096 : 0) | (type === 'Plain' && f.noPreview ? 4 : 0);
   if (type === 'Plain') return { ...base, flags, content: f.body || '' };
-  if (type === 'Embed') return { ...base, flags, content: f.above || '', embeds: (f.embeds || []).flatMap(embed) };
-  return { ...base, flags: flags | 32768, components: (f.blocks || []).map(block) };
+  if (type === 'Embed')
+    return { ...base, flags, content: f.above || '', embeds: (f.embeds || []).flatMap(embed) };
+  return {
+    ...base,
+    flags: flags | 32768,
+    components: (f.blocks || []).map((b) => block(b, emojis)),
+  };
 }
 
-export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT_SPLIT) {
+export function buildMessages(
+  type,
+  f,
+  mentions,
+  files = [],
+  splitOpts = DEFAULT_SPLIT,
+  emojis = []
+) {
   if (!splitOpts?.enabled) {
-    return [{ message: buildMessage(type, f, mentions, files), files }];
+    return [{ message: buildMessage(type, f, mentions, files, emojis), files }];
   }
 
   const allowed_mentions = { parse: mentions ? ['everyone', 'roles', 'users'] : [] };
@@ -482,7 +601,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
   if (type === 'Embed') {
     const rawEmbeds = f.embeds || [];
     if (!rawEmbeds.length) {
-      return [{ message: buildMessage(type, f, mentions, files), files }];
+      return [{ message: buildMessage(type, f, mentions, files, emojis), files }];
     }
     const expandedEmbeds = [];
     for (const e of rawEmbeds) {
@@ -528,11 +647,17 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
 
     for (const em of expandedEmbeds) {
       const chars = embedChars(em);
-      if (currentEmbeds.length > 0 && (currentEmbeds.length >= 10 || currentChars + chars > 6000)) {
+      if (
+        currentEmbeds.length > 0 &&
+        (currentEmbeds.length >= 10 || currentChars + chars > 6000)
+      ) {
         msgs.push({
           allowed_mentions,
           flags: baseFlags,
-          content: msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0) ? firstAbove : '',
+          content:
+            msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0)
+              ? firstAbove
+              : '',
           embeds: currentEmbeds,
         });
         currentEmbeds = [];
@@ -546,7 +671,10 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
       msgs.push({
         allowed_mentions,
         flags: baseFlags,
-        content: msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0) ? firstAbove : '',
+        content:
+          msgs.length === (aboveChunks.length > 1 ? aboveChunks.length - 1 : 0)
+            ? firstAbove
+            : '',
         embeds: currentEmbeds,
       });
     }
@@ -556,7 +684,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
 
   const rawBlocks = f.blocks || [];
   if (!rawBlocks.length) {
-    return [{ message: buildMessage(type, f, mentions, files), files }];
+    return [{ message: buildMessage(type, f, mentions, files, emojis), files }];
   }
 
   const expandBlockList = (list) => {
@@ -565,7 +693,7 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
       if (b.kind === 'Container') {
         const innerExpanded = expandBlockList(b.blocks || []);
         if (!innerExpanded.length) {
-          out.push(block({ ...b, blocks: [] }));
+          out.push(block({ ...b, blocks: [] }, emojis));
           continue;
         }
         let group = [];
@@ -576,7 +704,9 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
           const m = componentMetrics(child);
           if (
             group.length > 0 &&
-            (cCount + m.count > 40 || cChars + m.chars > 4000 || cBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
+            (cCount + m.count > 40 ||
+              cChars + m.chars > 4000 ||
+              cBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
           ) {
             out.push({
               type: 17,
@@ -605,10 +735,15 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
       } else if ((!b.kind || b.kind === 'Text') && (b.text || '').length > 4000) {
         const textParts = splitText(b.text || '', 4000, splitOpts);
         textParts.forEach((partTxt, idx) => {
-          out.push(block(idx === 0 ? { ...b, text: partTxt } : { kind: 'Text', text: partTxt }));
+          out.push(
+            block(
+              idx === 0 ? { ...b, text: partTxt } : { kind: 'Text', text: partTxt },
+              emojis
+            )
+          );
         });
       } else {
-        out.push(block(b));
+        out.push(block(b, emojis));
       }
     }
     return out;
@@ -625,7 +760,9 @@ export function buildMessages(type, f, mentions, files = [], splitOpts = DEFAULT
     const m = componentMetrics(comp);
     if (
       bucket.length > 0 &&
-      (bCount + m.count > 40 || bChars + m.chars > 4000 || bBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
+      (bCount + m.count > 40 ||
+        bChars + m.chars > 4000 ||
+        bBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
     ) {
       msgs.push({ allowed_mentions, flags: baseFlags | 32768, components: bucket });
       bucket = [];
@@ -661,14 +798,33 @@ export function check(m, files = []) {
   if (m.embeds) {
     if (!m.embeds.length) return 'Add an embed.';
     if (m.embeds.length > 10) return 'Over 10 embeds (extra images count as embeds).';
-    if (m.embeds.some((e) => e.timestamp === 'invalid')) return 'Use YYYY-MM-DD hh:mm for timestamps.';
+    if (m.embeds.some((e) => e.timestamp === 'invalid'))
+      return 'Use YYYY-MM-DD hh:mm for timestamps.';
     let total = 0;
     for (const [n, e] of m.embeds.entries()) {
       const at = `Embed ${n + 1}: `;
-      if (!(e.title || e.description || e.author || e.footer || e.image || e.thumbnail || e.fields.length)) {
+      if (
+        !(
+          e.title ||
+          e.description ||
+          e.author ||
+          e.footer ||
+          e.image ||
+          e.thumbnail ||
+          e.fields.length
+        )
+      ) {
         return at + 'it is empty.';
       }
-      if (e.fields.some((x) => !x.name.trim() || !x.value.trim() || x.name.length > 256 || x.value.length > 1024)) {
+      if (
+        e.fields.some(
+          (x) =>
+            !x.name.trim() ||
+            !x.value.trim() ||
+            x.name.length > 256 ||
+            x.value.length > 1024
+        )
+      ) {
         return at + 'check field names and values.';
       }
       if ((e.title || '').length > 256 || (e.author?.name || '').length > 256) {
@@ -680,7 +836,12 @@ export function check(m, files = []) {
       if (!httpOnly(e.url) || !httpOnly(e.author?.url)) {
         return at + 'title and author links must start with http:// or https://.';
       }
-      const mediaUrls = [e.image?.url, e.thumbnail?.url, e.author?.icon_url, e.footer?.icon_url];
+      const mediaUrls = [
+        e.image?.url,
+        e.thumbnail?.url,
+        e.author?.icon_url,
+        e.footer?.icon_url,
+      ];
       if (!mediaUrls.every(web)) {
         return at + 'image links must start with http:// or attachment://.';
       }
@@ -713,9 +874,11 @@ export function check(m, files = []) {
       chars += p.content.length;
       if (!p.content.trim()) bad = 'A text block is empty.';
     }
-    if ((p.type === 17 || p.type === 1) && !p.components.length) bad = 'A container or button row is empty.';
+    if ((p.type === 17 || p.type === 1) && !p.components.length)
+      bad = 'A container or button row is empty.';
     if (p.type === 1 && p.components.length > 5) bad = 'Use 5 buttons or fewer per row.';
-    if (p.type === 12 && (!p.items.length || p.items.length > 10)) bad = 'A gallery needs 1 to 10 images.';
+    if (p.type === 12 && (!p.items.length || p.items.length > 10))
+      bad = 'A gallery needs 1 to 10 images.';
     if (p.type === 12 && !p.items.every((x) => web(x.media.url))) {
       bad = 'Image links must start with http:// or attachment://.';
     }
@@ -729,7 +892,8 @@ export function check(m, files = []) {
       bad = 'Check button links and labels.';
     }
     if (p.type === 9 && !p.accessory) bad = 'A side block needs a thumbnail or button.';
-    if (p.type === 11 && !web(p.media.url)) bad = 'Thumbnail links must start with http:// or attachment://.';
+    if (p.type === 11 && !web(p.media.url))
+      bad = 'Thumbnail links must start with http:// or attachment://.';
     if (p.type === 11) {
       const missing = checkAttachmentRef(p.media.url);
       if (missing) bad = missing;
@@ -738,12 +902,22 @@ export function check(m, files = []) {
     if (p.accessory) walk(p.accessory);
   };
   m.components.forEach(walk);
-  return bad || (count > 40 ? 'Over 40 components.' : chars > 4000 ? 'Over 4000 characters in total.' : '');
+  return (
+    bad ||
+    (count > 40
+      ? 'Over 40 components.'
+      : chars > 4000
+      ? 'Over 4000 characters in total.'
+      : '')
+  );
 }
 
 export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
   if (!parts || !parts.length) return 'Write a message or attach a file.';
-  const maxParts = Math.min(Math.max(1, splitOpts?.maxParts || 10), HARD_LIMITS.maxPartsCap);
+  const maxParts = Math.min(
+    Math.max(1, splitOpts?.maxParts || 10),
+    HARD_LIMITS.maxPartsCap
+  );
   if (parts.length > maxParts) {
     return `Needs ${parts.length} messages, which exceeds your ${maxParts}-message limit. Raise Max parts or shorten text.`;
   }
@@ -751,7 +925,10 @@ export function checkParts(parts, files = [], splitOpts = DEFAULT_SPLIT) {
     const m = p.message;
     const cLen = (m.content || '').length;
     const eLen = (m.embeds || []).reduce((s, e) => s + embedChars(e), 0);
-    const vLen = (m.components || []).reduce((s, comp) => s + componentMetrics(comp).chars, 0);
+    const vLen = (m.components || []).reduce(
+      (s, comp) => s + componentMetrics(comp).chars,
+      0
+    );
     return sum + cLen + eLen + vLen;
   }, 0);
   if (totalChars > HARD_LIMITS.maxTotalChars) {

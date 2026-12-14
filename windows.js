@@ -28,6 +28,11 @@ export function SearchablePickerModal({
   selectedId,
   emptyText = 'No items available.',
   allowClear = false,
+  actionLabel = '',
+  actionSubtitle = '',
+  actionIcon = 'plus',
+  actionActive = false,
+  onAction,
   onSelect,
   onClose,
 }) {
@@ -41,6 +46,7 @@ export function SearchablePickerModal({
           (it.guild || '').toLowerCase().includes(q)
       )
     : items || [];
+  const noneActive = !selectedId && !actionActive;
 
   return (
     <CenterModal visible={visible} onClose={onClose} padding={18}>
@@ -89,16 +95,54 @@ export function SearchablePickerModal({
                 borderRadius: 10,
                 paddingHorizontal: 12,
                 marginBottom: 6,
-                backgroundColor: !selectedId ? '#19292D' : c.bg,
+                backgroundColor: noneActive ? '#19292D' : c.bg,
                 borderWidth: 1,
-                borderColor: !selectedId ? c.accent : c.border,
+                borderColor: noneActive ? c.accent : c.border,
                 flexDirection: 'row',
                 alignItems: 'center',
                 justifyContent: 'space-between',
               }}
             >
               <Text style={[s.muted, { marginBottom: 0 }]}>None</Text>
-              {!selectedId ? <Feather name="check" size={16} color={c.accent} /> : null}
+              {noneActive ? <Feather name="check" size={16} color={c.accent} /> : null}
+            </Pressable>
+          ) : null}
+
+          {actionLabel && onAction ? (
+            <Pressable
+              onPress={() => {
+                setQuery('');
+                onAction();
+              }}
+              style={{
+                minHeight: BTN_HEIGHT,
+                borderRadius: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                marginBottom: 6,
+                backgroundColor: actionActive ? '#19292D' : c.cardAlt,
+                borderWidth: 1,
+                borderColor: actionActive ? c.accent : c.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                <Feather name={actionIcon} size={16} color={c.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
+                    {actionLabel}
+                  </Text>
+                  {actionSubtitle ? (
+                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                      {actionSubtitle}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+              {actionActive ? <Feather name="check" size={16} color={c.accent} /> : null}
             </Pressable>
           ) : null}
 

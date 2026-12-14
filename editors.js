@@ -8,12 +8,7 @@ import ColorField from './color';
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
 const input = (obj, set) => (k, label, extra) => (
-  <Field
-    label={label}
-    value={obj[k] || ''}
-    onChangeText={(v) => set(k, v)}
-    {...extra}
-  />
+  <Field label={label} value={obj[k] || ''} onChangeText={(v) => set(k, v)} {...extra} />
 );
 
 const ToggleRow = ({ label, value, onValueChange }) => (
@@ -42,14 +37,8 @@ const ToggleRow = ({ label, value, onValueChange }) => (
 
 const long = { multiline: true, autoCapitalize: 'sentences' };
 
-const QUICK_EMOJIS = [
-  '😀', '🎉', '🔥', '⭐', '❤️', '👍', '✅',
-  '⚡', '🔗', '📢', '📌', '🎁', '🚀', '💡',
-  '🎮', '🎵', '💬', '🛡️', '💎', '✨', '🔔',
-  '📅', '📝', '🏆', '👀', '🙌', '🤝', 'ℹ️',
-];
-
-const isCustomEmoji = (v) => /^<a?:\w+:\d+>$/.test((v || '').trim());
+const isCustomOrShortcodeEmoji = (v) =>
+  /^<a?:\w+:\d+>$/.test((v || '').trim()) || /^:\w+:$/.test((v || '').trim());
 
 function parseButtonRows(raw, max) {
   const lines = String(raw || '')
@@ -139,7 +128,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
         const hasUrl = !!row.url.trim();
         const urlInvalid = hasUrl && !/^https?:\/\//i.test(row.url.trim());
         const hasEmoji = !!row.emoji.trim();
-        const showStandardEmoji = hasEmoji && !isCustomEmoji(row.emoji);
+        const showStandardEmoji = hasEmoji && !isCustomOrShortcodeEmoji(row.emoji);
 
         return (
           <View key={row.id} style={{ marginBottom: 8 }}>
@@ -324,7 +313,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               </View>
             ) : null}
 
-            {/* Compact Inline Discord Emoji Window (inside button section) */}
+            {/* Inline Emoji Panel (matches Link panel) */}
             {isEmojiOpen ? (
               <View
                 style={{
@@ -339,100 +328,45 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 <View
                   style={{
                     flexDirection: 'row',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    rowGap: 6,
-                    marginBottom: 8,
+                    alignItems: 'center',
+                    backgroundColor: c.bg,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    borderRadius: 8,
+                    paddingHorizontal: 10,
+                    minHeight: 38,
+                    gap: 8,
                   }}
                 >
-                  {QUICK_EMOJIS.map((em) => {
-                    const selected = row.emoji.trim() === em;
-                    return (
-                      <Pressable
-                        key={em}
-                        onPress={() => {
-                          updateRow(row.id, { emoji: em });
-                          togglePanel(row.id, 'emoji');
-                        }}
-                        style={{
-                          width: '13.5%',
-                          height: 34,
-                          borderRadius: 8,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          backgroundColor: selected ? '#19292D' : c.bg,
-                          borderWidth: 1,
-                          borderColor: selected ? c.accent : c.border,
-                        }}
-                      >
-                        <Text style={{ fontSize: 16 }}>{em}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View
+                  <Feather name="smile" size={14} color={c.muted} />
+                  <TextInput
+                    value={row.emoji}
+                    onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
+                    placeholder="Emoji, :name:, or <:name:id>"
+                    placeholderTextColor={c.muted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
                     style={{
                       flex: 1,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      backgroundColor: c.bg,
-                      borderWidth: 1,
-                      borderColor: c.border,
-                      borderRadius: 8,
-                      paddingHorizontal: 10,
-                      height: 36,
+                      fontFamily: FONT.regular,
+                      fontSize: SIZE.small,
+                      color: c.text,
+                      paddingVertical: 8,
                     }}
-                  >
-                    <TextInput
-                      value={row.emoji}
-                      onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
-                      placeholder="Emoji or <:name:id>"
-                      placeholderTextColor={c.muted}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      style={{
-                        flex: 1,
-                        fontFamily: FONT.regular,
-                        fontSize: SIZE.small,
-                        color: c.text,
-                        paddingVertical: 0,
-                      }}
-                    />
-                  </View>
-
+                  />
                   {hasEmoji ? (
                     <Pressable
+                      accessibilityLabel="Clear emoji"
                       onPress={() => updateRow(row.id, { emoji: '' })}
-                      style={{
-                        height: 36,
-                        paddingHorizontal: 10,
-                        borderRadius: 8,
-                        backgroundColor: c.bg,
-                        borderWidth: 1,
-                        borderColor: c.border,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
+                      style={{ padding: 4 }}
                     >
-                      <Text style={[s.smallMedium, { color: c.muted }]}>Clear</Text>
+                      <Feather name="x" size={14} color={c.muted} />
                     </Pressable>
                   ) : null}
-
                   <Pressable
-                    accessibilityLabel="Close emoji window"
+                    accessibilityLabel="Close emoji input"
                     onPress={() => togglePanel(row.id, 'emoji')}
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: 8,
-                      backgroundColor: '#19292D',
-                      borderWidth: 1,
-                      borderColor: c.accent,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
+                    style={{ padding: 4 }}
                   >
                     <Feather name="check" size={15} color={c.accent} />
                   </Pressable>
@@ -506,32 +440,15 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               {f('url', 'Title link')}
               <ColorField value={e.color} onChange={(v) => set('color', v)} />
             </Section>
-            <Section
-              title="Fields"
-              action={({ openSection }) =>
-                fieldList.length < 25 ? (
-                  <Button
-                    compact
-                    quiet
-                    icon="plus"
-                    title="Add"
-                    onPress={() => {
-                      openSection();
-                      easeLayout();
-                      set('fields', [...fieldList, { id: uid() }]);
-                    }}
-                    style={{ height: 32, paddingHorizontal: 10 }}
-                  />
-                ) : null
-              }
-            >
+            <Section title="Fields">
               <List
                 items={fieldList}
                 onChange={(v) => set('fields', v)}
                 name="Field"
                 max={25}
                 adds={[['Field', {}]]}
-                hideAdd
+                addButtonLabel="Add new field"
+                addButtonIcon={null}
                 render={(x, put) => (
                   <View>
                     {input(x, put)('name', 'Name', { maxLength: 256 })}

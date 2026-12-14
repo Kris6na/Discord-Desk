@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   ScrollView,
   View,
@@ -30,10 +30,7 @@ function mergeCfg(secretsObj, prefsObj) {
     ...(prefsObj || {}),
     ...(secretsObj || {}),
   };
-  merged.split = {
-    ...DEFAULT_SPLIT,
-    ...(prefsObj?.split || {}),
-  };
+  merged.split = { ...DEFAULT_SPLIT, ...(prefsObj?.split || {}) };
   return merged;
 }
 
@@ -49,6 +46,7 @@ export default function App() {
   const [cfg, setCfg] = useState(null);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [initialLoad, setInitialLoad] = useState(null);
+  const composeBackRef = useRef(null);
 
   const [savedItems, setSavedItems] = useState([]);
   const [sentHistory, setSentHistory] = useState([]);
@@ -117,6 +115,10 @@ export default function App() {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (page === 'compose' && composeBackRef.current) {
+        composeBackRef.current();
+        return true;
+      }
       if (page !== 'home') {
         goHome();
         return true;
@@ -308,6 +310,7 @@ export default function App() {
                 onBackHome={goHome}
                 initialLoad={initialLoad}
                 onClearInitialLoad={() => setInitialLoad(null)}
+                backHandlerRef={composeBackRef}
               />
             ) : null}
 
