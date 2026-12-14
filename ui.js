@@ -889,7 +889,13 @@ export function Section({ title, children, start, action }) {
     }
   };
   return (
-    <View style={s.card}>
+    <View
+      style={{
+        borderTopWidth: 1,
+        borderColor: c.border,
+        paddingVertical: 10,
+      }}
+    >
       <View
         style={{
           flexDirection: 'row',
@@ -915,5 +921,106 @@ export function Section({ title, children, start, action }) {
       </View>
       {open ? <View style={{ marginTop: 10 }}>{children}</View> : null}
     </View>
+  );
+}
+
+let dialogListener = null;
+
+export function showAlert(title, message = '', buttons = null) {
+  const normalizedButtons =
+    Array.isArray(buttons) && buttons.length
+      ? buttons
+      : [{ text: 'OK' }];
+  if (dialogListener) {
+    dialogListener({
+      title: title || '',
+      message: message || '',
+      buttons: normalizedButtons,
+    });
+  }
+}
+
+export function AppDialogHost() {
+  const [dialog, setDialog] = useState(null);
+
+  useEffect(() => {
+    dialogListener = (next) => setDialog(next);
+    return () => {
+      if (dialogListener) dialogListener = null;
+    };
+  }, []);
+
+  const dismiss = () => {
+    const cancelBtn = dialog?.buttons?.find((b) => b.style === 'cancel');
+    setDialog(null);
+    if (cancelBtn?.onPress) cancelBtn.onPress();
+  };
+
+  const handlePress = (btn) => {
+    setDialog(null);
+    if (btn?.onPress) {
+      setTimeout(() => btn.onPress(), 20);
+    }
+  };
+
+  const btns = dialog?.buttons || [];
+
+  return (
+    <CenterModal visible={!!dialog} onClose={dismiss} padding={22}>
+      {dialog ? (
+        <View
+          style={{
+            backgroundColor: c.card,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: c.border,
+            overflow: 'hidden',
+          }}
+        >
+          <View style={{ padding: 18 }}>
+            {dialog.title ? (
+              <Text style={[s.title, { marginBottom: dialog.message ? 8 : 0 }]}>
+                {dialog.title}
+              </Text>
+            ) : null}
+            {dialog.message ? (
+              <Text style={[s.text, { color: c.muted, lineHeight: 20 }]}>
+                {dialog.message}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={s.divider} />
+
+          <View
+            style={{
+              flexDirection: btns.length > 2 ? 'column' : 'row',
+              padding: 12,
+              gap: 8,
+            }}
+          >
+            {btns.map((btn, idx) => {
+              const isCancel = btn.style === 'cancel';
+              const isDestructive = btn.style === 'destructive';
+              const isPrimary =
+                !isCancel &&
+                !isDestructive &&
+                (btns.length === 1 || idx === btns.length - 1);
+              return (
+                <View key={`${btn.text || 'btn'}-${idx}`} style={btns.length <= 2 ? { flex: 1 } : null}>
+                  <Button
+                    compact
+                    quiet={!isPrimary && !isDestructive}
+                    danger={isDestructive}
+                    title={btn.text || 'OK'}
+                    onPress={() => handlePress(btn)}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ) : null}
+    </CenterModal>
   );
 }

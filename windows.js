@@ -59,7 +59,7 @@ export function channelDisplay(list, id) {
   return hit ? hit.label || hit.name : `Channel (${id})`;
 }
 
-const SINGLE_ENTRY_HEIGHT = 76;
+const MODAL_MIN_HEIGHT = 300;
 
 function PickerOptionList({
   items,
@@ -68,42 +68,50 @@ function PickerOptionList({
   allowClear = false,
   actionLabel = '',
   actionSubtitle = '',
-  actionIcon = 'plus',
   actionActive = false,
   onAction,
   onSelect,
   onCloseAfterSelect = true,
   onClose,
+  maxHeight = 360,
 }) {
   const listItems = items || [];
-  const singleEntry = listItems.length === 1 && !allowClear && !actionLabel;
-  const rowMinHeight = singleEntry ? SINGLE_ENTRY_HEIGHT : BTN_HEIGHT;
   const noneActive = !selectedId && !actionActive;
 
+  const uniqueGroups = new Set(listItems.map((it) => it.group).filter(Boolean));
+  const showGroups = uniqueGroups.size > 1;
   let lastGroup = null;
+  let rowIndex = 0;
 
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 460 }}>
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      style={{
+        maxHeight,
+        borderTopWidth: 1,
+        borderBottomWidth: 1,
+        borderColor: c.border,
+      }}
+    >
       {allowClear ? (
         <Pressable
           onPress={() => {
             onSelect('');
             if (onCloseAfterSelect) onClose?.();
           }}
-          style={{
-            minHeight: rowMinHeight,
-            borderRadius: 10,
-            paddingHorizontal: 12,
-            marginBottom: 6,
-            backgroundColor: noneActive ? '#132927' : c.cardAlt,
-            borderWidth: noneActive ? 1 : 0,
-            borderColor: c.accent,
+          style={({ pressed }) => ({
+            minHeight: BTN_HEIGHT,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderTopWidth: rowIndex++ === 0 ? 0 : 1,
+            borderColor: c.border,
+            backgroundColor: noneActive ? '#132927' : pressed ? c.cardAlt : 'transparent',
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-          }}
+          })}
         >
-          <Text style={[s.muted, { marginBottom: 0 }]}>None</Text>
+          <Text style={[s.medium, { color: noneActive ? c.accent : c.muted }]}>None</Text>
           {noneActive ? <Feather name="check" size={16} color={c.accent} /> : null}
         </Pressable>
       ) : null}
@@ -113,109 +121,95 @@ function PickerOptionList({
           onPress={() => {
             onAction();
           }}
-          style={{
-            minHeight: rowMinHeight,
-            borderRadius: 10,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            marginBottom: 6,
-            backgroundColor: actionActive ? '#132927' : c.cardAlt,
-            borderWidth: 1,
-            borderColor: actionActive ? c.accent : c.border,
+          style={({ pressed }) => ({
+            minHeight: BTN_HEIGHT,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            borderTopWidth: rowIndex++ === 0 ? 0 : 1,
+            borderColor: c.border,
+            backgroundColor: actionActive ? '#132927' : pressed ? c.cardAlt : 'transparent',
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 8,
-          }}
+          })}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-            <Feather name={actionIcon} size={16} color={c.accent} />
-            <View style={{ flex: 1 }}>
-              <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
-                {actionLabel}
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
+              + {actionLabel}
+            </Text>
+            {actionSubtitle ? (
+              <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                {actionSubtitle}
               </Text>
-              {actionSubtitle ? (
-                <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                  {actionSubtitle}
-                </Text>
-              ) : null}
-            </View>
+            ) : null}
           </View>
           {actionActive ? <Feather name="check" size={16} color={c.accent} /> : null}
         </Pressable>
       ) : null}
 
       {listItems.length === 0 ? (
-        <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>
+        <Text style={[s.muted, { paddingVertical: 24, textAlign: 'center' }]}>
           {emptyText}
         </Text>
       ) : (
         listItems.map((item) => {
           const active = item.id === selectedId;
-          const showGroup = item.group && item.group !== lastGroup;
+          const showGroup = showGroups && item.group && item.group !== lastGroup;
           if (item.group) lastGroup = item.group;
           const validAvatar =
             typeof item.avatarUrl === 'string' && /^https?:\/\/\S+$/.test(item.avatarUrl);
+          const isFirstRow = rowIndex++ === 0;
           return (
             <View key={item.id}>
               {showGroup ? (
-                <Text
-                  style={[
-                    s.smallMedium,
-                    {
-                      color: c.muted,
-                      textTransform: 'uppercase',
-                      letterSpacing: 0.6,
-                      marginTop: 6,
-                      marginBottom: 6,
-                    },
-                  ]}
+                <View
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingTop: isFirstRow ? 8 : 12,
+                    paddingBottom: 6,
+                    borderTopWidth: isFirstRow ? 0 : 1,
+                    borderColor: c.border,
+                    backgroundColor: c.bg,
+                  }}
                 >
-                  {item.group}
-                </Text>
+                  <Text
+                    style={[
+                      s.smallMedium,
+                      {
+                        color: c.muted,
+                        textTransform: 'uppercase',
+                        letterSpacing: 0.6,
+                      },
+                    ]}
+                  >
+                    {item.group}
+                  </Text>
+                </View>
               ) : null}
               <Pressable
                 onPress={() => {
                   onSelect(item.id);
                   if (onCloseAfterSelect) onClose?.();
                 }}
-                style={{
-                  minHeight: rowMinHeight,
-                  borderRadius: 10,
-                  paddingHorizontal: 12,
-                  paddingVertical: singleEntry ? 14 : 8,
-                  marginBottom: 6,
-                  backgroundColor: active ? '#132927' : c.cardAlt,
-                  borderWidth: active ? 1 : 0,
-                  borderColor: c.accent,
+                style={({ pressed }) => ({
+                  minHeight: BTN_HEIGHT,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  borderTopWidth: isFirstRow && !showGroup ? 0 : 1,
+                  borderColor: c.border,
+                  backgroundColor: active ? '#132927' : pressed ? c.cardAlt : 'transparent',
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 10,
-                }}
+                })}
               >
                 {validAvatar ? (
                   <Image
                     source={{ uri: item.avatarUrl }}
                     style={{ width: 28, height: 28, borderRadius: 14 }}
                   />
-                ) : item.icon ? (
-                  <View
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 14,
-                      backgroundColor: active ? '#132927' : c.cardAlt,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Feather
-                      name={item.icon}
-                      size={14}
-                      color={active ? c.accent : c.muted}
-                    />
-                  </View>
                 ) : null}
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -264,7 +258,6 @@ export function SearchablePickerModal({
   allowClear = false,
   actionLabel = '',
   actionSubtitle = '',
-  actionIcon = 'plus',
   actionActive = false,
   onAction,
   onSelect,
@@ -276,7 +269,10 @@ export function SearchablePickerModal({
         style={{
           backgroundColor: c.card,
           borderRadius: 18,
+          borderWidth: 1,
+          borderColor: c.border,
           padding: 16,
+          minHeight: MODAL_MIN_HEIGHT,
           maxHeight: '88%',
         }}
       >
@@ -301,7 +297,6 @@ export function SearchablePickerModal({
           allowClear={allowClear}
           actionLabel={actionLabel}
           actionSubtitle={actionSubtitle}
-          actionIcon={actionIcon}
           actionActive={actionActive}
           onAction={onAction}
           onSelect={onSelect}
@@ -317,12 +312,15 @@ export function DestinationThreePanelModal({
   visible,
   servers = [],
   selectedServerId = '',
+  selectedServerName = '',
   serverEmptyText = 'No servers available.',
   channels = [],
   selectedChannelId = '',
+  selectedChannelName = '',
   channelEmptyText = 'No channels available.',
   threads = [],
   selectedThreadId = '',
+  selectedThreadName = '',
   threadName = '',
   threadEmptyText = 'No threads available.',
   onSelectServer,
@@ -331,12 +329,96 @@ export function DestinationThreePanelModal({
   onCreateThread,
   onClose,
 }) {
-  const [panel, setPanel] = useState('server'); // 'server' | 'channel' | 'thread'
+  const defaultSection =
+    servers.length > 1 && !selectedServerId ? 'server' : 'channel';
+  const [openSection, setOpenSection] = useState(defaultSection);
 
-  const panels = [
-    { key: 'server', label: 'Server', icon: 'server' },
-    { key: 'channel', label: 'Channel', icon: 'hash' },
-    { key: 'thread', label: 'Thread', icon: 'corner-down-right' },
+  const toggleSection = (key) => {
+    setOpenSection((prev) => (prev === key ? '' : key));
+  };
+
+  const serverValue =
+    selectedServerName ||
+    servers.find((x) => x.id === selectedServerId)?.name ||
+    '';
+  const channelValue =
+    selectedChannelName ||
+    channels.find((x) => x.id === selectedChannelId)?.name ||
+    '';
+  const threadValue =
+    selectedThreadName ||
+    ((threadName || '').trim() ? (threadName || '').trim() : '') ||
+    threads.find((x) => x.id === selectedThreadId)?.name ||
+    '';
+
+  const sections = [
+    {
+      key: 'server',
+      title: 'Select server',
+      value: serverValue,
+      render: () => (
+        <PickerOptionList
+          items={servers}
+          selectedId={selectedServerId}
+          emptyText={serverEmptyText}
+          onSelect={(id) => {
+            onSelectServer?.(id);
+            setOpenSection('channel');
+          }}
+          onCloseAfterSelect={false}
+          onClose={onClose}
+          maxHeight={220}
+        />
+      ),
+    },
+    {
+      key: 'channel',
+      title: 'Select channel',
+      value: channelValue,
+      render: () => (
+        <PickerOptionList
+          items={channels}
+          selectedId={selectedChannelId}
+          emptyText={channelEmptyText}
+          onSelect={(id) => {
+            onSelectChannel?.(id);
+            setOpenSection('');
+          }}
+          onCloseAfterSelect={false}
+          onClose={onClose}
+          maxHeight={240}
+        />
+      ),
+    },
+    {
+      key: 'thread',
+      title: 'Select thread (optional)',
+      value: threadValue || 'None',
+      render: () => (
+        <PickerOptionList
+          items={threads}
+          selectedId={selectedThreadId}
+          emptyText={threadEmptyText}
+          allowClear
+          actionLabel="Create New Thread"
+          actionActive={!!(threadName || '').trim()}
+          actionSubtitle={
+            (threadName || '').trim() ? (threadName || '').trim() : ''
+          }
+          onAction={() => {
+            onClose?.();
+            onCreateThread?.();
+          }}
+          onSelect={(id) => {
+            onSelectThread?.(id);
+            setOpenSection('');
+          }}
+          onCloseAfterSelect={false}
+          onClose={onClose}
+          maxHeight={240}
+        />
+      ),
+    },
   ];
 
   return (
@@ -345,7 +427,10 @@ export function DestinationThreePanelModal({
         style={{
           backgroundColor: c.card,
           borderRadius: 18,
+          borderWidth: 1,
+          borderColor: c.border,
           padding: 16,
+          minHeight: 340,
           maxHeight: '88%',
         }}
       >
@@ -363,90 +448,74 @@ export function DestinationThreePanelModal({
           </Pressable>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
-          {panels.map((p) => {
-            const active = panel === p.key;
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          style={{
+            borderTopWidth: 1,
+            borderBottomWidth: 1,
+            borderColor: c.border,
+          }}
+        >
+          {sections.map((sec, idx) => {
+            const isOpen = openSection === sec.key;
             return (
-              <Pressable
-                key={p.key}
-                onPress={() => setPanel(p.key)}
+              <View
+                key={sec.key}
                 style={{
-                  flex: 1,
-                  height: 36,
-                  borderRadius: 10,
-                  backgroundColor: active ? '#132927' : c.cardAlt,
-                  borderWidth: 1,
-                  borderColor: active ? c.accent : c.border,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 6,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderColor: c.border,
                 }}
               >
-                <Feather name={p.icon} size={13} color={active ? c.accent : c.muted} />
-                <Text
-                  numberOfLines={1}
-                  style={[s.smallMedium, { color: active ? c.accent : c.text }]}
+                <Pressable
+                  onPress={() => toggleSection(sec.key)}
+                  style={({ pressed }) => ({
+                    minHeight: BTN_HEIGHT,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    backgroundColor: pressed ? c.cardAlt : 'transparent',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  })}
                 >
-                  {p.label}
-                </Text>
-              </Pressable>
+                  <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={s.medium}>
+                      {sec.title}
+                    </Text>
+                    {sec.value ? (
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          s.small,
+                          {
+                            color: sec.value === 'None' ? c.muted : c.accent,
+                            marginTop: 2,
+                          },
+                        ]}
+                      >
+                        {sec.value}
+                      </Text>
+                    ) : null}
+                  </View>
+                  <Feather
+                    name={isOpen ? 'chevron-up' : 'chevron-down'}
+                    size={16}
+                    color={isOpen ? c.accent : c.muted}
+                  />
+                </Pressable>
+
+                {isOpen ? (
+                  <View style={{ paddingBottom: 8 }}>{sec.render()}</View>
+                ) : null}
+              </View>
             );
           })}
+        </ScrollView>
+
+        <View style={{ marginTop: 12 }}>
+          <Button compact title="Done" onPress={onClose} />
         </View>
-
-        {panel === 'server' ? (
-          <PickerOptionList
-            items={servers}
-            selectedId={selectedServerId}
-            emptyText={serverEmptyText}
-            onSelect={(id) => {
-              onSelectServer?.(id);
-              setPanel('channel');
-            }}
-            onCloseAfterSelect={false}
-            onClose={onClose}
-          />
-        ) : null}
-
-        {panel === 'channel' ? (
-          <PickerOptionList
-            items={channels}
-            selectedId={selectedChannelId}
-            emptyText={channelEmptyText}
-            onSelect={(id) => {
-              onSelectChannel?.(id);
-              setPanel('thread');
-            }}
-            onCloseAfterSelect={false}
-            onClose={onClose}
-          />
-        ) : null}
-
-        {panel === 'thread' ? (
-          <PickerOptionList
-            items={threads}
-            selectedId={selectedThreadId}
-            emptyText={threadEmptyText}
-            allowClear
-            actionLabel="Create New Thread"
-            actionIcon="plus"
-            actionActive={!!(threadName || '').trim()}
-            actionSubtitle={
-              (threadName || '').trim() ? `New thread: ${(threadName || '').trim()}` : ''
-            }
-            onAction={() => {
-              onClose?.();
-              onCreateThread?.();
-            }}
-            onSelect={(id) => {
-              onSelectThread?.(id);
-              onClose?.();
-            }}
-            onCloseAfterSelect
-            onClose={onClose}
-          />
-        ) : null}
       </View>
     </CenterModal>
   );

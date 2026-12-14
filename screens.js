@@ -39,6 +39,7 @@ import {
   FONT,
   SIZE,
   BTN_HEIGHT,
+  showAlert,
 } from './ui';
 import {
   SuggestionsProvider,
@@ -405,7 +406,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           map.set(item.guildId, {
             id: item.guildId,
             name: item.guild || `Server (${item.guildId})`,
-            icon: 'server',
           });
         }
       }
@@ -415,7 +415,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return added.map((sItem) => ({
       id: sItem.id,
       name: sItem.name || `Server (${sItem.id})`,
-      icon: 'server',
     }));
   }, [senderKind, activeBot, list]);
 
@@ -708,14 +707,14 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       if (editing) {
         const wasV2 = editing.parsedType === 'Components';
         if (wasV2 && converted.type !== 'Components') {
-          Alert.alert(
+          showAlert(
             'Cannot change mode',
             'Components V2 messages cannot be changed to Plain/Embed while editing.'
           );
           return;
         }
         if (!wasV2 && converted.type === 'Components') {
-          Alert.alert(
+          showAlert(
             'Cannot change mode',
             'Existing messages cannot be converted to Components V2 while editing.'
           );
@@ -737,9 +736,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       setJsonRedoStack([]);
       setSlideDir(-1);
       setMode('Normal');
-      Alert.alert('JSON Applied', 'Message fields updated from JSON.');
+      showAlert('JSON Applied', 'Message fields updated from JSON.');
     } catch (e) {
-      Alert.alert('Invalid JSON', e.message);
+      showAlert('Invalid JSON', e.message);
     }
   };
 
@@ -749,7 +748,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       count = parseDiscohookJson(jsonText).length;
     } catch {}
     if (count < 2) return applyJson();
-    Alert.alert(
+    showAlert(
       `${count} messages found`,
       'The editor holds one message. Applying keeps only the first.',
       [
@@ -776,7 +775,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     try {
       await Share.share({ message: jsonText });
     } catch (e) {
-      Alert.alert('Export failed', e.message);
+      showAlert('Export failed', e.message);
     }
   };
 
@@ -789,7 +788,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       setImportDraft('');
       setImportModalOpen(false);
     } catch {
-      Alert.alert('Invalid JSON', 'Check for missing brackets or quotes.');
+      showAlert('Invalid JSON', 'Check for missing brackets or quotes.');
     }
   };
 
@@ -891,7 +890,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     };
 
     if (type === 'Embed' && hasEmbedContent(f)) {
-      Alert.alert(
+      showAlert(
         'Reset embed fields?',
         `Switching to ${nextType} will clear your current embed fields.`,
         [
@@ -903,7 +902,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
 
     if (type === 'Components' && hasBlockContent(f)) {
-      Alert.alert(
+      showAlert(
         'Reset component blocks?',
         `Switching to ${nextType} will clear your current Components V2 blocks.`,
         [
@@ -921,7 +920,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setAttachSheetOpen(false);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Permission needed', 'Allow photo library access to attach images.');
+      showAlert('Permission needed', 'Allow photo library access to attach images.');
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -1022,10 +1021,10 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       if (shouldLeave && leaveCb) {
         leaveCb();
       } else {
-        Alert.alert('Saved', `"${title}" saved to Saved Messages.`);
+        showAlert('Saved', `"${title}" saved to Saved Messages.`);
       }
     } catch (e) {
-      Alert.alert('Save failed', e.message);
+      showAlert('Save failed', e.message);
     }
   };
 
@@ -1040,7 +1039,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const performSend = async () => {
     if (!hasDestination) return;
     if (validationErr) {
-      Alert.alert('Check message', validationErr);
+      showAlert('Check message', validationErr);
       return;
     }
 
@@ -1052,7 +1051,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         : activeBot?.token) || '';
 
     if (senderKind !== 'webhook' && !editing?.hook && !activeToken.trim()) {
-      Alert.alert('Bot token needed', 'Add a bot token in Credentials first.');
+      showAlert('Bot token needed', 'Add a bot token in Credentials first.');
       return;
     }
 
@@ -1079,7 +1078,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           );
         }
         setBaselineSnapshot(formSnapshot);
-        Alert.alert('Updated', 'Message updated on Discord.');
+        showAlert('Updated', 'Message updated on Discord.');
         setEditing(null);
       } else {
         const newThreadName = (f.threadName || '').trim();
@@ -1190,13 +1189,13 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
         }
         setBaselineSnapshot(formSnapshot);
-        Alert.alert(
+        showAlert(
           'Sent',
           parts.length > 1 ? `Sent in ${parts.length} parts.` : 'Message sent to Discord.'
         );
       }
     } catch (e) {
-      Alert.alert('Send failed', e.message);
+      showAlert('Send failed', e.message);
     } finally {
       setBusy(false);
       setSendProgress('');
@@ -1205,7 +1204,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const handleSendPress = () => {
     const action = editing ? 'Update' : 'Send';
-    Alert.alert(
+    showAlert(
       `${action} message?`,
       editing
         ? 'This replaces the message on Discord.'
@@ -1435,19 +1434,24 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         visible={pickerModal === 'to'}
         servers={servers}
         selectedServerId={activeGuildId}
+        selectedServerName={activeGuildId ? selectedServerLabel : ''}
         serverEmptyText="No servers added for this bot. Add servers in Credentials."
         channels={filteredChannels.map((ch) => ({
           ...ch,
           name: ch.label || ch.name,
-          subtitle: !guildId ? ch.guild : '',
+          subtitle: '',
         }))}
         selectedChannelId={channel}
+        selectedChannelName={channel ? selectedChannelLabel : ''}
         channelEmptyText="No channels cached for this server. Tap Fetch in Credentials."
         threads={filteredThreads.map((th) => ({
           ...th,
           name: th.label || th.name,
-          subtitle: th.guild || '',
+          subtitle: '',
         }))}
+        selectedThreadName={
+          f.threadId || (f.threadName || '').trim() ? selectedThreadLabel : ''
+        }
         selectedThreadId={f.threadId}
         threadName={f.threadName || ''}
         threadEmptyText="No active threads cached."
@@ -1907,7 +1911,7 @@ export function Compose({ navigation, route }) {
       Keyboard.dismiss();
       if (!isDirty || allowLeaveRef.current) return;
       e.preventDefault();
-      Alert.alert(
+      showAlert(
         'Unsaved message',
         'Do you want to save this message before leaving, or discard your changes?',
         [
@@ -2258,19 +2262,6 @@ export function Compose({ navigation, route }) {
                     }}
                   >
                     <Text style={[s.smallMedium, { color: c.muted, width: 38 }]}>To</Text>
-                    <Feather
-                      name={
-                        f.threadId || (f.threadName || '').trim()
-                          ? 'corner-down-right'
-                          : 'hash'
-                      }
-                      size={15}
-                      color={
-                        channel || f.threadId || (f.threadName || '').trim()
-                          ? c.accent
-                          : c.muted
-                      }
-                    />
                     <Text
                       numberOfLines={1}
                       style={[
@@ -2829,7 +2820,7 @@ export function Credentials({ cfg, save, navigation }) {
     };
     setD(cleaned);
     await save?.(cleaned, { silent: !successMsg });
-    if (successMsg) Alert.alert('Updated', successMsg);
+    if (successMsg) showAlert('Updated', successMsg);
   };
 
   const persistHooksAndDefault = async (nextHooks, nextDefault) => {
@@ -2846,11 +2837,11 @@ export function Credentials({ cfg, save, navigation }) {
   const addBot = async () => {
     const cleanToken = botTokenDraft.trim();
     if (!cleanToken) {
-      Alert.alert('Bot token needed', 'Paste a Discord bot token first.');
+      showAlert('Bot token needed', 'Paste a Discord bot token first.');
       return;
     }
     if ((d.bots || []).some((b) => (b.token || '').trim() === cleanToken)) {
-      Alert.alert('Already added', 'This bot is already in your list.');
+      showAlert('Already added', 'This bot is already in your list.');
       return;
     }
     setAddingBot(true);
@@ -2877,14 +2868,14 @@ export function Credentials({ cfg, save, navigation }) {
       setAddBotOpen(false);
       await persistBotsAndDefault(nextBots, nextDefault);
     } catch (e) {
-      Alert.alert('Invalid bot token', e.message);
+      showAlert('Invalid bot token', e.message);
     } finally {
       setAddingBot(false);
     }
   };
 
   const removeBot = (botItem) => {
-    Alert.alert(
+    showAlert(
       'Remove bot?',
       `Remove "${botItem.name}" and clear its cached servers?`,
       [
@@ -2922,7 +2913,7 @@ export function Credentials({ cfg, save, navigation }) {
       setAvailableGuilds(guilds);
       setGuildPickerBot(botItem);
     } catch (e) {
-      Alert.alert('Could not fetch servers', e.message);
+      showAlert('Could not fetch servers', e.message);
     } finally {
       setLoadingGuildsBotId('');
     }
@@ -2967,12 +2958,12 @@ export function Credentials({ cfg, save, navigation }) {
           syncedAt: res.time,
         },
       }));
-      Alert.alert(
+      showAlert(
         'Server Fetched',
         `Cached ${res.list.length} channels/threads, ${res.roles.length} roles, and ${res.emojis.length} emojis for ${srv.name}.`
       );
     } catch (e) {
-      Alert.alert('Fetch Failed', e.message);
+      showAlert('Fetch Failed', e.message);
     } finally {
       setFetchingKey('');
     }
@@ -2981,7 +2972,7 @@ export function Credentials({ cfg, save, navigation }) {
   const confirmFetchGuild = (botItem, srv) => {
     const key = `${botItem.id}:${srv.id}`;
     const alreadyCached = !!guildStats[key]?.syncedAt;
-    Alert.alert(
+    showAlert(
       alreadyCached ? 'Fetch server again?' : 'Fetch server data?',
       alreadyCached
         ? `Fetch channels, threads, roles, members, and emojis again for "${srv.name}"?`
@@ -2994,7 +2985,7 @@ export function Credentials({ cfg, save, navigation }) {
   };
 
   const confirmRemoveGuild = (botItem, srv) => {
-    Alert.alert(
+    showAlert(
       'Remove server?',
       `Remove "${srv.name}" from ${botItem.name} and clear its cached data?`,
       [
@@ -3029,11 +3020,11 @@ export function Credentials({ cfg, save, navigation }) {
     const cleanUrl = hookUrl.trim();
     const label = hookName.trim();
     if (!label || !cleanUrl) {
-      Alert.alert('Missing fields', 'Enter both a webhook name and URL.');
+      showAlert('Missing fields', 'Enter both a webhook name and URL.');
       return;
     }
     if (!isWebhook(cleanUrl)) {
-      Alert.alert('Invalid URL', 'Enter a valid Discord webhook URL.');
+      showAlert('Invalid URL', 'Enter a valid Discord webhook URL.');
       return;
     }
     setAddingHook(true);
@@ -3070,7 +3061,7 @@ export function Credentials({ cfg, save, navigation }) {
   };
 
   const removeWebhook = (hookItem) => {
-    Alert.alert(
+    showAlert(
       'Remove webhook?',
       `Remove "${hookItem.name}"?`,
       [
@@ -3652,7 +3643,7 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
       Keyboard.dismiss();
       if (!isDirty || allowLeaveRef.current) return;
       e.preventDefault();
-      Alert.alert(
+      showAlert(
         'Discard unsaved changes?',
         'You have unsaved changes in Settings.',
         [

@@ -708,7 +708,7 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
   );
 }
 
-const ROW = 38;
+const ROW = 44;
 const MAX_ROWS = 4;
 
 // Floating list above the cursor line. Must be the last child of a
@@ -773,6 +773,7 @@ export function SuggestionsPopup({ onTouch }) {
             inverted
             data={ctx.items}
             keyboardShouldPersistTaps="always"
+            ItemSeparatorComponent={() => <View style={s.divider} />}
             renderItem={({ item }) => (
               <Pressable
                 onPress={() => ctx.applySuggestion(item)}
@@ -781,23 +782,19 @@ export function SuggestionsPopup({ onTouch }) {
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 8,
-                  paddingHorizontal: 12,
+                  paddingHorizontal: 14,
                   backgroundColor: pressed ? '#19292D' : 'transparent',
                 })}
               >
                 {item.emojiUrl ? (
                   <Image source={{ uri: item.emojiUrl }} style={{ width: 20, height: 20 }} />
-                ) : (
-                  <Feather
-                    name={item.icon || 'hash'}
-                    size={15}
-                    color={item.isCustomTimePicker ? c.accent : c.muted}
-                  />
-                )}
+                ) : null}
                 <Title item={item} query={ctx.triggerInfo.query} />
-                <Text numberOfLines={1} style={[s.muted, { flex: 1, marginBottom: 0 }]}>
-                  {item.subtitle}
-                </Text>
+                {item.subtitle ? (
+                  <Text numberOfLines={1} style={[s.muted, { flex: 1, marginBottom: 0 }]}>
+                    {item.subtitle}
+                  </Text>
+                ) : null}
               </Pressable>
             )}
           />

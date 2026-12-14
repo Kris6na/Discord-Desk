@@ -21,7 +21,7 @@ import { useUpdater } from './updates';
 import { SavedMessagesWindow, EditHistoryWindow, getBots } from './windows';
 import { fromMessage } from './load';
 import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
-import { c, s, BTN_HEIGHT, PressScale } from './ui';
+import { c, s, BTN_HEIGHT, PressScale, showAlert, AppDialogHost } from './ui';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
@@ -179,7 +179,7 @@ export default function App() {
       token: primaryToken,
     });
     if (!silent) {
-      Alert.alert('Saved', 'Settings saved.');
+      showAlert('Saved', 'Settings saved.');
     }
   };
 
@@ -198,12 +198,12 @@ export default function App() {
 
   const handlePickSentHistory = async (item, navigation) => {
     if (item.hook && !item.hookUrl) {
-      Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
+      showAlert('Webhook missing', 'This message no longer has a saved webhook URL.');
       return;
     }
     const botToken = resolveTokenForItem(cfg, item);
     if (!item.hook && !botToken) {
-      Alert.alert('Bot token needed', 'Add a bot token in Credentials first.');
+      showAlert('Bot token needed', 'Add a bot token in Credentials first.');
       return;
     }
     setLoadingHistoryId(item.id);
@@ -242,7 +242,7 @@ export default function App() {
         },
       });
     } catch (e) {
-      Alert.alert('Could not load message', e.message);
+      showAlert('Could not load message', e.message);
     } finally {
       setLoadingHistoryId('');
     }
@@ -275,9 +275,9 @@ export default function App() {
     } catch (e) {
       if (/unknown message/i.test(e.message)) {
         await forget();
-        Alert.alert('Already deleted', 'This message is no longer on Discord.');
+        showAlert('Already deleted', 'This message is no longer on Discord.');
       } else {
-        Alert.alert('Could not delete message', e.message);
+        showAlert('Could not delete message', e.message);
       }
     } finally {
       setLoadingHistoryId('');
@@ -286,15 +286,15 @@ export default function App() {
 
   const handleDeleteSent = (item) => {
     if (item.hook && !item.hookUrl) {
-      Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
+      showAlert('Webhook missing', 'This message no longer has a saved webhook URL.');
       return;
     }
     const botToken = resolveTokenForItem(cfg, item);
     if (!item.hook && !botToken) {
-      Alert.alert('Bot token needed', 'Add a bot token in Credentials first.');
+      showAlert('Bot token needed', 'Add a bot token in Credentials first.');
       return;
     }
-    Alert.alert(
+    showAlert(
       'Delete message?',
       `This permanently deletes it from ${item.channelName || 'Discord'}.\n\n${item.snippet || ''}`,
       [
@@ -575,6 +575,7 @@ export default function App() {
             </NavigationContainer>
           </ComposeProvider>
         </KeyboardAvoidingView>
+        <AppDialogHost />
       </SafeAreaView>
     </SafeAreaProvider>
   );

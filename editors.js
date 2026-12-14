@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, Text, Switch, TextInput, Pressable } from 'react-native';
+import { View, Text, Switch, TextInput, Pressable, ScrollView } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Field, Button, Section, SegmentedTabs, easeLayout, s, c, FONT, SIZE } from './ui';
+import { Field, Button, Section, SegmentedTabs, CenterModal, easeLayout, s, c, FONT, SIZE, BTN_HEIGHT } from './ui';
 import { SuggestTextInput } from './suggestions';
 import List from './list';
 import ColorField from './color';
@@ -395,23 +395,109 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
   );
 }
 
-function AttachmentChips({ imageFiles, label, onPick }) {
-  if (!imageFiles.length) return null;
+function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false }) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+
   return (
-    <View style={{ marginBottom: 8 }}>
-      <Text style={s.muted}>{label}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {imageFiles.map((file) => (
-          <Button
-            compact
-            key={file.id}
-            quiet
-            icon="paperclip"
-            title={file.name}
-            onPress={() => onPick(`attachment://${file.name}`)}
-          />
-        ))}
+    <View>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 4,
+          gap: 8,
+        }}
+      >
+        <Text style={[s.muted, { marginBottom: 0 }]}>{label}</Text>
+        {imageFiles.length > 0 ? (
+          <Pressable
+            onPress={() => setPickerOpen(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 9,
+              paddingVertical: 3,
+              borderRadius: 999,
+              backgroundColor: c.cardAlt,
+              borderWidth: 1,
+              borderColor: c.border,
+            }}
+          >
+            <Feather name="paperclip" size={12} color={c.accent} />
+            <Text style={[s.smallMedium, { color: c.accent }]}>Attached</Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      <Field
+        value={value || ''}
+        onChangeText={onChangeText}
+        multiline={multiline}
+      />
+
+      <CenterModal visible={pickerOpen} onClose={() => setPickerOpen(false)} padding={16}>
+        <View
+          style={{
+            backgroundColor: c.card,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: c.border,
+            padding: 16,
+            minHeight: 280,
+            maxHeight: '80%',
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 12,
+            }}
+          >
+            <Text style={s.title}>Attached Images</Text>
+            <Pressable onPress={() => setPickerOpen(false)} style={{ padding: 6 }}>
+              <Feather name="x" size={20} color={c.muted} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            style={{
+              borderTopWidth: 1,
+              borderBottomWidth: 1,
+              borderColor: c.border,
+            }}
+          >
+            {imageFiles.map((file, idx) => (
+              <Pressable
+                key={file.id}
+                onPress={() => {
+                  onPickAttachment(`attachment://${file.name}`);
+                  setPickerOpen(false);
+                }}
+                style={({ pressed }) => ({
+                  minHeight: BTN_HEIGHT,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderColor: c.border,
+                  backgroundColor: pressed ? c.cardAlt : 'transparent',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                })}
+              >
+                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                  {file.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </CenterModal>
     </View>
   );
 }
@@ -471,20 +557,23 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 )}
               />
             </Section>
-            <Section title="Images" start={imageFiles.length > 0}>
-              {f('images', 'Image URLs', { multiline: true })}
-              <AttachmentChips
+            <Section title="Images">
+              <ImageUrlField
+                label="Image URLs"
+                value={e.images || ''}
+                onChangeText={(v) => set('images', v)}
+                multiline
                 imageFiles={imageFiles}
-                label="Attached photos"
-                onPick={(ref) =>
+                onPickAttachment={(ref) =>
                   set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)
                 }
               />
-              {f('thumb', 'Thumbnail URL')}
-              <AttachmentChips
+              <ImageUrlField
+                label="Thumbnail URL"
+                value={e.thumb || ''}
+                onChangeText={(v) => set('thumb', v)}
                 imageFiles={imageFiles}
-                label="Attached photos"
-                onPick={(ref) => set('thumb', ref)}
+                onPickAttachment={(ref) => set('thumb', ref)}
               />
             </Section>
             <Section title="Footer">
@@ -584,11 +673,13 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
         if (x.kind === 'Gallery') {
           return (
             <View>
-              {f('images', 'Image URLs', { multiline: true })}
-              <AttachmentChips
+              <ImageUrlField
+                label="Image URLs"
+                value={x.images || ''}
+                onChangeText={(v) => put('images', v)}
+                multiline
                 imageFiles={imageFiles}
-                label="Attached photos"
-                onPick={(ref) =>
+                onPickAttachment={(ref) =>
                   put('images', x.images ? `${x.images.trim()}\n${ref}` : ref)
                 }
               />
@@ -641,14 +732,13 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
               style={{ marginBottom: 10 }}
             />
             {x.side === 'thumb' && (
-              <>
-                {f('thumb', 'Thumbnail URL')}
-                <AttachmentChips
-                  imageFiles={imageFiles}
-                  label="Attached photos"
-                  onPick={(ref) => put('thumb', ref)}
-                />
-              </>
+              <ImageUrlField
+                label="Thumbnail URL"
+                value={x.thumb || ''}
+                onChangeText={(v) => put('thumb', v)}
+                imageFiles={imageFiles}
+                onPickAttachment={(ref) => put('thumb', ref)}
+              />
             )}
             {x.side === 'button' && (
               <LinkButtonsEditor
