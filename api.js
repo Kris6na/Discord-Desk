@@ -1,12 +1,19 @@
 export const MAX_SPLIT_PARTS = 10;
 
 export const DEFAULT_SPLIT = {
-  enabled: false,
+  enabled: true,
   boundary: 'paragraph',
   label: 'none',
   maxParts: MAX_SPLIT_PARTS,
   delayMs: 1200,
 };
+
+export const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function isCacheStale(syncedAt, maxAgeMs = CACHE_MAX_AGE_MS) {
+  if (!syncedAt || typeof syncedAt !== 'number') return true;
+  return Date.now() - syncedAt > maxAgeMs;
+}
 
 export const HARD_LIMITS = {
   maxTotalChars: 100000,

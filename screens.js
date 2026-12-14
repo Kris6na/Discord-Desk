@@ -51,6 +51,7 @@ import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
 import {
   SearchablePickerModal,
+  DestinationThreePanelModal,
   getBots,
   getWebhooks,
   getDefaultSender,
@@ -69,6 +70,8 @@ import {
   isWebhook,
   DEFAULT_CFG,
   DEFAULT_SPLIT,
+  CACHE_MAX_AGE_MS,
+  isCacheStale,
   HARD_LIMITS,
   MAX_SPLIT_PARTS,
   sleep,
@@ -233,7 +236,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [f, setF] = useState(() => defaultFormFromCfg(cfg));
   const [files, setFiles] = useState([]);
   const [mentions, setMentions] = useState(false);
-  const [splitEnabled, setSplitEnabled] = useState(false);
+  const [splitEnabled, setSplitEnabled] = useState(true);
   const [busy, setBusy] = useState(false);
   const [sendProgress, setSendProgress] = useState('');
 
@@ -369,7 +372,28 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   }, []);
 
   useEffect(() => {
-    loadAddedServersCache(cacheBot);
+    let active = true;
+    (async () => {
+      await loadAddedServersCache(cacheBot);
+      if (!active || !cacheBot?.token) return;
+      const addedServers = Array.isArray(cacheBot.servers) ? cacheBot.servers : [];
+      for (const srv of addedServers) {
+        try {
+          const raw = await Cache.getItem(botGuildCacheKey(cacheBot.id, srv.id));
+          const parsed = raw ? JSON.parse(raw) : null;
+          if (!parsed || isCacheStale(parsed.time, CACHE_MAX_AGE_MS)) {
+            const fresh = await fetchSingleGuildData(cacheBot.token, srv);
+            await Cache.setItem(botGuildCacheKey(cacheBot.id, srv.id), JSON.stringify(fresh));
+          }
+        } catch {}
+      }
+      if (active) {
+        await loadAddedServersCache(cacheBot);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [cacheBot, loadAddedServersCache]);
 
   // Servers available in Compose come strictly from the bot's added servers in Credentials
@@ -444,7 +468,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         setF(defaultFormFromCfg(cfg));
         setFiles([]);
         setMentions(false);
-        setSplitEnabled(false);
+        setSplitEnabled(true);
         setGuildId('');
         setChannel('');
         setEditing(null);
@@ -1255,6 +1279,33 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return 'No thread';
   }, [f.threadId, f.threadName, threadChannels]);
 
+  const collapsedToLabel = useMemo(() => {
+    if (f.threadId) {
+      const th = threadChannels.find((t) => t.id === f.threadId);
+      return th ? th.label || th.name : `Thread (${f.threadId})`;
+    }
+    if ((f.threadName || '').trim()) {
+      return f.threadName.trim();
+    }
+    const targetCh = channel || activeHook?.channelId || '';
+    if (targetCh) {
+      const hit = list.find((x) => x.id === targetCh);
+      if (hit) return hit.label || hit.name;
+      if (editing?.channelName) return editing.channelName;
+      return `Channel (${targetCh})`;
+    }
+    return selectedChannelLabel;
+  }, [
+    f.threadId,
+    f.threadName,
+    threadChannels,
+    channel,
+    activeHook,
+    list,
+    editing,
+    selectedChannelLabel,
+  ]);
+
   const fromPickerItems = useMemo(() => {
     const def = getDefaultSender(cfg);
     const botItems = bots.map((b) => ({
@@ -1363,6 +1414,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     selectedServerLabel,
     selectedChannelLabel,
     selectedThreadLabel,
+    collapsedToLabel,
   };
 
   return (
@@ -1379,64 +1431,44 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setPickerModal(null)}
       />
 
-      <SearchablePickerModal
-        visible={pickerModal === 'server'}
-        title="Select Server"
-        items={servers}
-        selectedId={activeGuildId}
-        emptyText="No servers added for this bot. Add servers in Credentials."
-        onSelect={(id) => {
+      <DestinationThreePanelModal
+        visible={pickerModal === 'to'}
+        servers={servers}
+        selectedServerId={activeGuildId}
+        serverEmptyText="No servers added for this bot. Add servers in Credentials."
+        channels={filteredChannels.map((ch) => ({
+          ...ch,
+          name: ch.label || ch.name,
+          subtitle: !guildId ? ch.guild : '',
+        }))}
+        selectedChannelId={channel}
+        channelEmptyText="No channels cached for this server. Tap Fetch in Credentials."
+        threads={filteredThreads.map((th) => ({
+          ...th,
+          name: th.label || th.name,
+          subtitle: th.guild || '',
+        }))}
+        selectedThreadId={f.threadId}
+        threadName={f.threadName || ''}
+        threadEmptyText="No active threads cached."
+        onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
             setChannel('');
             setF((old) => ({ ...old, threadId: '', threadName: '' }));
           }
         }}
-        onClose={() => setPickerModal(null)}
-      />
-
-      <SearchablePickerModal
-        visible={pickerModal === 'channel'}
-        title="Select Channel"
-        items={filteredChannels.map((ch) => ({
-          ...ch,
-          name: ch.label || ch.name,
-          subtitle: !guildId ? ch.guild : '',
-        }))}
-        selectedId={channel}
-        emptyText="No channels cached for this server. Tap Fetch in Credentials."
-        onSelect={(id) => {
+        onSelectChannel={(id) => {
           const hit = textChannels.find((x) => x.id === id);
           if (hit?.guildId) setGuildId(hit.guildId);
           setChannel(id);
           setF((old) => ({ ...old, threadId: '', threadName: '' }));
         }}
-        onClose={() => setPickerModal(null)}
-      />
-
-      <SearchablePickerModal
-        visible={pickerModal === 'thread'}
-        title="Select Thread"
-        items={filteredThreads.map((th) => ({
-          ...th,
-          name: th.label || th.name,
-          subtitle: th.guild || '',
-        }))}
-        selectedId={f.threadId}
-        allowClear
-        actionLabel="Create New Thread"
-        actionIcon="plus"
-        actionActive={!!(f.threadName || '').trim()}
-        actionSubtitle={
-          (f.threadName || '').trim() ? `New thread: ${f.threadName.trim()}` : ''
-        }
-        onAction={() => {
-          setPickerModal(null);
+        onSelectThread={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
+        onCreateThread={() => {
           setThreadNameDraft(f.threadName || '');
           setNewThreadModalOpen(true);
         }}
-        emptyText="No active threads cached."
-        onSelect={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
         onClose={() => setPickerModal(null)}
       />
 
@@ -1824,6 +1856,7 @@ export function Compose({ navigation, route }) {
     selectedServerLabel,
     selectedChannelLabel,
     selectedThreadLabel,
+    collapsedToLabel,
   } = useCompose();
 
   const lastLoadKeyRef = useRef(null);
@@ -2017,7 +2050,7 @@ export function Compose({ navigation, route }) {
     >
       <View style={{ flex: 1 }}>
         {/* Fixed Top Bar */}
-        <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
+        <View style={{ paddingHorizontal: 18, paddingTop: 4 }}>
           <View
             style={{
               flexDirection: 'row',
@@ -2208,190 +2241,57 @@ export function Compose({ navigation, route }) {
                   ) : null}
                 </View>
 
-                {/* 2. To: Grouped Destination Card with 1px Hairline Dividers */}
-                <View
-                  style={{
-                    backgroundColor: c.card,
-                    borderRadius: 16,
-                    marginBottom: 12,
-                    overflow: 'hidden',
-                    opacity: editing ? 0.55 : 1,
-                  }}
-                >
-                  {isWebhookSender ? (
-                    <View>
-                      <View
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 11,
-                        }}
-                      >
-                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
-                          To (Webhook Destination)
-                        </Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Feather name="hash" size={15} color={c.accent} />
-                          <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
-                            {selectedChannelLabel}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <View style={s.divider} />
-
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('thread')}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 11,
-                        }}
-                      >
-                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
-                          Thread
-                        </Text>
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                          }}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                            <Feather
-                              name="corner-down-right"
-                              size={15}
-                              color={
-                                f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
-                              }
-                            />
-                            <Text
-                              numberOfLines={1}
-                              style={[
-                                s.text,
-                                {
-                                  flex: 1,
-                                  color:
-                                    f.threadId || (f.threadName || '').trim()
-                                      ? c.text
-                                      : c.muted,
-                                },
-                              ]}
-                            >
-                              {selectedThreadLabel}
-                            </Text>
-                          </View>
-                          <Feather name="chevron-down" size={16} color={c.muted} />
-                        </View>
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View>
-                      {/* Row 1: To (Server) */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('server')}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 11,
-                        }}
-                      >
-                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>To</Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Feather
-                            name="server"
-                            size={15}
-                            color={activeGuildId ? c.accent : c.muted}
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              s.text,
-                              { flex: 1, color: activeGuildId ? c.text : c.muted },
-                            ]}
-                          >
-                            {selectedServerLabel}
-                          </Text>
-                          <Feather name="chevron-down" size={16} color={c.muted} />
-                        </View>
-                      </Pressable>
-
-                      <View style={s.divider} />
-
-                      {/* Row 2: Channel */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('channel')}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 11,
-                        }}
-                      >
-                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
-                          Channel
-                        </Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Feather
-                            name="hash"
-                            size={15}
-                            color={channel ? c.accent : c.muted}
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              s.text,
-                              { flex: 1, color: channel ? c.text : c.muted },
-                            ]}
-                          >
-                            {selectedChannelLabel}
-                          </Text>
-                          <Feather name="chevron-down" size={16} color={c.muted} />
-                        </View>
-                      </Pressable>
-
-                      <View style={s.divider} />
-
-                      {/* Row 3: Thread */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('thread')}
-                        style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 11,
-                        }}
-                      >
-                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
-                          Thread
-                        </Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Feather
-                            name="corner-down-right"
-                            size={15}
-                            color={
-                              f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
-                            }
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              s.text,
-                              {
-                                flex: 1,
-                                color:
-                                  f.threadId || (f.threadName || '').trim()
-                                    ? c.text
-                                    : c.muted,
-                              },
-                            ]}
-                          >
-                            {selectedThreadLabel}
-                          </Text>
-                          <Feather name="chevron-down" size={16} color={c.muted} />
-                        </View>
-                      </Pressable>
-                    </View>
-                  )}
+                {/* 2. To: Compact Row Matching From Height */}
+                <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
+                  <Pressable
+                    disabled={!!editing}
+                    onPress={() => setPickerModal('to')}
+                    style={{
+                      minHeight: 54,
+                      borderRadius: 16,
+                      backgroundColor: c.card,
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <Text style={[s.smallMedium, { color: c.muted, width: 38 }]}>To</Text>
+                    <Feather
+                      name={
+                        f.threadId || (f.threadName || '').trim()
+                          ? 'corner-down-right'
+                          : 'hash'
+                      }
+                      size={15}
+                      color={
+                        channel || f.threadId || (f.threadName || '').trim()
+                          ? c.accent
+                          : c.muted
+                      }
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.medium,
+                        {
+                          flex: 1,
+                          color:
+                            channel || f.threadId || (f.threadName || '').trim()
+                              ? c.text
+                              : c.muted,
+                        },
+                      ]}
+                    >
+                      {collapsedToLabel}
+                    </Text>
+                    <Feather
+                      name={editing ? 'lock' : 'chevron-down'}
+                      size={16}
+                      color={c.muted}
+                    />
+                  </Pressable>
                 </View>
 
                 {/* 3. Message Card + Docked 1-Row Tool Strip with Mentions, Silent & No Preview */}
@@ -2581,7 +2481,136 @@ export function Compose({ navigation, route }) {
                   </View>
                 ) : null}
 
-                {/* 4. Pill Action & Auto-Split Controls */}
+                {/* 4A. Dedicated Attachment Row Above Embed & Components */}
+                <View style={{ marginBottom: 12 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      backgroundColor: c.card,
+                      borderWidth: 1,
+                      borderColor: files.length > 0 ? c.accent : c.border,
+                      borderRadius: 14,
+                      paddingHorizontal: 14,
+                      height: 42,
+                    }}
+                  >
+                    <Pressable
+                      onPress={() => {
+                        if (files.length > 0) {
+                          easeLayout();
+                          setAttachmentsOpen((v) => !v);
+                        }
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        flex: 1,
+                      }}
+                    >
+                      <Feather
+                        name="paperclip"
+                        size={14}
+                        color={files.length > 0 ? c.accent : c.muted}
+                      />
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          s.smallMedium,
+                          { color: files.length > 0 ? c.accent : c.text },
+                        ]}
+                      >
+                        {files.length > 0 ? `Attachments (${files.length})` : 'Attachments'}
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityLabel="Add attachment"
+                      disabled={files.length >= 10}
+                      onPress={pickFiles}
+                      hitSlop={8}
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 999,
+                        backgroundColor: '#132927',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: files.length >= 10 ? 0.38 : 1,
+                      }}
+                    >
+                      <Feather name="plus" size={15} color={c.accent} />
+                    </Pressable>
+                  </View>
+
+                  {showAttachmentsCard && files.length > 0 ? (
+                    <View
+                      style={{
+                        marginTop: 6,
+                        marginLeft: 18,
+                        paddingLeft: 12,
+                        borderLeftWidth: 1,
+                        borderColor: c.border,
+                      }}
+                    >
+                      {files.map((file, fIdx) => (
+                        <View
+                          key={file.id}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            paddingVertical: 7,
+                            borderTopWidth: fIdx === 0 ? 0 : 1,
+                            borderColor: c.border,
+                          }}
+                        >
+                          <Feather
+                            name={file.isImage ? 'image' : 'file'}
+                            size={14}
+                            color={file.spoiler ? c.accent : c.muted}
+                          />
+                          <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
+                            {file.name}
+                          </Text>
+                          <Pressable
+                            accessibilityLabel="Mark as spoiler"
+                            onPress={() => toggleFileSpoiler(file.id)}
+                            hitSlop={6}
+                            style={{
+                              padding: 5,
+                              borderRadius: 999,
+                              backgroundColor: file.spoiler ? '#132927' : c.cardAlt,
+                            }}
+                          >
+                            <Feather
+                              name={file.spoiler ? 'eye-off' : 'eye'}
+                              size={14}
+                              color={file.spoiler ? c.accent : c.muted}
+                            />
+                          </Pressable>
+                          <Pressable
+                            accessibilityLabel="Remove attachment"
+                            onPress={() => removeFile(file.id)}
+                            hitSlop={6}
+                            style={{
+                              padding: 5,
+                              borderRadius: 999,
+                              backgroundColor: c.cardAlt,
+                            }}
+                          >
+                            <Feather name="x" size={14} color={c.muted} />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* 4B. Embed & Components Controls */}
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
                   <PressScale
                     containerStyle={{ flex: 1 }}
@@ -2648,173 +2677,7 @@ export function Compose({ navigation, route }) {
                       Components
                     </Text>
                   </PressScale>
-
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    onPress={() => {
-                      if (files.length === 0) {
-                        setAttachSheetOpen(true);
-                      } else {
-                        easeLayout();
-                        setAttachmentsOpen((v) => !v);
-                      }
-                    }}
-                    style={[
-                      s.tile,
-                      {
-                        height: 40,
-                        paddingHorizontal: 10,
-                        justifyContent: 'center',
-                        gap: 5,
-                      },
-                      files.length > 0 && s.tileActive,
-                    ]}
-                  >
-                    <Feather
-                      name="paperclip"
-                      size={14}
-                      color={files.length > 0 ? c.accent : c.muted}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        s.smallMedium,
-                        { color: files.length > 0 ? c.accent : c.text },
-                      ]}
-                    >
-                      {files.length > 0 ? `Attach (${files.length})` : 'Attach'}
-                    </Text>
-                  </PressScale>
                 </View>
-
-                <View style={{ flexDirection: 'row', marginBottom: 12 }}>
-                  <PressScale
-                    disabled={splitLocked}
-                    onPress={() => setSplitEnabled((v) => !v)}
-                    style={[
-                      s.tile,
-                      {
-                        flex: 0,
-                        height: 36,
-                        paddingHorizontal: 14,
-                        justifyContent: 'center',
-                        gap: 6,
-                      },
-                      splitting && s.tileActive,
-                      splitLocked && s.tileDisabled,
-                    ]}
-                  >
-                    <Feather
-                      name="scissors"
-                      size={13}
-                      color={splitting ? c.accent : c.muted}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        s.smallMedium,
-                        { color: splitting ? c.accent : c.muted },
-                      ]}
-                    >
-                      Auto-Split
-                    </Text>
-                  </PressScale>
-                </View>
-
-                {/* 5A. Modular Attachments Card */}
-                {showAttachmentsCard ? (
-                  <View style={[s.card, { marginBottom: 12 }]}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Text style={s.medium}>Attachments ({files.length}/10)</Text>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        <Button
-                          compact
-                          quiet
-                          icon="image"
-                          title="Photos"
-                          disabled={files.length >= 10}
-                          onPress={pickPhotos}
-                          style={{ paddingHorizontal: 12 }}
-                        />
-                        <Button
-                          compact
-                          quiet
-                          icon="file"
-                          title="Files"
-                          disabled={files.length >= 10}
-                          onPress={pickFiles}
-                          style={{ paddingHorizontal: 12 }}
-                        />
-                      </View>
-                    </View>
-
-                    {files.length === 0 ? (
-                      <Text style={[s.muted, { marginBottom: 0 }]}>
-                        No files attached yet.
-                      </Text>
-                    ) : (
-                      files.map((file) => (
-                        <View
-                          key={file.id}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            paddingVertical: 8,
-                            borderTopWidth: 1,
-                            borderColor: c.border,
-                          }}
-                        >
-                          <Feather
-                            name={file.isImage ? 'image' : 'file'}
-                            size={15}
-                            color={file.spoiler ? c.accent : c.muted}
-                          />
-                          <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
-                            {file.name}
-                          </Text>
-                          {file.isImage ? (
-                            <Pressable
-                              onPress={() => toggleFileSpoiler(file.id)}
-                              style={{
-                                paddingHorizontal: 10,
-                                paddingVertical: 4,
-                                borderRadius: 999,
-                                backgroundColor: file.spoiler ? '#132927' : c.cardAlt,
-                                borderWidth: file.spoiler ? 1 : 0,
-                                borderColor: c.accent,
-                              }}
-                            >
-                              <Text
-                                style={[
-                                  s.smallMedium,
-                                  { color: file.spoiler ? c.accent : c.muted },
-                                ]}
-                              >
-                                Spoiler
-                              </Text>
-                            </Pressable>
-                          ) : null}
-                          <Pressable
-                            onPress={() => removeFile(file.id)}
-                            hitSlop={8}
-                            style={{ padding: 4 }}
-                          >
-                            <Feather name="x" size={16} color={c.muted} />
-                          </Pressable>
-                        </View>
-                      ))
-                    )}
-                  </View>
-                ) : null}
 
                 {/* 5B. Inline Embeds Editor */}
                 {type === 'Embed' ? (

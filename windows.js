@@ -59,6 +59,202 @@ export function channelDisplay(list, id) {
   return hit ? hit.label || hit.name : `Channel (${id})`;
 }
 
+const SINGLE_ENTRY_HEIGHT = 76;
+
+function PickerOptionList({
+  items,
+  selectedId,
+  emptyText = 'No items available.',
+  allowClear = false,
+  actionLabel = '',
+  actionSubtitle = '',
+  actionIcon = 'plus',
+  actionActive = false,
+  onAction,
+  onSelect,
+  onCloseAfterSelect = true,
+  onClose,
+}) {
+  const listItems = items || [];
+  const singleEntry = listItems.length === 1 && !allowClear && !actionLabel;
+  const rowMinHeight = singleEntry ? SINGLE_ENTRY_HEIGHT : BTN_HEIGHT;
+  const noneActive = !selectedId && !actionActive;
+
+  let lastGroup = null;
+
+  return (
+    <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 460 }}>
+      {allowClear ? (
+        <Pressable
+          onPress={() => {
+            onSelect('');
+            if (onCloseAfterSelect) onClose?.();
+          }}
+          style={{
+            minHeight: rowMinHeight,
+            borderRadius: 10,
+            paddingHorizontal: 12,
+            marginBottom: 6,
+            backgroundColor: noneActive ? '#132927' : c.cardAlt,
+            borderWidth: noneActive ? 1 : 0,
+            borderColor: c.accent,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <Text style={[s.muted, { marginBottom: 0 }]}>None</Text>
+          {noneActive ? <Feather name="check" size={16} color={c.accent} /> : null}
+        </Pressable>
+      ) : null}
+
+      {actionLabel && onAction ? (
+        <Pressable
+          onPress={() => {
+            onAction();
+          }}
+          style={{
+            minHeight: rowMinHeight,
+            borderRadius: 10,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            marginBottom: 6,
+            backgroundColor: actionActive ? '#132927' : c.cardAlt,
+            borderWidth: 1,
+            borderColor: actionActive ? c.accent : c.border,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+            <Feather name={actionIcon} size={16} color={c.accent} />
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
+                {actionLabel}
+              </Text>
+              {actionSubtitle ? (
+                <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                  {actionSubtitle}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+          {actionActive ? <Feather name="check" size={16} color={c.accent} /> : null}
+        </Pressable>
+      ) : null}
+
+      {listItems.length === 0 ? (
+        <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>
+          {emptyText}
+        </Text>
+      ) : (
+        listItems.map((item) => {
+          const active = item.id === selectedId;
+          const showGroup = item.group && item.group !== lastGroup;
+          if (item.group) lastGroup = item.group;
+          const validAvatar =
+            typeof item.avatarUrl === 'string' && /^https?:\/\/\S+$/.test(item.avatarUrl);
+          return (
+            <View key={item.id}>
+              {showGroup ? (
+                <Text
+                  style={[
+                    s.smallMedium,
+                    {
+                      color: c.muted,
+                      textTransform: 'uppercase',
+                      letterSpacing: 0.6,
+                      marginTop: 6,
+                      marginBottom: 6,
+                    },
+                  ]}
+                >
+                  {item.group}
+                </Text>
+              ) : null}
+              <Pressable
+                onPress={() => {
+                  onSelect(item.id);
+                  if (onCloseAfterSelect) onClose?.();
+                }}
+                style={{
+                  minHeight: rowMinHeight,
+                  borderRadius: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: singleEntry ? 14 : 8,
+                  marginBottom: 6,
+                  backgroundColor: active ? '#132927' : c.cardAlt,
+                  borderWidth: active ? 1 : 0,
+                  borderColor: c.accent,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                {validAvatar ? (
+                  <Image
+                    source={{ uri: item.avatarUrl }}
+                    style={{ width: 28, height: 28, borderRadius: 14 }}
+                  />
+                ) : item.icon ? (
+                  <View
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: active ? '#132927' : c.cardAlt,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Feather
+                      name={item.icon}
+                      size={14}
+                      color={active ? c.accent : c.muted}
+                    />
+                  </View>
+                ) : null}
+                <View style={{ flex: 1 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text numberOfLines={1} style={[s.medium, { flexShrink: 1 }]}>
+                      {item.name}
+                    </Text>
+                    {item.badge ? (
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 1,
+                          borderRadius: 5,
+                          backgroundColor: '#132927',
+                          borderWidth: 1,
+                          borderColor: c.accent,
+                        }}
+                      >
+                        <Text style={{ fontFamily: FONT.medium, fontSize: 10, color: c.accent }}>
+                          {item.badge}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {item.subtitle ? (
+                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                      {item.subtitle}
+                    </Text>
+                  ) : null}
+                </View>
+                {active ? <Feather name="check" size={16} color={c.accent} /> : null}
+              </Pressable>
+            </View>
+          );
+        })
+      )}
+    </ScrollView>
+  );
+}
+
 export function SearchablePickerModal({
   visible,
   title,
@@ -74,22 +270,6 @@ export function SearchablePickerModal({
   onSelect,
   onClose,
 }) {
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const filtered = q
-    ? (items || []).filter(
-        (it) =>
-          (it.name || '').toLowerCase().includes(q) ||
-          (it.label || '').toLowerCase().includes(q) ||
-          (it.guild || '').toLowerCase().includes(q) ||
-          (it.subtitle || '').toLowerCase().includes(q) ||
-          (it.group || '').toLowerCase().includes(q)
-      )
-    : items || [];
-  const noneActive = !selectedId && !actionActive;
-
-  let lastGroup = null;
-
   return (
     <CenterModal visible={visible} onClose={onClose} padding={16}>
       <View
@@ -109,197 +289,164 @@ export function SearchablePickerModal({
           }}
         >
           <Text style={s.title}>{title}</Text>
-          <Pressable
-            onPress={() => {
-              setQuery('');
-              onClose();
-            }}
-            style={{ padding: 6 }}
-          >
+          <Pressable onPress={onClose} style={{ padding: 6 }}>
             <Feather name="x" size={20} color={c.muted} />
           </Pressable>
         </View>
 
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Search..."
-          placeholderTextColor={c.muted}
-          style={[s.input, { marginBottom: 10 }]}
+        <PickerOptionList
+          items={items}
+          selectedId={selectedId}
+          emptyText={emptyText}
+          allowClear={allowClear}
+          actionLabel={actionLabel}
+          actionSubtitle={actionSubtitle}
+          actionIcon={actionIcon}
+          actionActive={actionActive}
+          onAction={onAction}
+          onSelect={onSelect}
+          onCloseAfterSelect
+          onClose={onClose}
         />
+      </View>
+    </CenterModal>
+  );
+}
 
-        <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 500 }}>
-          {allowClear ? (
-            <Pressable
-              onPress={() => {
-                setQuery('');
-                onSelect('');
-                onClose();
-              }}
-              style={{
-                minHeight: BTN_HEIGHT,
-                borderRadius: 10,
-                paddingHorizontal: 12,
-                marginBottom: 6,
-                backgroundColor: noneActive ? '#132927' : c.cardAlt,
-                borderWidth: noneActive ? 1 : 0,
-                borderColor: c.accent,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <Text style={[s.muted, { marginBottom: 0 }]}>None</Text>
-              {noneActive ? <Feather name="check" size={16} color={c.accent} /> : null}
-            </Pressable>
-          ) : null}
+export function DestinationThreePanelModal({
+  visible,
+  servers = [],
+  selectedServerId = '',
+  serverEmptyText = 'No servers available.',
+  channels = [],
+  selectedChannelId = '',
+  channelEmptyText = 'No channels available.',
+  threads = [],
+  selectedThreadId = '',
+  threadName = '',
+  threadEmptyText = 'No threads available.',
+  onSelectServer,
+  onSelectChannel,
+  onSelectThread,
+  onCreateThread,
+  onClose,
+}) {
+  const [panel, setPanel] = useState('server'); // 'server' | 'channel' | 'thread'
 
-          {actionLabel && onAction ? (
-            <Pressable
-              onPress={() => {
-                setQuery('');
-                onAction();
-              }}
-              style={{
-                minHeight: BTN_HEIGHT,
-                borderRadius: 10,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                marginBottom: 6,
-                backgroundColor: actionActive ? '#132927' : c.cardAlt,
-                borderWidth: 1,
-                borderColor: actionActive ? c.accent : c.border,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                <Feather name={actionIcon} size={16} color={c.accent} />
-                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
-                    {actionLabel}
-                  </Text>
-                  {actionSubtitle ? (
-                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                      {actionSubtitle}
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-              {actionActive ? <Feather name="check" size={16} color={c.accent} /> : null}
-            </Pressable>
-          ) : null}
+  const panels = [
+    { key: 'server', label: 'Server', icon: 'server' },
+    { key: 'channel', label: 'Channel', icon: 'hash' },
+    { key: 'thread', label: 'Thread', icon: 'corner-down-right' },
+  ];
 
-          {filtered.length === 0 ? (
-            <Text style={[s.muted, { paddingVertical: 18, textAlign: 'center' }]}>
-              {emptyText}
-            </Text>
-          ) : (
-            filtered.map((item) => {
-              const active = item.id === selectedId;
-              const showGroup = item.group && item.group !== lastGroup;
-              if (item.group) lastGroup = item.group;
-              const validAvatar =
-                typeof item.avatarUrl === 'string' && /^https?:\/\/\S+$/.test(item.avatarUrl);
-              return (
-                <View key={item.id}>
-                  {showGroup ? (
-                    <Text
-                      style={[
-                        s.smallMedium,
-                        {
-                          color: c.muted,
-                          textTransform: 'uppercase',
-                          letterSpacing: 0.6,
-                          marginTop: 6,
-                          marginBottom: 6,
-                        },
-                      ]}
-                    >
-                      {item.group}
-                    </Text>
-                  ) : null}
-                  <Pressable
-                    onPress={() => {
-                      setQuery('');
-                      onSelect(item.id);
-                      onClose();
-                    }}
-                    style={{
-                      minHeight: BTN_HEIGHT,
-                      borderRadius: 10,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
-                      marginBottom: 6,
-                      backgroundColor: active ? '#132927' : c.cardAlt,
-                      borderWidth: active ? 1 : 0,
-                      borderColor: c.accent,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    {validAvatar ? (
-                      <Image
-                        source={{ uri: item.avatarUrl }}
-                        style={{ width: 28, height: 28, borderRadius: 14 }}
-                      />
-                    ) : item.icon ? (
-                      <View
-                        style={{
-                          width: 28,
-                          height: 28,
-                          borderRadius: 14,
-                          backgroundColor: active ? '#132927' : c.cardAlt,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Feather
-                          name={item.icon}
-                          size={14}
-                          color={active ? c.accent : c.muted}
-                        />
-                      </View>
-                    ) : null}
-                    <View style={{ flex: 1 }}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                        <Text numberOfLines={1} style={[s.medium, { flexShrink: 1 }]}>
-                          {item.name}
-                        </Text>
-                        {item.badge ? (
-                          <View
-                            style={{
-                              paddingHorizontal: 6,
-                              paddingVertical: 1,
-                              borderRadius: 5,
-                              backgroundColor: '#132927',
-                              borderWidth: 1,
-                              borderColor: c.accent,
-                            }}
-                          >
-                            <Text style={{ fontFamily: FONT.medium, fontSize: 10, color: c.accent }}>
-                              {item.badge}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                      {item.subtitle ? (
-                        <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                          {item.subtitle}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {active ? <Feather name="check" size={16} color={c.accent} /> : null}
-                  </Pressable>
-                </View>
-              );
-            })
-          )}
-        </ScrollView>
+  return (
+    <CenterModal visible={visible} onClose={onClose} padding={16}>
+      <View
+        style={{
+          backgroundColor: c.card,
+          borderRadius: 18,
+          padding: 16,
+          maxHeight: '88%',
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <Text style={s.title}>Destination</Text>
+          <Pressable onPress={onClose} style={{ padding: 6 }}>
+            <Feather name="x" size={20} color={c.muted} />
+          </Pressable>
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 6, marginBottom: 12 }}>
+          {panels.map((p) => {
+            const active = panel === p.key;
+            return (
+              <Pressable
+                key={p.key}
+                onPress={() => setPanel(p.key)}
+                style={{
+                  flex: 1,
+                  height: 36,
+                  borderRadius: 10,
+                  backgroundColor: active ? '#132927' : c.cardAlt,
+                  borderWidth: 1,
+                  borderColor: active ? c.accent : c.border,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
+                <Feather name={p.icon} size={13} color={active ? c.accent : c.muted} />
+                <Text
+                  numberOfLines={1}
+                  style={[s.smallMedium, { color: active ? c.accent : c.text }]}
+                >
+                  {p.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {panel === 'server' ? (
+          <PickerOptionList
+            items={servers}
+            selectedId={selectedServerId}
+            emptyText={serverEmptyText}
+            onSelect={(id) => {
+              onSelectServer?.(id);
+              setPanel('channel');
+            }}
+            onCloseAfterSelect={false}
+            onClose={onClose}
+          />
+        ) : null}
+
+        {panel === 'channel' ? (
+          <PickerOptionList
+            items={channels}
+            selectedId={selectedChannelId}
+            emptyText={channelEmptyText}
+            onSelect={(id) => {
+              onSelectChannel?.(id);
+              setPanel('thread');
+            }}
+            onCloseAfterSelect={false}
+            onClose={onClose}
+          />
+        ) : null}
+
+        {panel === 'thread' ? (
+          <PickerOptionList
+            items={threads}
+            selectedId={selectedThreadId}
+            emptyText={threadEmptyText}
+            allowClear
+            actionLabel="Create New Thread"
+            actionIcon="plus"
+            actionActive={!!(threadName || '').trim()}
+            actionSubtitle={
+              (threadName || '').trim() ? `New thread: ${(threadName || '').trim()}` : ''
+            }
+            onAction={() => {
+              onClose?.();
+              onCreateThread?.();
+            }}
+            onSelect={(id) => {
+              onSelectThread?.(id);
+              onClose?.();
+            }}
+            onCloseAfterSelect
+            onClose={onClose}
+          />
+        ) : null}
       </View>
     </CenterModal>
   );
