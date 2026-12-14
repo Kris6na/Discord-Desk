@@ -128,8 +128,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
   const { keyboardVisible } = useKeyboardHeight();
   const [type, setType] = useState('Plain');
-  const [mode, setMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
-  const [slideDir, setSlideDir] = useState(0);
+  const [composeMode, setComposeMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
+  const [composeSlideDir, setComposeSlideDir] = useState(0);
+  const [editorMode, setEditorMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
+  const [editorSlideDir, setEditorSlideDir] = useState(0);
+  const jsonScopeRef = useRef('compose');
 
   const [channel, setChannel] = useState('');
   const [list, setList] = useState([]);
@@ -222,8 +225,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const resetSession = useCallback(
     (initialLoad) => {
       loadServerCache();
-      setMode('Normal');
-      setSlideDir(0);
+      setComposeMode('Normal');
+      setComposeSlideDir(0);
+      setEditorMode('Normal');
+      setEditorSlideDir(0);
+      jsonScopeRef.current = 'compose';
       setOpenOption(null);
       setPickerModal(null);
       setSaveModalOpen(false);
@@ -399,25 +405,35 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return whole;
   }, [type, f, mentions, effectiveFiles, emojis, activeHook]);
 
-  const enterJsonMode = (dir = 1) => {
+  const enterJsonMode = (dir = 1, scope = 'compose') => {
     const formatted = JSON.stringify(currentPayloadObject, null, 2);
+    jsonScopeRef.current = scope;
     setJsonText(formatted);
     setJsonBaseline(formatted);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
-    setSlideDir(dir);
-    setMode('JSON');
+    if (scope === 'editor') {
+      setEditorSlideDir(dir);
+      setEditorMode('JSON');
+    } else {
+      setComposeSlideDir(dir);
+      setComposeMode('JSON');
+    }
   };
 
-  const handleModeChange = (tab) => {
-    if (tab === mode) return;
+  const handleModeChange = (tab, scope = 'compose') => {
+    const curMode = scope === 'editor' ? editorMode : composeMode;
+    if (tab === curMode) return;
     Keyboard.dismiss();
-    const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[mode] ?? 0) ? 1 : -1;
+    const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[curMode] ?? 0) ? 1 : -1;
     if (tab === 'JSON') {
-      enterJsonMode(dir);
+      enterJsonMode(dir, scope);
+    } else if (scope === 'editor') {
+      setEditorSlideDir(dir);
+      setEditorMode(tab);
     } else {
-      setSlideDir(dir);
-      setMode(tab);
+      setComposeSlideDir(dir);
+      setComposeMode(tab);
     }
   };
 
@@ -505,8 +521,13 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setJsonText(jsonBaseline);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
-    setSlideDir(-1);
-    setMode('Normal');
+    if (jsonScopeRef.current === 'editor') {
+      setEditorSlideDir(-1);
+      setEditorMode('Normal');
+    } else {
+      setComposeSlideDir(-1);
+      setComposeMode('Normal');
+    }
   };
 
   const handleJsonExport = async () => {
@@ -624,8 +645,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       }
     }
     setOpenOption(null);
-    setSlideDir(0);
-    setMode('Normal');
+    setEditorSlideDir(0);
+    setEditorMode('Normal');
     navigation.navigate('LayoutEditor');
   };
 
@@ -642,8 +663,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       }
     }
     setOpenOption(null);
-    setSlideDir(0);
-    setMode('Normal');
+    setEditorSlideDir(0);
+    setEditorMode('Normal');
     navigation.navigate('LayoutEditor');
   };
 
@@ -651,8 +672,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     Keyboard.dismiss();
     setType('Plain');
     setF((old) => ({ ...old, embeds: [], blocks: [] }));
-    setSlideDir(0);
-    setMode('Normal');
+    setEditorSlideDir(0);
+    setEditorMode('Normal');
     navigation?.goBack();
   };
 
@@ -906,10 +927,14 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     hooks,
     keyboardVisible,
     type,
-    mode,
-    setMode,
-    slideDir,
-    setSlideDir,
+    composeMode,
+    setComposeMode,
+    composeSlideDir,
+    setComposeSlideDir,
+    editorMode,
+    setEditorMode,
+    editorSlideDir,
+    setEditorSlideDir,
     channel,
     list,
     roles,
@@ -1279,10 +1304,9 @@ function JsonEditorPane({ onPlainApplied }) {
   );
 }
 
-function ComposeBottomBar() {
+function ComposeBottomBar({ mode = 'Normal' }) {
   const {
     keyboardVisible,
-    mode,
     hasDestination,
     validationErr,
     openSaveModal,
@@ -1337,8 +1361,8 @@ function ComposeBottomBar() {
 export function Compose({ navigation, route }) {
   const {
     type,
-    mode,
-    slideDir,
+    composeMode: mode,
+    composeSlideDir: slideDir,
     channel,
     list,
     roles,
@@ -1955,7 +1979,7 @@ export function Compose({ navigation, route }) {
           </SlideView>
         </ComposeScrollArea>
 
-        <ComposeBottomBar />
+        <ComposeBottomBar mode={mode} />
         <SuggestionsPopup onTouch={markInsidePanel} />
       </View>
     </SuggestionsProvider>
@@ -1965,10 +1989,10 @@ export function Compose({ navigation, route }) {
 export function LayoutEditor({ navigation }) {
   const {
     type,
-    mode,
-    setMode,
-    slideDir,
-    setSlideDir,
+    editorMode: mode,
+    setEditorMode: setMode,
+    editorSlideDir: slideDir,
+    setEditorSlideDir: setSlideDir,
     list,
     roles,
     members,
@@ -1976,6 +2000,7 @@ export function LayoutEditor({ navigation }) {
     f,
     setF,
     activeHook,
+    editing,
     activeGuildId,
     suggestionsEnabled,
     effectiveFiles,
@@ -2051,7 +2076,7 @@ export function LayoutEditor({ navigation }) {
           <SegmentedTabs
             options={['Normal', 'JSON', 'Preview']}
             value={mode}
-            onChange={handleModeChange}
+            onChange={(tab) => handleModeChange(tab, 'editor')}
             height={38}
             bg={c.card}
             radius={12}
@@ -2105,7 +2130,7 @@ export function LayoutEditor({ navigation }) {
           </SlideView>
         </ComposeScrollArea>
 
-        <ComposeBottomBar />
+        <ComposeBottomBar mode={mode} />
         <SuggestionsPopup />
       </View>
     </SuggestionsProvider>

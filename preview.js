@@ -175,9 +175,9 @@ const Box = ({ color, children }) => (
   <View
     style={{
       backgroundColor: '#2B2D31',
-      borderLeftWidth: color === undefined ? 0 : 4,
+      borderLeftWidth: color == null ? 0 : 4,
       borderLeftColor:
-        color === undefined ? undefined : '#' + color.toString(16).padStart(6, '0'),
+        color == null ? undefined : '#' + Number(color).toString(16).padStart(6, '0'),
       borderRadius: 8,
       padding: 12,
       marginBottom: 8,
@@ -360,7 +360,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
           style={{
             height: 1,
             backgroundColor: p.divider ? '#4E5058' : 'transparent',
-            marginVertical: p.spacing * 4,
+            marginVertical: (p.spacing || 1) * 4,
           }}
         />
       );
@@ -368,11 +368,11 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     if (p.type === 12) {
       return (
         <Row key={i}>
-          {p.items.map((x, n) => (
+          {(p.items || []).map((x, n) => (
             <Picture
               key={n}
-              url={x.media.url}
-              style={p.items.length > 1 && { width: '48%', height: 110 }}
+              url={x.media?.url}
+              style={(p.items || []).length > 1 && { width: '48%', height: 110 }}
             />
           ))}
         </Row>
@@ -381,7 +381,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     if (p.type === 1) {
       return (
         <Row key={i}>
-          {p.components.map((b, n) => (
+          {(p.components || []).map((b, n) => (
             <Btn key={n} b={b} />
           ))}
         </Row>
@@ -390,9 +390,9 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     const a = p.accessory;
     return (
       <View key={i} style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flex: 1 }}>{p.components.map(part)}</View>
+        <View style={{ flex: 1 }}>{(p.components || []).map(part)}</View>
         {a?.type === 11 ? (
-          <Picture url={a.media.url} style={{ width: 80, height: 80 }} />
+          <Picture url={a.media?.url} style={{ width: 80, height: 80 }} />
         ) : a ? (
           <Btn b={a} />
         ) : null}
@@ -434,7 +434,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
             <Row>
               <Icon url={e.footer?.icon_url} />
               <Text style={[white, { fontSize: 12 }]}>
-                {[e.footer?.text, e.timestamp && new Date(e.timestamp).toLocaleString()]
+                {[e.footer?.text, e.timestamp && e.timestamp !== 'invalid' && !isNaN(new Date(e.timestamp).getTime()) ? new Date(e.timestamp).toLocaleString() : null]
                   .filter(Boolean)
                   .join(' • ')}
               </Text>
@@ -448,7 +448,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
         ) : (
           <View key={i}>
             {p.spoiler && <Text style={s.muted}>Hidden as spoiler</Text>}
-            <Box color={p.accent_color}>{p.components.map(part)}</Box>
+            <Box color={p.accent_color}>{(p.components || []).map(part)}</Box>
           </View>
         )
       )}

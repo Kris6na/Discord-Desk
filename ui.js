@@ -1,6 +1,7 @@
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
   useContext,
   createContext,
@@ -526,15 +527,14 @@ export function SlideView({
   children,
 }) {
   const anim = useRef(new Animated.Value(1)).current;
-  const prevKeyRef = useRef(transitionKey);
+  const firstRenderRef = useRef(true);
 
-  // Reset synchronously on key change to eliminate the 1-frame flash
-  if (prevKeyRef.current !== transitionKey) {
-    prevKeyRef.current = transitionKey;
+  useLayoutEffect(() => {
+    if (firstRenderRef.current) {
+      firstRenderRef.current = false;
+      return;
+    }
     anim.setValue(0);
-  }
-
-  useEffect(() => {
     Animated.timing(anim, {
       toValue: 1,
       duration,
