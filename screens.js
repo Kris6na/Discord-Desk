@@ -33,8 +33,7 @@ import {
 import {
   SuggestionsProvider,
   SuggestTextInput,
-  SuggestionsPanel,
-  useSuggestionsVisible,
+  SuggestionsPopup,
 } from './suggestions';
 import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
@@ -97,11 +96,9 @@ function buildSettingsState(src) {
 }
 
 function ComposeScrollArea({ children }) {
-  const suggestionsVisible = useSuggestionsVisible();
   return (
     <FocusScrollView
       style={{ flex: 1 }}
-      extraBottomSpace={suggestionsVisible ? 196 : 0}
       contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12 }}
     >
       {children}
@@ -1449,9 +1446,6 @@ export function Compose({
           </SlideView>
         </ComposeScrollArea>
 
-        {/* Floating Discord-style Suggestions Panel above keyboard */}
-        <SuggestionsPanel />
-
         {/* Persistent Fixed Bottom Bar (hidden while keyboard is open for focused typing) */}
         {!keyboardVisible ? (
           <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
@@ -1665,6 +1659,7 @@ export function Compose({
             </View>
           </View>
         </CenterModal>
+        <SuggestionsPopup onTouch={markInsidePanel} />
       </View>
     </SuggestionsProvider>
   );
@@ -1940,7 +1935,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
             }}
           >
             <View style={{ flex: 1, paddingRight: 10 }}>
-              <Text style={s.text}>Typing suggestions (#, @, $)</Text>
+              <Text style={s.text}>Typing suggestions (#, @, :)</Text>
               <Text style={[s.muted, { marginBottom: 0 }]}>
                 Suggest channels, roles, members, and server emojis while typing
               </Text>

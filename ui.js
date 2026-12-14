@@ -794,7 +794,11 @@ export function Field({
   const handleFocus = (e) => {
     focusScroll?.registerFocus(inputRef.current);
     if (suggestBindings) {
-      suggestBindings.onFocus(e);
+      suggestBindings.onFocus(e, {
+        node: inputRef.current,
+        style: [s.input, style],
+        multiline: rest.multiline,
+      });
     } else {
       onFocus?.(e);
     }
@@ -805,7 +809,7 @@ export function Field({
       {label ? <Text style={s.muted}>{label}</Text> : null}
       <TextInput
         ref={inputRef}
-        value={value}
+        value={suggestBindings ? undefined : value}
         onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
         onFocus={handleFocus}
         onBlur={suggestBindings ? suggestBindings.onBlur : onBlur}
@@ -815,7 +819,9 @@ export function Field({
         placeholderTextColor={c.muted}
         style={[s.input, style]}
         {...rest}
-      />
+      >
+        {suggestBindings ? suggestBindings.content : null}
+      </TextInput>
     </View>
   );
 }
