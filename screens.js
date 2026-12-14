@@ -875,7 +875,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   }, [activeHook, f.threadId, f.threadName, threadChannels]);
 
   const flagsActive = !!(f.silent || f.noPreview || f.spoilerImages);
-  const flagsActive = !!(f.silent || f.noPreview || f.spoilerImages);
 
   const value = {
     cfg,
