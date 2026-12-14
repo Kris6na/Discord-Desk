@@ -16,7 +16,7 @@ import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Feather } from '@expo/vector-icons';
 import { Compose, Settings } from './screens';
-import { cleanupUpdates, findUpdate } from './updates';
+import { useUpdater } from './updates';
 import { SavedMessagesWindow, EditHistoryWindow } from './windows';
 import { fromMessage } from './load';
 import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
@@ -58,15 +58,7 @@ export default function App() {
     setPage(nextPage);
   }, []);
 
-  const [updateTag, setUpdateTag] = useState('');
-  useEffect(() => {
-    cleanupUpdates();
-    // Quiet check: no message if offline or GitHub is unavailable
-    findUpdate()
-      .then((found) => setUpdateTag(found?.tag || ''))
-      .catch(() => {});
-  }, []);
-
+  const updater = useUpdater();
   useEffect(() => {
     (async () => {
       try {
@@ -296,11 +288,16 @@ export default function App() {
     {
       id: 'settings',
       title: 'Configure',
-      subtitle: updateTag
-        ? `Update ${updateTag} available`
-        : 'Bot token, server cache, webhooks & media',
-      dot: !!updateTag,
+      subtitle: 'Bot token, server cache, webhooks & media',
       icon: 'sliders',
+    },
+    {
+      id: 'update',
+      title: 'Updates',
+      subtitle: updater.subtitle,
+      icon: 'download',
+      dot: updater.dot,
+      onPress: updater.press,
     },
   ];
 
@@ -329,6 +326,7 @@ export default function App() {
                     <PressScale
                       key={item.id}
                       onPress={() => {
+                        if (item.onPress) return item.onPress();
                         if (item.id === 'compose') setInitialLoad(null);
                         navigate(item.id, 1);
                       }}
@@ -367,7 +365,9 @@ export default function App() {
                             style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent }}
                           />
                         ) : null}
-                        <Feather name="chevron-right" size={18} color={c.muted} />
+                        {item.onPress ? null : (
+                          <Feather name="chevron-right" size={18} color={c.muted} />
+                        )}
                       </View>
                     </PressScale>
                   ))}

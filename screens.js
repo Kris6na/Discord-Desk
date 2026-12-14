@@ -16,7 +16,6 @@ import {
   Field,
   Button,
   IconButton,
-  Section,
   PressScale,
   SegmentedTabs,
   SlideView,
@@ -35,7 +34,6 @@ import {
   SuggestTextInput,
   SuggestionsPopup,
 } from './suggestions';
-import { UpdatesSection } from './updates';
 import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
 import {
@@ -59,7 +57,6 @@ import {
   HARD_LIMITS,
   MAX_SPLIT_PARTS,
   sleep,
-  verifyBotToken,
   verifyWebhookUrl,
 } from './api';
 
@@ -1678,7 +1675,6 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
   const [hookUrl, setHookUrl] = useState('');
   const [addingHook, setAddingHook] = useState(false);
 
-  const [testingBot, setTestingBot] = useState(false);
   const [refreshingCache, setRefreshingCache] = useState(false);
   const [cacheStats, setCacheStats] = useState(null);
 
@@ -1713,18 +1709,6 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
       })
       .catch(() => {});
   }, [bot]);
-
-  const testBot = async () => {
-    setTestingBot(true);
-    try {
-      const me = await verifyBotToken(d.token);
-      Alert.alert('Bot Connected', `Logged in as ${me.username}#${me.discriminator || '0'}`);
-    } catch (e) {
-      Alert.alert('Token Error', e.message);
-    } finally {
-      setTestingBot(false);
-    }
-  };
 
   const refreshAllCache = async () => {
     if (!(d.token || '').trim()) {
@@ -1838,45 +1822,28 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        <Section title="Discord Connection & Server Cache" start>
-          <Field
-            label="Bot token"
-            value={d.token || ''}
-            onChangeText={(v) => setD({ ...d, token: v.trim() })}
-            secureTextEntry
-            placeholder="Paste Discord bot token"
-          />
+        <Field
+          label="Bot token"
+          value={d.token || ''}
+          onChangeText={(v) => setD({ ...d, token: v.trim() })}
+          secureTextEntry
+          placeholder="Paste Discord bot token"
+        />
+        <Button
+          quiet
+          icon="refresh-cw"
+          title={refreshingCache ? 'Refreshing…' : 'Refresh server cache'}
+          disabled={refreshingCache || !(d.token || '').trim()}
+          onPress={refreshAllCache}
+        />
+        {cacheStats ? (
+          <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
+            {cacheStats.channels} channels · {cacheStats.roles} roles · {cacheStats.emojis} emojis ·{' '}
+            {cacheStats.members} members
+          </Text>
+        ) : null}
 
-          <View style={{ gap: 8, marginTop: 4 }}>
-            <Button
-              quiet
-              icon="check-circle"
-              title={testingBot ? 'Checking Bot Token...' : 'Test Bot Token'}
-              disabled={testingBot || !(d.token || '').trim()}
-              onPress={testBot}
-            />
-
-            <Button
-              icon="refresh-cw"
-              title={refreshingCache ? 'Refreshing Server Cache...' : 'Refresh Server Cache'}
-              disabled={refreshingCache || !(d.token || '').trim()}
-              onPress={refreshAllCache}
-            />
-          </View>
-
-          {cacheStats ? (
-            <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
-              Cached: {cacheStats.channels} channels/threads · {cacheStats.roles} roles ·{' '}
-              {cacheStats.emojis} emojis · {cacheStats.members} members
-            </Text>
-          ) : (
-            <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
-              Refreshes channels, threads, roles, emojis, and members in one step.
-            </Text>
-          )}
-        </Section>
-
-        <Section title="Saved Webhooks" start>
+        <View style={{ marginTop: 20 }}>
           <Field
             label="Webhook label"
             value={hookName}
@@ -1892,84 +1859,40 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
           <Button
             quiet
             icon="plus"
-            title={addingHook ? 'Adding Webhook...' : 'Add Webhook'}
+            title={addingHook ? 'Adding…' : 'Add webhook'}
             disabled={addingHook}
             onPress={addWebhook}
           />
-
-          {(d.webhooks || []).length > 0 ? (
-            <View style={{ marginTop: 12 }}>
-              {(d.webhooks || []).map((h) => (
-                <View
-                  key={h.id}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    paddingVertical: 8,
-                    borderTopWidth: 1,
-                    borderColor: c.border,
-                  }}
-                >
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={s.medium}>{h.name}</Text>
-                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                      {h.channelId ? `Channel ID: ${h.channelId}` : h.url}
-                    </Text>
-                  </View>
-                  <Pressable onPress={() => removeWebhook(h.id)} style={{ padding: 6 }}>
-                    <Feather name="trash-2" size={16} color={c.danger} />
-                  </Pressable>
-                </View>
-              ))}
+          {(d.webhooks || []).map((h) => (
+            <View key={h.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
+              <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>{h.name}</Text>
+              <Pressable onPress={() => removeWebhook(h.id)} hitSlop={8} style={{ padding: 6 }}>
+                <Feather name="trash-2" size={16} color={c.danger} />
+              </Pressable>
             </View>
-          ) : null}
-        </Section>
+          ))}
+        </View>
 
-        <Section title="Editor & Media Options" start>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 10,
-            }}
-          >
-            <View style={{ flex: 1, paddingRight: 10 }}>
-              <Text style={s.text}>Typing suggestions (#, @, :)</Text>
-              <Text style={[s.muted, { marginBottom: 0 }]}>
-                Suggest channels, roles, members, and server emojis while typing
-              </Text>
-            </View>
-            <Switch
-              value={d.suggestionsEnabled !== false}
-              onValueChange={(v) => setD({ ...d, suggestionsEnabled: v })}
-              trackColor={{ true: c.accent }}
-            />
-          </View>
+        <View style={{ marginTop: 12, marginBottom: 16 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
+          <Text style={s.text}>Typing suggestions</Text>
+          <Switch
+            value={d.suggestionsEnabled !== false}
+            onValueChange={(v) => setD({ ...d, suggestionsEnabled: v })}
+            trackColor={{ true: c.accent }}
+          />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
+          <Text style={s.text}>Compress uploaded photos</Text>
+          <Switch
+            value={d.compressPhotos !== false}
+            onValueChange={(v) => setD({ ...d, compressPhotos: v })}
+            trackColor={{ true: c.accent }}
+          />
+        </View>
+        </View>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingTop: 10,
-              borderTopWidth: 1,
-              borderColor: c.border,
-            }}
-          >
-            <Text style={s.text}>Compress uploaded photos</Text>
-            <Switch
-              value={d.compressPhotos !== false}
-              onValueChange={(v) => setD({ ...d, compressPhotos: v })}
-              trackColor={{ true: c.accent }}
-            />
-          </View>
-        </Section>
-
-        <Button title="Save Configuration" icon="save" onPress={handleSave} />
-
-        <UpdatesSection />
+        <Button title="Save" icon="save" onPress={handleSave} />
       </FocusScrollView>
     </View>
   );

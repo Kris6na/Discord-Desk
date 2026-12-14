@@ -1,9 +1,7 @@
-import { useState } from 'react';
-import { Text } from 'react-native';
+import { useEffect, useState } from 'react';
 import * as Application from 'expo-application';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
-import { s, Button, Section } from './ui';
 
 const LATEST = 'https://api.github.com/repos/Kris6na/Discord-Desk/releases/latest';
 
@@ -16,8 +14,8 @@ const isNewer = (a, b) => {
   return false;
 };
 
-// Delete APKs left over from earlier updates. Call once when the app starts.
-export async function cleanupUpdates() {
+// Delete APKs left over from earlier updates
+async function cleanupUpdates() {
   try {
     const files = await FileSystem.readDirectoryAsync(FileSystem.cacheDirectory);
     await Promise.all(
@@ -41,11 +39,18 @@ export async function findUpdate() {
   return { tag: data.tag_name, url: apk.browser_download_url, size: apk.size };
 }
 
-export function UpdatesSection() {
+// State and actions for the Updates row on the main menu
+export function useUpdater() {
   const current = Application.nativeApplicationVersion || '0';
   const [release, setRelease] = useState(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Quiet check on launch: says nothing if offline or GitHub is unavailable
+  useEffect(() => {
+    cleanupUpdates();
+    findUpdate().then(setRelease).catch(() => {});
+  }, []);
 
   const run = async (task) => {
     setBusy(true);
@@ -91,15 +96,11 @@ export function UpdatesSection() {
       });
     });
 
-  return (
-    <Section title="Updates" start>
-      <Text style={s.text}>Installed version: {current}</Text>
-      {status ? <Text style={s.muted}>{status}</Text> : null}
-      <Button
-        title={release ? `Install ${release.tag}` : 'Check for updates'}
-        icon={release ? 'download' : 'refresh-cw'}
-        onPress={busy ? () => {} : release ? install : check}
-      />
-    </Section>
-  );
+  return {
+    subtitle:
+      status ||
+      (release ? `Tap to install ${release.tag}` : `Version ${current} · Tap to check`),
+    dot: !!release,
+    press: busy ? () => {} : release ? install : check,
+  };
 }
