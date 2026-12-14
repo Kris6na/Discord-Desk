@@ -52,13 +52,11 @@ function Card({ item, title, iconName, actions, children }) {
   return (
     <View
       style={{
-        backgroundColor: open ? c.cardAlt : c.card,
-        borderWidth: 1,
-        borderColor: open ? c.accent : c.border,
-        borderLeftWidth: 4,
+        backgroundColor: c.card,
+        borderLeftWidth: 3,
         borderLeftColor: item.color ? '#' + item.color : open ? c.accent : c.border,
-        borderRadius: 10,
-        padding: 10,
+        borderRadius: 14,
+        padding: 12,
         marginTop: 8,
       }}
     >
@@ -262,9 +260,7 @@ export default function List({
                   gap: 12,
                   padding: 12,
                   borderRadius: 12,
-                  backgroundColor: c.bg,
-                  borderWidth: 1,
-                  borderColor: c.border,
+                  backgroundColor: c.cardAlt,
                   marginBottom: 8,
                   opacity: pressed ? 0.85 : 1,
                 })}
@@ -274,7 +270,7 @@ export default function List({
                     width: 38,
                     height: 38,
                     borderRadius: 10,
-                    backgroundColor: '#19292D',
+                    backgroundColor: '#132927',
                     borderWidth: 1,
                     borderColor: c.accentDark,
                     alignItems: 'center',

@@ -36,10 +36,8 @@ const ToggleRow = ({ label, value, onValueChange }) => (
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      backgroundColor: c.bg,
-      borderWidth: 1,
-      borderColor: c.border,
-      borderRadius: 10,
+      backgroundColor: c.cardAlt,
+      borderRadius: 12,
       paddingHorizontal: 12,
       paddingVertical: 8,
       marginBottom: 8,
@@ -156,10 +154,10 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   flex: 1,
                   flexDirection: 'row',
                   alignItems: 'center',
-                  backgroundColor: c.bg,
-                  borderWidth: 1,
-                  borderColor: isLinkOpen || isEmojiOpen ? c.accent : c.border,
-                  borderRadius: 10,
+                  backgroundColor: c.cardAlt,
+                  borderWidth: isLinkOpen || isEmojiOpen ? 1 : 0,
+                  borderColor: c.accent,
+                  borderRadius: 12,
                   paddingLeft: 12,
                   paddingRight: 6,
                   minHeight: 44,
@@ -192,7 +190,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                     justifyContent: 'center',
                     marginLeft: 2,
                     backgroundColor:
-                      isLinkOpen || hasUrl ? '#19292D' : 'transparent',
+                      isLinkOpen || hasUrl ? '#132927' : 'transparent',
                     borderWidth: 1,
                     borderColor: isLinkOpen
                       ? c.accent
@@ -221,7 +219,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                     justifyContent: 'center',
                     marginLeft: 4,
                     backgroundColor:
-                      isEmojiOpen || hasEmoji ? '#19292D' : 'transparent',
+                      isEmojiOpen || hasEmoji ? '#132927' : 'transparent',
                     borderWidth: 1,
                     borderColor: isEmojiOpen
                       ? c.accent
@@ -252,9 +250,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                     borderRadius: 8,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: c.bg,
-                    borderWidth: 1,
-                    borderColor: c.border,
+                    backgroundColor: c.cardAlt,
                   }}
                 >
                   <Feather name="x" size={15} color={c.danger} />
@@ -268,9 +264,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   marginTop: 6,
                   padding: 10,
                   borderRadius: 10,
-                  backgroundColor: c.card,
-                  borderWidth: 1,
-                  borderColor: c.border,
+                  backgroundColor: c.cardAlt,
                 }}
               >
                 <View
@@ -278,8 +272,8 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                     flexDirection: 'row',
                     alignItems: 'center',
                     backgroundColor: c.bg,
-                    borderWidth: 1,
-                    borderColor: urlInvalid ? c.danger : c.border,
+                    borderWidth: urlInvalid ? 1 : 0,
+                    borderColor: c.danger,
                     borderRadius: 8,
                     paddingHorizontal: 10,
                     minHeight: 38,
@@ -334,18 +328,14 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   marginTop: 6,
                   padding: 10,
                   borderRadius: 10,
-                  backgroundColor: c.card,
-                  borderWidth: 1,
-                  borderColor: c.border,
+                  backgroundColor: c.cardAlt,
                 }}
               >
                 <View
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: c.bg,
-                    borderWidth: 1,
-                    borderColor: c.border,
+                    backgroundColor: c.cardAlt,
                     borderRadius: 8,
                     paddingHorizontal: 10,
                     minHeight: 38,

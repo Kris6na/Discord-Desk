@@ -164,7 +164,7 @@ function AvatarBadge({ uri, fallback, icon, size = 28, accent = false }) {
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: accent ? '#1F3A40' : c.cardAlt,
+        backgroundColor: accent ? '#132927' : c.cardAlt,
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -1606,17 +1606,17 @@ function JsonEditorPane() {
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 8,
+          marginBottom: 10,
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Text style={s.medium}>JSON Payload</Text>
           <View
             style={{
-              paddingHorizontal: 8,
-              paddingVertical: 2,
-              borderRadius: 6,
-              backgroundColor: jsonValid ? '#19292D' : c.dangerBg,
+              paddingHorizontal: 10,
+              paddingVertical: 3,
+              borderRadius: 999,
+              backgroundColor: jsonValid ? '#132927' : c.dangerBg,
             }}
           >
             <Text
@@ -1660,12 +1660,12 @@ function JsonEditorPane() {
           fontSize: SIZE.small,
           color: c.text,
           backgroundColor: c.card,
-          borderWidth: 1,
-          borderColor: jsonValid ? c.border : c.danger,
-          borderRadius: 12,
-          padding: 12,
+          borderWidth: jsonValid ? 0 : 1,
+          borderColor: c.danger,
+          borderRadius: 16,
+          padding: 14,
           minHeight: 300,
-          marginBottom: 12,
+          marginBottom: 14,
         }}
       />
 
@@ -1737,15 +1737,15 @@ function ComposeBottomBar() {
       : 'Select a bot and channel to send.';
 
   return (
-    <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
+    <View style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
       {mode === 'Normal' ? (
         <View>
           {!hasDestination ? (
-            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
+            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 8 }]}>
               {missingText}
             </Text>
           ) : validationErr ? (
-            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
+            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 8 }]}>
               {validationErr}
             </Text>
           ) : null}
@@ -1831,6 +1831,26 @@ export function Compose({ navigation, route }) {
   const msgInputRef = useRef(null);
   const selectionRef = useRef({ start: 0, end: 0 });
   const loadKey = route?.params?.loadKey ?? 'default';
+
+  const [toolToast, setToolToast] = useState(null);
+  const [toolPositions, setToolPositions] = useState({});
+  const [toolbarScrollX, setToolbarScrollX] = useState(0);
+  const toastTimerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    },
+    []
+  );
+
+  const showToolToast = (key, label) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToolToast({ key, label });
+    toastTimerRef.current = setTimeout(() => {
+      setToolToast(null);
+    }, 1500);
+  };
 
   const suggestIndex = useMemo(
     () => makeIndex({ channels: list, roles, members, emojis }),
@@ -1940,22 +1960,51 @@ export function Compose({ navigation, route }) {
   const splitLocked = !!editing;
   const silentLocked = !!editing;
   const noPreviewLocked = type !== 'Plain';
+  const noPreviewActive = !noPreviewLocked && !!f.noPreview;
 
   const toolbarItems = [
-    { key: 'bold', label: 'B', bold: true, onPress: () => applyFormatWrap('**', '**', 'bold') },
-    { key: 'italic', label: 'I', italic: true, onPress: () => applyFormatWrap('*', '*', 'italic') },
-    { key: 'under', label: 'U', underline: true, onPress: () => applyFormatWrap('__', '__', 'underline') },
-    { key: 'spoiler', label: '||', onPress: () => applyFormatWrap('||', '||', 'spoiler') },
-    { key: 'code', icon: 'code', onPress: () => applyFormatWrap('`', '`', 'code') },
-    { key: 'link', icon: 'link-2', onPress: () => applyFormatWrap('[', '](https://)', 'label') },
+    { key: 'bold', name: 'Bold', label: 'B', bold: true, onPress: () => applyFormatWrap('**', '**', 'bold') },
+    { key: 'italic', name: 'Italic', label: 'I', italic: true, onPress: () => applyFormatWrap('*', '*', 'italic') },
+    { key: 'under', name: 'Underline', label: 'U', underline: true, onPress: () => applyFormatWrap('__', '__', 'underline') },
+    { key: 'spoiler', name: 'Spoiler', label: '||', onPress: () => applyFormatWrap('||', '||', 'spoiler') },
+    { key: 'code', name: 'Code', icon: 'code', onPress: () => applyFormatWrap('`', '`', 'code') },
+    { key: 'link', name: 'Link', icon: 'link-2', onPress: () => applyFormatWrap('[', '](https://)', 'label') },
     { divider: true, key: 'div-1' },
-    { key: 'emoji', icon: 'smile', onPress: () => insertSuggestionTrigger(':') },
-    { key: 'channel', icon: 'hash', onPress: () => insertSuggestionTrigger('#') },
-    { key: 'mention', icon: 'at-sign', onPress: () => insertSuggestionTrigger('@') },
-    { key: 'time', icon: 'clock', onPress: () => insertSuggestionTrigger('time:') },
+    { key: 'emoji', name: 'Emoji', icon: 'smile', onPress: () => insertSuggestionTrigger(':') },
+    { key: 'channel', name: 'Channel', icon: 'hash', onPress: () => insertSuggestionTrigger('#') },
+    { key: 'mention', name: 'Mention', icon: 'at-sign', onPress: () => insertSuggestionTrigger('@') },
+    { key: 'time', name: 'Timestamp', icon: 'clock', onPress: () => insertSuggestionTrigger('time:') },
+    { divider: true, key: 'div-2' },
+    {
+      key: 'allow-mentions',
+      name: mentions ? 'Mentions On' : 'Mentions Off',
+      icon: 'bell',
+      isToggle: true,
+      active: !!mentions,
+      onPress: () => setMentions((v) => !v),
+    },
+    {
+      key: 'silent',
+      name: f.silent ? 'Silent On' : 'Silent',
+      icon: 'bell-off',
+      isToggle: true,
+      active: !!f.silent,
+      disabled: silentLocked,
+      onPress: () => setF((old) => ({ ...old, silent: !old.silent })),
+    },
+    {
+      key: 'no-preview',
+      name: noPreviewActive ? 'No Preview On' : 'No Preview',
+      icon: 'eye-off',
+      isToggle: true,
+      active: noPreviewActive,
+      disabled: noPreviewLocked,
+      onPress: () => setF((old) => ({ ...old, noPreview: !old.noPreview })),
+    },
   ];
 
   const showAttachmentsCard = files.length > 0 || attachmentsOpen;
+  const activeToastPos = toolToast ? toolPositions[toolToast.key] : null;
 
   return (
     <SuggestionsProvider
@@ -1975,20 +2024,20 @@ export function Compose({ navigation, route }) {
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 8,
-              marginBottom: 12,
+              marginBottom: 8,
             }}
           >
             <Pressable
               onPress={() => navigation.goBack()}
               style={{
                 height: BTN_HEIGHT,
-                paddingHorizontal: 10,
+                paddingRight: 10,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 6,
               }}
             >
-              <Feather name="arrow-left" size={18} color={c.accent} />
+              <Feather name="chevron-left" size={20} color={c.accent} />
               <Text style={[s.medium, { color: c.accent }]}>Back</Text>
             </Pressable>
 
@@ -1996,19 +2045,16 @@ export function Compose({ navigation, route }) {
               {headerTitle}
             </Text>
 
-            <View style={{ width: 68 }} />
+            <View style={{ width: 64 }} />
           </View>
 
           <SegmentedTabs
             options={['Normal', 'JSON', 'Preview']}
             value={mode}
             onChange={handleModeChange}
-            height={38}
-            bg={c.card}
-            radius={12}
-            innerRadius={9}
+            height={40}
             fontSize={SIZE.body}
-            style={{ marginBottom: 12 }}
+            style={{ marginBottom: 14 }}
           />
         </View>
 
@@ -2041,19 +2087,16 @@ export function Compose({ navigation, route }) {
             {mode === 'Normal' ? (
               <View>
                 {/* 1. From: Sender Card (Bots & Webhooks) */}
-                <View style={{ marginBottom: 10, opacity: editing ? 0.55 : 1 }}>
+                <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
                   <Pressable
                     disabled={!!editing}
                     onPress={() => setPickerModal('from')}
                     style={{
-                      minHeight: BTN_HEIGHT,
-                      borderRadius: 12,
+                      minHeight: 54,
+                      borderRadius: 16,
                       backgroundColor: c.card,
-                      borderWidth: 1,
-                      borderColor:
-                        !editing && (activeBot || activeHook) ? c.accent : c.border,
-                      paddingHorizontal: 12,
-                      paddingVertical: 8,
+                      paddingHorizontal: 14,
+                      paddingVertical: 10,
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 10,
@@ -2081,26 +2124,24 @@ export function Compose({ navigation, route }) {
                     {senderBadge ? (
                       <View
                         style={{
-                          paddingHorizontal: 7,
-                          paddingVertical: 2,
-                          borderRadius: 6,
-                          backgroundColor: '#19292D',
-                          borderWidth: 1,
-                          borderColor: c.border,
+                          paddingHorizontal: 9,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                          backgroundColor: c.cardAlt,
                         }}
                       >
-                        <Text style={[s.smallMedium, { color: c.accent }]}>{senderBadge}</Text>
+                        <Text style={[s.smallMedium, { color: c.muted }]}>{senderBadge}</Text>
                       </View>
                     ) : null}
                     <Feather
                       name={editing ? 'lock' : 'chevron-down'}
-                      size={15}
+                      size={16}
                       color={c.muted}
                     />
                   </Pressable>
 
                   {isWebhookSender && !editing ? (
-                    <View style={{ marginTop: 6 }}>
+                    <View style={{ marginTop: 8 }}>
                       <Pressable
                         onPress={() => {
                           easeLayout();
@@ -2110,17 +2151,15 @@ export function Compose({ navigation, route }) {
                           flexDirection: 'row',
                           alignItems: 'center',
                           justifyContent: 'space-between',
-                          paddingHorizontal: 12,
-                          paddingVertical: 7,
-                          borderRadius: 9,
-                          backgroundColor: c.cardAlt,
-                          borderWidth: 1,
-                          borderColor:
+                          paddingHorizontal: 14,
+                          paddingVertical: 9,
+                          borderRadius: 999,
+                          backgroundColor:
                             hookOverridesOpen ||
                             (f.username || '').trim() ||
                             (f.avatar || '').trim()
-                              ? c.accent
-                              : c.border,
+                              ? '#132927'
+                              : c.card,
                         }}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -2139,7 +2178,7 @@ export function Compose({ navigation, route }) {
                       </Pressable>
 
                       {hookOverridesOpen ? (
-                        <View style={[s.card, { marginTop: 6, marginBottom: 0 }]}>
+                        <View style={[s.card, { marginTop: 8, marginBottom: 0 }]}>
                           <Field
                             label="Webhook username (optional)"
                             value={f.username || ''}
@@ -2169,71 +2208,163 @@ export function Compose({ navigation, route }) {
                   ) : null}
                 </View>
 
-                {/* 2. To: Separate Full-Width Rows for Server, Channel, and Thread */}
+                {/* 2. To: Grouped Destination Card with 1px Hairline Dividers */}
                 <View
-                  style={[
-                    s.card,
-                    {
-                      padding: 12,
-                      marginBottom: 10,
-                      opacity: editing ? 0.55 : 1,
-                      borderColor:
-                        !editing && (channel || activeHook) ? c.accent : c.border,
-                    },
-                  ]}
+                  style={{
+                    backgroundColor: c.card,
+                    borderRadius: 16,
+                    marginBottom: 12,
+                    overflow: 'hidden',
+                    opacity: editing ? 0.55 : 1,
+                  }}
                 >
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: 8,
-                    }}
-                  >
-                    <Text style={[s.smallMedium, { color: c.muted }]}>
-                      {isWebhookSender ? 'To (Webhook Destination)' : 'To'}
-                    </Text>
-                    {editing ? <Feather name="lock" size={13} color={c.muted} /> : null}
-                  </View>
-
                   {isWebhookSender ? (
-                    <View style={{ gap: 8 }}>
+                    <View>
                       <View
                         style={{
-                          minHeight: 42,
-                          borderRadius: 10,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: c.border,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
+                          paddingHorizontal: 14,
+                          paddingVertical: 11,
                         }}
                       >
-                        <Feather name="hash" size={15} color={c.accent} />
-                        <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
-                          {selectedChannelLabel}
+                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
+                          To (Webhook Destination)
                         </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Feather name="hash" size={15} color={c.accent} />
+                          <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
+                            {selectedChannelLabel}
+                          </Text>
+                        </View>
                       </View>
+
+                      <View style={s.divider} />
+
                       <Pressable
                         disabled={!!editing}
                         onPress={() => setPickerModal('thread')}
                         style={{
-                          minHeight: 42,
-                          borderRadius: 10,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor:
-                            f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
+                          paddingHorizontal: 14,
+                          paddingVertical: 11,
                         }}
                       >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
+                          Thread
+                        </Text>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                          }}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                            <Feather
+                              name="corner-down-right"
+                              size={15}
+                              color={
+                                f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
+                              }
+                            />
+                            <Text
+                              numberOfLines={1}
+                              style={[
+                                s.text,
+                                {
+                                  flex: 1,
+                                  color:
+                                    f.threadId || (f.threadName || '').trim()
+                                      ? c.text
+                                      : c.muted,
+                                },
+                              ]}
+                            >
+                              {selectedThreadLabel}
+                            </Text>
+                          </View>
+                          <Feather name="chevron-down" size={16} color={c.muted} />
+                        </View>
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View>
+                      {/* Row 1: To (Server) */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('server')}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 11,
+                        }}
+                      >
+                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>To</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Feather
+                            name="server"
+                            size={15}
+                            color={activeGuildId ? c.accent : c.muted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              s.text,
+                              { flex: 1, color: activeGuildId ? c.text : c.muted },
+                            ]}
+                          >
+                            {selectedServerLabel}
+                          </Text>
+                          <Feather name="chevron-down" size={16} color={c.muted} />
+                        </View>
+                      </Pressable>
+
+                      <View style={s.divider} />
+
+                      {/* Row 2: Channel */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('channel')}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 11,
+                        }}
+                      >
+                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
+                          Channel
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Feather
+                            name="hash"
+                            size={15}
+                            color={channel ? c.accent : c.muted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              s.text,
+                              { flex: 1, color: channel ? c.text : c.muted },
+                            ]}
+                          >
+                            {selectedChannelLabel}
+                          </Text>
+                          <Feather name="chevron-down" size={16} color={c.muted} />
+                        </View>
+                      </Pressable>
+
+                      <View style={s.divider} />
+
+                      {/* Row 3: Thread */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('thread')}
+                        style={{
+                          paddingHorizontal: 14,
+                          paddingVertical: 11,
+                        }}
+                      >
+                        <Text style={[s.small, { color: c.muted, marginBottom: 4 }]}>
+                          Thread
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                           <Feather
                             name="corner-down-right"
                             size={15}
@@ -2256,252 +2387,202 @@ export function Compose({ navigation, route }) {
                           >
                             {selectedThreadLabel}
                           </Text>
+                          <Feather name="chevron-down" size={16} color={c.muted} />
                         </View>
-                        <Feather name="chevron-down" size={15} color={c.muted} />
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <View style={{ gap: 8 }}>
-                      {/* Row 1: Full-Width Server */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('server')}
-                        style={{
-                          minHeight: 42,
-                          borderRadius: 10,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: activeGuildId ? c.accent : c.border,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        <Feather
-                          name="server"
-                          size={15}
-                          color={activeGuildId ? c.accent : c.muted}
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            s.text,
-                            { flex: 1, color: activeGuildId ? c.text : c.muted },
-                          ]}
-                        >
-                          {selectedServerLabel}
-                        </Text>
-                        <Feather name="chevron-down" size={15} color={c.muted} />
-                      </Pressable>
-
-                      {/* Row 2: Full-Width Channel */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('channel')}
-                        style={{
-                          minHeight: 42,
-                          borderRadius: 10,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: channel ? c.accent : c.border,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        <Feather name="hash" size={15} color={channel ? c.accent : c.muted} />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            s.text,
-                            { flex: 1, color: channel ? c.text : c.muted },
-                          ]}
-                        >
-                          {selectedChannelLabel}
-                        </Text>
-                        <Feather name="chevron-down" size={15} color={c.muted} />
-                      </Pressable>
-
-                      {/* Row 3: Full-Width Thread */}
-                      <Pressable
-                        disabled={!!editing}
-                        onPress={() => setPickerModal('thread')}
-                        style={{
-                          minHeight: 42,
-                          borderRadius: 10,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor:
-                            f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
-                          paddingHorizontal: 12,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 8,
-                        }}
-                      >
-                        <Feather
-                          name="corner-down-right"
-                          size={15}
-                          color={
-                            f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
-                          }
-                        />
-                        <Text
-                          numberOfLines={1}
-                          style={[
-                            s.text,
-                            {
-                              flex: 1,
-                              color:
-                                f.threadId || (f.threadName || '').trim()
-                                  ? c.text
-                                  : c.muted,
-                            },
-                          ]}
-                        >
-                          {selectedThreadLabel}
-                        </Text>
-                        <Feather name="chevron-down" size={15} color={c.muted} />
                       </Pressable>
                     </View>
                   )}
                 </View>
 
-                {/* 3. Message Card + Docked 1-Row Swipeable Tool Strip (Plain & Embed modes) */}
+                {/* 3. Message Card + Docked 1-Row Tool Strip with Mentions, Silent & No Preview */}
                 {type !== 'Components' ? (
-                  <View
-                    style={{
-                      backgroundColor: c.card,
-                      borderRadius: 12,
-                      borderWidth: 1,
-                      borderColor: c.border,
-                      marginBottom: 10,
-                      overflow: 'hidden',
-                    }}
-                  >
+                  <View style={{ marginBottom: 12, position: 'relative', zIndex: 5 }}>
                     <View
                       style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        paddingHorizontal: 12,
-                        paddingTop: 10,
-                        paddingBottom: 4,
+                        backgroundColor: c.card,
+                        borderRadius: 16,
+                        overflow: 'hidden',
                       }}
                     >
-                      <Text style={[s.smallMedium, { color: c.muted }]}>
-                        {type === 'Embed' ? 'Message above embed' : 'Message'}
-                      </Text>
-                      <Text
-                        style={[
-                          s.smallMedium,
-                          { color: overCharLimit ? '#FF9E9E' : c.muted },
-                        ]}
-                      >
-                        {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
-                        {splitting
-                          ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
-                          : ''}
-                      </Text>
-                    </View>
-
-                    <SuggestTextInput
-                      inputRef={msgInputRef}
-                      allowTime
-                      value={mainText}
-                      onChangeText={setMainText}
-                      onSelectionChange={(e) => {
-                        const sel = e?.nativeEvent?.selection;
-                        if (sel) selectionRef.current = sel;
-                      }}
-                      multiline
-                      textAlignVertical="top"
-                      placeholder="Write a message..."
-                      placeholderTextColor={c.muted}
-                      style={{
-                        fontFamily: FONT.regular,
-                        fontSize: SIZE.body,
-                        color: c.text,
-                        paddingHorizontal: 12,
-                        paddingTop: 4,
-                        paddingBottom: 10,
-                        minHeight: 112,
-                      }}
-                    />
-
-                    <View
-                      style={{
-                        borderTopWidth: 1,
-                        borderColor: c.border,
-                        backgroundColor: c.bg,
-                        paddingVertical: 6,
-                      }}
-                    >
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        keyboardShouldPersistTaps="always"
-                        contentContainerStyle={{
-                          paddingHorizontal: 8,
-                          gap: 4,
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
                           alignItems: 'center',
+                          paddingHorizontal: 14,
+                          paddingTop: 12,
+                          paddingBottom: 4,
                         }}
                       >
-                        {toolbarItems.map((tool) =>
-                          tool.divider ? (
-                            <View
-                              key={tool.key}
-                              style={{
-                                width: 1,
-                                height: 18,
-                                backgroundColor: c.border,
-                                marginHorizontal: 4,
-                              }}
-                            />
-                          ) : (
-                            <Pressable
-                              key={tool.key}
-                              onPress={tool.onPress}
-                              style={({ pressed }) => ({
-                                minWidth: 34,
-                                height: 32,
-                                paddingHorizontal: 8,
-                                borderRadius: 8,
-                                backgroundColor: pressed ? '#19292D' : c.card,
-                                borderWidth: 1,
-                                borderColor: pressed ? c.accent : c.border,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              })}
-                            >
-                              {tool.icon ? (
-                                <Feather name={tool.icon} size={15} color={c.text} />
-                              ) : (
-                                <Text
+                        <Text style={[s.smallMedium, { color: c.muted }]}>
+                          {type === 'Embed' ? 'Message above embed' : 'Message'}
+                        </Text>
+                        <Text
+                          style={[
+                            s.smallMedium,
+                            { color: overCharLimit ? '#FF9E9E' : c.muted },
+                          ]}
+                        >
+                          {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
+                          {splitting
+                            ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
+                            : ''}
+                        </Text>
+                      </View>
+
+                      <SuggestTextInput
+                        inputRef={msgInputRef}
+                        allowTime
+                        value={mainText}
+                        onChangeText={setMainText}
+                        onSelectionChange={(e) => {
+                          const sel = e?.nativeEvent?.selection;
+                          if (sel) selectionRef.current = sel;
+                        }}
+                        multiline
+                        textAlignVertical="top"
+                        placeholder="Write a message..."
+                        placeholderTextColor={c.muted}
+                        style={{
+                          fontFamily: FONT.regular,
+                          fontSize: SIZE.body,
+                          color: c.text,
+                          paddingHorizontal: 14,
+                          paddingTop: 4,
+                          paddingBottom: 12,
+                          minHeight: 112,
+                        }}
+                      />
+
+                      <View
+                        style={{
+                          borderTopWidth: 1,
+                          borderColor: c.border,
+                          backgroundColor: c.cardAlt,
+                          paddingVertical: 6,
+                        }}
+                      >
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          keyboardShouldPersistTaps="always"
+                          onScroll={(e) => setToolbarScrollX(e.nativeEvent.contentOffset.x)}
+                          scrollEventThrottle={16}
+                          contentContainerStyle={{
+                            paddingHorizontal: 10,
+                            gap: 4,
+                            alignItems: 'center',
+                          }}
+                        >
+                          {toolbarItems.map((tool) => {
+                            if (tool.divider) {
+                              return (
+                                <View
+                                  key={tool.key}
                                   style={{
-                                    fontFamily: tool.bold ? FONT.medium : FONT.regular,
-                                    fontWeight: tool.bold ? '700' : '400',
-                                    fontStyle: tool.italic ? 'italic' : 'normal',
-                                    textDecorationLine: tool.underline ? 'underline' : 'none',
-                                    fontSize: 13,
-                                    color: c.text,
+                                    width: 1,
+                                    height: 18,
+                                    backgroundColor: c.border,
+                                    marginHorizontal: 4,
                                   }}
-                                >
-                                  {tool.label}
-                                </Text>
-                              )}
-                            </Pressable>
-                          )
-                        )}
-                      </ScrollView>
+                                />
+                              );
+                            }
+                            const isToggle = !!tool.isToggle;
+                            const isActive = !!tool.active;
+                            const isDisabled = !!tool.disabled;
+                            const iconColor = isToggle
+                              ? isActive
+                                ? c.accent
+                                : c.muted
+                              : c.text;
+                            return (
+                              <Pressable
+                                key={tool.key}
+                                disabled={isDisabled}
+                                onLayout={(e) => {
+                                  const { x, width } = e.nativeEvent.layout;
+                                  setToolPositions((prev) => {
+                                    const cur = prev[tool.key];
+                                    if (cur && cur.x === x && cur.width === width) return prev;
+                                    return { ...prev, [tool.key]: { x, width } };
+                                  });
+                                }}
+                                onPress={tool.onPress}
+                                onLongPress={() => showToolToast(tool.key, tool.name)}
+                                delayLongPress={260}
+                                style={({ pressed }) => ({
+                                  minWidth: 34,
+                                  height: 32,
+                                  paddingHorizontal: 8,
+                                  borderRadius: 999,
+                                  backgroundColor:
+                                    isToggle && isActive
+                                      ? '#132927'
+                                      : pressed
+                                      ? '#1A242B'
+                                      : 'transparent',
+                                  borderWidth: isToggle && isActive ? 1 : 0,
+                                  borderColor: c.accent,
+                                  opacity: isDisabled ? 0.35 : isToggle && !isActive ? 0.55 : 1,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                })}
+                              >
+                                {tool.icon ? (
+                                  <Feather name={tool.icon} size={15} color={iconColor} />
+                                ) : (
+                                  <Text
+                                    style={{
+                                      fontFamily: tool.bold ? FONT.medium : FONT.regular,
+                                      fontWeight: tool.bold ? '700' : '400',
+                                      fontStyle: tool.italic ? 'italic' : 'normal',
+                                      textDecorationLine: tool.underline ? 'underline' : 'none',
+                                      fontSize: 13,
+                                      color: c.text,
+                                    }}
+                                  >
+                                    {tool.label}
+                                  </Text>
+                                )}
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+                      </View>
                     </View>
+
+                    {/* Quick Toast Under Long-Pressed Toolbar Icon */}
+                    {toolToast && activeToastPos ? (
+                      <View
+                        pointerEvents="none"
+                        style={{
+                          position: 'absolute',
+                          top: '100%',
+                          marginTop: 6,
+                          left: Math.max(
+                            8,
+                            activeToastPos.x + activeToastPos.width / 2 - toolbarScrollX - 44
+                          ),
+                          backgroundColor: c.cardAlt,
+                          borderWidth: 1,
+                          borderColor: c.border,
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 999,
+                          elevation: 6,
+                        }}
+                      >
+                        <Text style={[s.smallMedium, { color: c.text }]}>
+                          {toolToast.label}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                 ) : null}
 
-                {/* 4. 3 Modular Action Pills: + Embed | + Components | + Attach */}
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                {/* 4. Pill Action & Auto-Split Controls */}
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
                   <PressScale
                     containerStyle={{ flex: 1 }}
                     disabled={embedLocked}
@@ -2509,10 +2590,10 @@ export function Compose({ navigation, route }) {
                     style={[
                       s.tile,
                       {
-                        minHeight: 42,
+                        height: 40,
                         paddingHorizontal: 10,
                         justifyContent: 'center',
-                        gap: 6,
+                        gap: 5,
                       },
                       type === 'Embed' && s.tileActive,
                       embedLocked && s.tileDisabled,
@@ -2543,10 +2624,10 @@ export function Compose({ navigation, route }) {
                     style={[
                       s.tile,
                       {
-                        minHeight: 42,
+                        height: 40,
                         paddingHorizontal: 10,
                         justifyContent: 'center',
-                        gap: 6,
+                        gap: 5,
                       },
                       type === 'Components' && s.tileActive,
                       componentsLocked && s.tileDisabled,
@@ -2581,10 +2662,10 @@ export function Compose({ navigation, route }) {
                     style={[
                       s.tile,
                       {
-                        minHeight: 42,
+                        height: 40,
                         paddingHorizontal: 10,
                         justifyContent: 'center',
-                        gap: 6,
+                        gap: 5,
                       },
                       files.length > 0 && s.tileActive,
                     ]}
@@ -2606,9 +2687,43 @@ export function Compose({ navigation, route }) {
                   </PressScale>
                 </View>
 
+                <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+                  <PressScale
+                    disabled={splitLocked}
+                    onPress={() => setSplitEnabled((v) => !v)}
+                    style={[
+                      s.tile,
+                      {
+                        flex: 0,
+                        height: 36,
+                        paddingHorizontal: 14,
+                        justifyContent: 'center',
+                        gap: 6,
+                      },
+                      splitting && s.tileActive,
+                      splitLocked && s.tileDisabled,
+                    ]}
+                  >
+                    <Feather
+                      name="scissors"
+                      size={13}
+                      color={splitting ? c.accent : c.muted}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: splitting ? c.accent : c.muted },
+                      ]}
+                    >
+                      Auto-Split
+                    </Text>
+                  </PressScale>
+                </View>
+
                 {/* 5A. Modular Attachments Card */}
                 {showAttachmentsCard ? (
-                  <View style={[s.card, { marginBottom: 10 }]}>
+                  <View style={[s.card, { marginBottom: 12 }]}>
                     <View
                       style={{
                         flexDirection: 'row',
@@ -2626,7 +2741,7 @@ export function Compose({ navigation, route }) {
                           title="Photos"
                           disabled={files.length >= 10}
                           onPress={pickPhotos}
-                          style={{ paddingHorizontal: 10 }}
+                          style={{ paddingHorizontal: 12 }}
                         />
                         <Button
                           compact
@@ -2635,7 +2750,7 @@ export function Compose({ navigation, route }) {
                           title="Files"
                           disabled={files.length >= 10}
                           onPress={pickFiles}
-                          style={{ paddingHorizontal: 10 }}
+                          style={{ paddingHorizontal: 12 }}
                         />
                       </View>
                     </View>
@@ -2653,7 +2768,7 @@ export function Compose({ navigation, route }) {
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             gap: 8,
-                            paddingVertical: 7,
+                            paddingVertical: 8,
                             borderTopWidth: 1,
                             borderColor: c.border,
                           }}
@@ -2670,12 +2785,12 @@ export function Compose({ navigation, route }) {
                             <Pressable
                               onPress={() => toggleFileSpoiler(file.id)}
                               style={{
-                                paddingHorizontal: 8,
+                                paddingHorizontal: 10,
                                 paddingVertical: 4,
-                                borderRadius: 7,
-                                backgroundColor: file.spoiler ? '#19292D' : c.bg,
-                                borderWidth: 1,
-                                borderColor: file.spoiler ? c.accent : c.border,
+                                borderRadius: 999,
+                                backgroundColor: file.spoiler ? '#132927' : c.cardAlt,
+                                borderWidth: file.spoiler ? 1 : 0,
+                                borderColor: c.accent,
                               }}
                             >
                               <Text
@@ -2693,7 +2808,7 @@ export function Compose({ navigation, route }) {
                             hitSlop={8}
                             style={{ padding: 4 }}
                           >
-                            <Feather name="x" size={16} color={c.danger} />
+                            <Feather name="x" size={16} color={c.muted} />
                           </Pressable>
                         </View>
                       ))
@@ -2703,7 +2818,7 @@ export function Compose({ navigation, route }) {
 
                 {/* 5B. Inline Embeds Editor */}
                 {type === 'Embed' ? (
-                  <View style={{ marginBottom: 10 }}>
+                  <View style={{ marginBottom: 12 }}>
                     <View
                       style={{
                         flexDirection: 'row',
@@ -2719,9 +2834,9 @@ export function Compose({ navigation, route }) {
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 4,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                          borderRadius: 7,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 999,
                           backgroundColor: c.dangerBg,
                         }}
                       >
@@ -2740,7 +2855,7 @@ export function Compose({ navigation, route }) {
 
                 {/* 5C. Inline Components V2 Editor */}
                 {type === 'Components' ? (
-                  <View style={{ marginBottom: 10 }}>
+                  <View style={{ marginBottom: 12 }}>
                     <View
                       style={{
                         flexDirection: 'row',
@@ -2757,9 +2872,9 @@ export function Compose({ navigation, route }) {
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 4,
-                            paddingHorizontal: 8,
-                            paddingVertical: 4,
-                            borderRadius: 7,
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 999,
                             backgroundColor: c.dangerBg,
                           }}
                         >
@@ -2776,111 +2891,6 @@ export function Compose({ navigation, route }) {
                     />
                   </View>
                 ) : null}
-
-                {/* 6. 1-Row Delivery Flags Strip */}
-                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    onPress={() => setMentions((v) => !v)}
-                    style={[
-                      s.tile,
-                      {
-                        minHeight: 38,
-                        paddingHorizontal: 6,
-                        justifyContent: 'center',
-                      },
-                      mentions && s.tileActive,
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        s.smallMedium,
-                        { color: mentions ? c.accent : c.muted },
-                      ]}
-                    >
-                      Mentions
-                    </Text>
-                  </PressScale>
-
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    disabled={splitLocked}
-                    onPress={() => setSplitEnabled((v) => !v)}
-                    style={[
-                      s.tile,
-                      {
-                        minHeight: 38,
-                        paddingHorizontal: 6,
-                        justifyContent: 'center',
-                      },
-                      splitting && s.tileActive,
-                      splitLocked && s.tileDisabled,
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        s.smallMedium,
-                        { color: splitting ? c.accent : c.muted },
-                      ]}
-                    >
-                      Auto-Split
-                    </Text>
-                  </PressScale>
-
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    disabled={silentLocked}
-                    onPress={() => setF((old) => ({ ...old, silent: !old.silent }))}
-                    style={[
-                      s.tile,
-                      {
-                        minHeight: 38,
-                        paddingHorizontal: 6,
-                        justifyContent: 'center',
-                      },
-                      f.silent && s.tileActive,
-                      silentLocked && s.tileDisabled,
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        s.smallMedium,
-                        { color: f.silent ? c.accent : c.muted },
-                      ]}
-                    >
-                      Silent
-                    </Text>
-                  </PressScale>
-
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    disabled={noPreviewLocked}
-                    onPress={() => setF((old) => ({ ...old, noPreview: !old.noPreview }))}
-                    style={[
-                      s.tile,
-                      {
-                        minHeight: 38,
-                        paddingHorizontal: 6,
-                        justifyContent: 'center',
-                      },
-                      !noPreviewLocked && f.noPreview && s.tileActive,
-                      noPreviewLocked && s.tileDisabled,
-                    ]}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        s.smallMedium,
-                        { color: !noPreviewLocked && f.noPreview ? c.accent : c.muted },
-                      ]}
-                    >
-                      No Preview
-                    </Text>
-                  </PressScale>
-                </View>
               </View>
             ) : null}
           </SlideView>
@@ -2897,6 +2907,7 @@ export function Credentials({ cfg, save, navigation }) {
   const [tab, setTab] = useState('Bots');
   const [d, setD] = useState(() => buildSettingsState(cfg));
   const [expandedBots, setExpandedBots] = useState({});
+  const [menuTarget, setMenuTarget] = useState(null); // { kind: 'bot' | 'webhook', item, isDef }
 
   const [addBotOpen, setAddBotOpen] = useState(false);
   const [botNickname, setBotNickname] = useState('');
@@ -3227,9 +3238,18 @@ export function Credentials({ cfg, save, navigation }) {
     return new Set((guildPickerBot.servers || []).map((sItem) => sItem.id));
   }, [guildPickerBot]);
 
+  const handleHeaderAdd = () => {
+    easeLayout();
+    if (tab === 'Bots') {
+      setAddBotOpen((v) => !v);
+    } else {
+      setAddHookOpen((v) => !v);
+    }
+  };
+
   return (
     <View style={{ flex: 1 }}>
-      {/* Top Header */}
+      {/* Top Header with Compact + Add Pill */}
       <View
         style={{
           flexDirection: 'row',
@@ -3237,27 +3257,46 @@ export function Credentials({ cfg, save, navigation }) {
           justifyContent: 'space-between',
           paddingHorizontal: 18,
           paddingTop: 18,
-          paddingBottom: 12,
+          paddingBottom: 8,
         }}
       >
         <Pressable
           onPress={() => navigation?.goBack()}
           style={{
             height: BTN_HEIGHT,
-            paddingHorizontal: 10,
+            paddingRight: 10,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
           }}
         >
-          <Feather name="arrow-left" size={18} color={c.accent} />
+          <Feather name="chevron-left" size={20} color={c.accent} />
           <Text style={[s.medium, { color: c.accent }]}>Back</Text>
         </Pressable>
+
         <Text style={s.title}>Credentials</Text>
-        <View style={{ width: 68 }} />
+
+        <PressScale
+          onPress={handleHeaderAdd}
+          style={({ pressed }) => ({
+            height: 36,
+            paddingHorizontal: 14,
+            borderRadius: 999,
+            backgroundColor: '#132927',
+            borderWidth: 1,
+            borderColor: 'rgba(46, 160, 141, 0.45)',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            opacity: pressed ? 0.85 : 1,
+          })}
+        >
+          <Feather name="plus" size={15} color={c.accent} />
+          <Text style={[s.smallMedium, { color: c.accent }]}>Add</Text>
+        </PressScale>
       </View>
 
-      <View style={{ paddingHorizontal: 18, marginBottom: 12 }}>
+      <View style={{ paddingHorizontal: 18, marginBottom: 14 }}>
         <SegmentedTabs
           options={['Bots', 'Webhooks']}
           value={tab}
@@ -3265,10 +3304,7 @@ export function Credentials({ cfg, save, navigation }) {
             easeLayout();
             setTab(v);
           }}
-          height={36}
-          bg={c.card}
-          radius={11}
-          innerRadius={8}
+          height={40}
         />
       </View>
 
@@ -3278,26 +3314,14 @@ export function Credentials({ cfg, save, navigation }) {
       >
         {tab === 'Bots' ? (
           <View>
-            {/* Collapsible + Add Bot */}
-            {!addBotOpen ? (
-              <Button
-                quiet
-                icon="plus"
-                title="Add Bot"
-                onPress={() => {
-                  easeLayout();
-                  setAddBotOpen(true);
-                }}
-                style={{ marginBottom: 12 }}
-              />
-            ) : (
+            {addBotOpen ? (
               <View style={s.card}>
                 <View
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: 8,
+                    marginBottom: 10,
                   }}
                 >
                   <Text style={s.medium}>Add Bot</Text>
@@ -3331,12 +3355,12 @@ export function Credentials({ cfg, save, navigation }) {
                   onPress={addBot}
                 />
               </View>
-            )}
+            ) : null}
 
             {(d.bots || []).length === 0 ? (
               <View style={s.card}>
                 <Text style={[s.muted, { textAlign: 'center', marginBottom: 0 }]}>
-                  No bots added yet. Tap Add Bot to store a bot token securely.
+                  No bots added yet. Tap + Add in the header to store a bot token securely.
                 </Text>
               </View>
             ) : (
@@ -3347,8 +3371,8 @@ export function Credentials({ cfg, save, navigation }) {
                 const isLoadingGuilds = loadingGuildsBotId === b.id;
 
                 return (
-                  <View key={b.id} style={[s.card, { padding: 12, marginBottom: 10 }]}>
-                    {/* Compact Bot Header */}
+                  <View key={b.id} style={[s.card, { padding: 14, marginBottom: 12 }]}>
+                    {/* Bot Header with Default Pill + Overflow Menu */}
                     <Pressable
                       onPress={() => {
                         easeLayout();
@@ -3357,18 +3381,18 @@ export function Credentials({ cfg, save, navigation }) {
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 10,
+                        gap: 12,
                       }}
                     >
                       <AvatarBadge
                         uri={b.avatarUrl}
                         fallback={b.name}
                         icon="cpu"
-                        size={34}
+                        size={38}
                         accent={isDef}
                       />
                       <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={s.medium}>
+                        <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
                           {b.name}
                         </Text>
                         <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
@@ -3386,12 +3410,12 @@ export function Credentials({ cfg, save, navigation }) {
                       <Pressable
                         onPress={() => persistBotsAndDefault(d.bots || [], { kind: 'bot', id: b.id })}
                         style={{
-                          height: 28,
-                          paddingHorizontal: 9,
-                          borderRadius: 7,
-                          backgroundColor: isDef ? '#19292D' : c.bg,
-                          borderWidth: 1,
-                          borderColor: isDef ? c.accent : c.border,
+                          height: 30,
+                          paddingHorizontal: 12,
+                          borderRadius: 999,
+                          backgroundColor: isDef ? '#132927' : c.cardAlt,
+                          borderWidth: isDef ? 1 : 0,
+                          borderColor: 'rgba(46, 160, 141, 0.45)',
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
@@ -3407,83 +3431,75 @@ export function Credentials({ cfg, save, navigation }) {
                       </Pressable>
 
                       <Pressable
-                        onPress={() => removeBot(b)}
+                        accessibilityLabel="Bot actions"
+                        onPress={() => setMenuTarget({ kind: 'bot', item: b, isDef })}
                         hitSlop={8}
-                        style={{ padding: 4 }}
+                        style={{ padding: 6 }}
                       >
-                        <Feather name="trash-2" size={16} color={c.danger} />
+                        <Feather name="more-vertical" size={18} color={c.muted} />
                       </Pressable>
                     </Pressable>
 
-                    {/* Action Strip: Select Server + Expand Toggle */}
-                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                      <Pressable
-                        disabled={isLoadingGuilds}
-                        onPress={() => openSelectServer(b)}
-                        style={{
-                          flex: 1,
-                          height: 36,
-                          borderRadius: 9,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: c.border,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 6,
-                        }}
-                      >
-                        <Feather name="server" size={14} color={c.accent} />
+                    {/* Select Server & Expand Row */}
+                    <Pressable
+                      disabled={isLoadingGuilds}
+                      onPress={() => openSelectServer(b)}
+                      onLongPress={() => {
+                        easeLayout();
+                        setExpandedBots((prev) => ({ ...prev, [b.id]: !prev[b.id] }));
+                      }}
+                      style={{
+                        marginTop: 12,
+                        height: 42,
+                        borderRadius: 12,
+                        backgroundColor: c.cardAlt,
+                        paddingHorizontal: 12,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Feather name="server" size={15} color={c.muted} />
                         <Text style={s.smallMedium}>
                           {isLoadingGuilds ? 'Loading servers…' : 'Select Server'}
                         </Text>
-                      </Pressable>
-
+                      </View>
                       <Pressable
+                        hitSlop={8}
                         onPress={() => {
                           easeLayout();
                           setExpandedBots((prev) => ({ ...prev, [b.id]: !prev[b.id] }));
                         }}
-                        style={{
-                          height: 36,
-                          paddingHorizontal: 12,
-                          borderRadius: 9,
-                          backgroundColor: c.bg,
-                          borderWidth: 1,
-                          borderColor: c.border,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 4,
-                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 }}
                       >
                         <Text style={[s.smallMedium, { color: c.muted }]}>
                           {botServers.length}
                         </Text>
                         <Feather
                           name={isExpanded ? 'chevron-up' : 'chevron-down'}
-                          size={14}
+                          size={15}
                           color={c.muted}
                         />
                       </Pressable>
-                    </View>
+                    </Pressable>
 
-                    {/* Expanded Section: Added Servers (Server Name + Fetch + Remove) */}
+                    {/* Expanded Section: Borderless Rows Separated by 1px Dividers */}
                     {isExpanded ? (
                       <View
                         style={{
-                          marginTop: 10,
-                          paddingTop: 8,
+                          marginTop: 12,
                           borderTopWidth: 1,
                           borderColor: c.border,
-                          gap: 6,
                         }}
                       >
                         {botServers.length === 0 ? (
-                          <Text style={[s.muted, { marginBottom: 0, paddingVertical: 4 }]}>
+                          <Text style={[s.muted, { marginBottom: 0, paddingTop: 10 }]}>
                             No servers added yet. Tap Select Server to add one.
                           </Text>
                         ) : (
-                          botServers.map((srv) => {
+                          botServers.map((srv, sIdx) => {
                             const statKey = `${b.id}:${srv.id}`;
                             const isFetching = fetchingKey === statKey;
                             const cachedCount = guildStats[statKey]?.channels;
@@ -3491,12 +3507,10 @@ export function Credentials({ cfg, save, navigation }) {
                               <View
                                 key={srv.id}
                                 style={{
-                                  backgroundColor: c.bg,
-                                  borderRadius: 9,
-                                  borderWidth: 1,
+                                  paddingTop: 10,
+                                  paddingBottom: sIdx === botServers.length - 1 ? 2 : 10,
+                                  borderBottomWidth: sIdx === botServers.length - 1 ? 0 : 1,
                                   borderColor: c.border,
-                                  paddingHorizontal: 10,
-                                  paddingVertical: 8,
                                   flexDirection: 'row',
                                   alignItems: 'center',
                                   justifyContent: 'space-between',
@@ -3504,7 +3518,7 @@ export function Credentials({ cfg, save, navigation }) {
                                 }}
                               >
                                 <View style={{ flex: 1 }}>
-                                  <Text numberOfLines={1} style={s.smallMedium}>
+                                  <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
                                     {srv.name}
                                   </Text>
                                   <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
@@ -3518,18 +3532,16 @@ export function Credentials({ cfg, save, navigation }) {
                                   disabled={!!fetchingKey}
                                   onPress={() => confirmFetchGuild(b, srv)}
                                   style={{
-                                    height: 30,
-                                    paddingHorizontal: 9,
-                                    borderRadius: 7,
-                                    backgroundColor: c.card,
-                                    borderWidth: 1,
-                                    borderColor: c.border,
+                                    height: 32,
+                                    paddingHorizontal: 12,
+                                    borderRadius: 999,
+                                    backgroundColor: c.cardAlt,
                                     flexDirection: 'row',
                                     alignItems: 'center',
-                                    gap: 4,
+                                    gap: 5,
                                   }}
                                 >
-                                  <Feather name="download" size={12} color={c.accent} />
+                                  <Feather name="download" size={13} color={c.accent} />
                                   <Text style={s.smallMedium}>
                                     {isFetching ? 'Fetching…' : 'Fetch'}
                                   </Text>
@@ -3537,10 +3549,10 @@ export function Credentials({ cfg, save, navigation }) {
 
                                 <Pressable
                                   onPress={() => confirmRemoveGuild(b, srv)}
-                                  hitSlop={6}
-                                  style={{ padding: 4 }}
+                                  hitSlop={8}
+                                  style={{ padding: 6 }}
                                 >
-                                  <Feather name="x" size={15} color={c.danger} />
+                                  <Feather name="x" size={16} color={c.muted} />
                                 </Pressable>
                               </View>
                             );
@@ -3555,26 +3567,14 @@ export function Credentials({ cfg, save, navigation }) {
           </View>
         ) : (
           <View>
-            {/* Collapsible + Add Webhook */}
-            {!addHookOpen ? (
-              <Button
-                quiet
-                icon="plus"
-                title="Add Webhook"
-                onPress={() => {
-                  easeLayout();
-                  setAddHookOpen(true);
-                }}
-                style={{ marginBottom: 12 }}
-              />
-            ) : (
+            {addHookOpen ? (
               <View style={s.card}>
                 <View
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: 8,
+                    marginBottom: 10,
                   }}
                 >
                   <Text style={s.medium}>Add Webhook</Text>
@@ -3607,12 +3607,12 @@ export function Credentials({ cfg, save, navigation }) {
                   onPress={addWebhook}
                 />
               </View>
-            )}
+            ) : null}
 
             {(d.webhooks || []).length === 0 ? (
               <View style={s.card}>
                 <Text style={[s.muted, { textAlign: 'center', marginBottom: 0 }]}>
-                  No webhooks added yet. Tap Add Webhook to save a webhook URL.
+                  No webhooks added yet. Tap + Add in the header to save a webhook URL.
                 </Text>
               </View>
             ) : (
@@ -3629,11 +3629,11 @@ export function Credentials({ cfg, save, navigation }) {
                     style={[
                       s.card,
                       {
-                        padding: 12,
-                        marginBottom: 10,
+                        padding: 14,
+                        marginBottom: 12,
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 10,
+                        gap: 12,
                       },
                     ]}
                   >
@@ -3641,11 +3641,11 @@ export function Credentials({ cfg, save, navigation }) {
                       uri={h.avatarUrl}
                       fallback={h.name}
                       icon="link"
-                      size={34}
+                      size={38}
                       accent={isDef}
                     />
                     <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={s.medium}>
+                      <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
                         {h.name}
                       </Text>
                       <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
@@ -3657,12 +3657,12 @@ export function Credentials({ cfg, save, navigation }) {
                         persistHooksAndDefault(d.webhooks || [], { kind: 'webhook', id: h.id })
                       }
                       style={{
-                        height: 28,
-                        paddingHorizontal: 9,
-                        borderRadius: 7,
-                        backgroundColor: isDef ? '#19292D' : c.bg,
-                        borderWidth: 1,
-                        borderColor: isDef ? c.accent : c.border,
+                        height: 30,
+                        paddingHorizontal: 12,
+                        borderRadius: 999,
+                        backgroundColor: isDef ? '#132927' : c.cardAlt,
+                        borderWidth: isDef ? 1 : 0,
+                        borderColor: 'rgba(46, 160, 141, 0.45)',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
@@ -3677,11 +3677,12 @@ export function Credentials({ cfg, save, navigation }) {
                       </Text>
                     </Pressable>
                     <Pressable
-                      onPress={() => removeWebhook(h)}
+                      accessibilityLabel="Webhook actions"
+                      onPress={() => setMenuTarget({ kind: 'webhook', item: h, isDef })}
                       hitSlop={8}
-                      style={{ padding: 4 }}
+                      style={{ padding: 6 }}
                     >
-                      <Feather name="trash-2" size={16} color={c.danger} />
+                      <Feather name="more-vertical" size={18} color={c.muted} />
                     </Pressable>
                   </View>
                 );
@@ -3690,6 +3691,60 @@ export function Credentials({ cfg, save, navigation }) {
           </View>
         )}
       </FocusScrollView>
+
+      {/* Overflow Menu Modal for Safer Destructive Actions */}
+      <CenterModal
+        visible={!!menuTarget}
+        onClose={() => setMenuTarget(null)}
+        padding={20}
+      >
+        {menuTarget ? (
+          <View style={s.card}>
+            <Text numberOfLines={1} style={[s.title, { marginBottom: 4 }]}>
+              {menuTarget.item.name}
+            </Text>
+            <Text style={[s.muted, { marginBottom: 14 }]}>
+              {menuTarget.kind === 'bot' ? 'Bot actions' : 'Webhook actions'}
+            </Text>
+
+            {!menuTarget.isDef ? (
+              <Button
+                quiet
+                icon="check-circle"
+                title="Set as Default"
+                onPress={() => {
+                  const target = menuTarget;
+                  setMenuTarget(null);
+                  if (target.kind === 'bot') {
+                    persistBotsAndDefault(d.bots || [], { kind: 'bot', id: target.item.id });
+                  } else {
+                    persistHooksAndDefault(d.webhooks || [], { kind: 'webhook', id: target.item.id });
+                  }
+                }}
+                style={{ marginBottom: 10 }}
+              />
+            ) : null}
+
+            <Button
+              danger
+              icon="trash-2"
+              title={menuTarget.kind === 'bot' ? 'Delete Bot' : 'Delete Webhook'}
+              onPress={() => {
+                const target = menuTarget;
+                setMenuTarget(null);
+                if (target.kind === 'bot') {
+                  removeBot(target.item);
+                } else {
+                  removeWebhook(target.item);
+                }
+              }}
+              style={{ marginBottom: 10 }}
+            />
+
+            <Button quiet title="Cancel" onPress={() => setMenuTarget(null)} />
+          </View>
+        ) : null}
+      </CenterModal>
 
       {/* Server Picker Modal for Adding a Server Under a Bot */}
       <SearchablePickerModal
@@ -3788,52 +3843,53 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
           onPress={handleBack}
           style={{
             height: BTN_HEIGHT,
-            paddingHorizontal: 10,
+            paddingRight: 10,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
           }}
         >
-          <Feather name="arrow-left" size={18} color={c.accent} />
+          <Feather name="chevron-left" size={20} color={c.accent} />
           <Text style={[s.medium, { color: c.accent }]}>Back</Text>
         </Pressable>
         <Text style={s.title}>Settings</Text>
-        <View style={{ width: 68 }} />
+        <View style={{ width: 64 }} />
       </View>
 
       <FocusScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        <View style={s.card}>
+        <View style={[s.card, { paddingVertical: 4 }]}>
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingVertical: 6,
+              paddingVertical: 12,
             }}
           >
             <Text style={s.text}>Typing suggestions</Text>
             <Switch
               value={d.suggestionsEnabled !== false}
               onValueChange={(v) => setD({ ...d, suggestionsEnabled: v })}
-              trackColor={{ true: c.accent }}
+              trackColor={{ false: c.border, true: c.accent }}
             />
           </View>
+          <View style={s.divider} />
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingVertical: 6,
+              paddingVertical: 12,
             }}
           >
             <Text style={s.text}>Compress photos</Text>
             <Switch
               value={d.compressPhotos !== false}
               onValueChange={(v) => setD({ ...d, compressPhotos: v })}
-              trackColor={{ true: c.accent }}
+              trackColor={{ false: c.border, true: c.accent }}
             />
           </View>
         </View>

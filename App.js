@@ -321,14 +321,7 @@ export default function App() {
     );
   }
 
-  const menuItems = [
-    {
-      id: 'Compose',
-      title: 'New Message',
-      subtitle: 'Plain text, embeds & Components V2',
-      icon: 'edit-3',
-      accent: true,
-    },
+  const navItems = [
     {
       id: 'EditHistory',
       title: 'Sent Messages',
@@ -352,14 +345,6 @@ export default function App() {
       title: 'Settings',
       subtitle: 'Suggestions, photos & defaults',
       icon: 'sliders',
-    },
-    {
-      id: 'Update',
-      title: 'Updates',
-      subtitle: updater.subtitle,
-      icon: 'download',
-      dot: updater.dot,
-      onPress: updater.press,
     },
   ];
 
@@ -392,75 +377,158 @@ export default function App() {
                 <Stack.Screen name="Home">
                   {({ navigation }) => (
                     <ScrollView
-                      contentContainerStyle={{ padding: 18, paddingBottom: 42, flexGrow: 1 }}
+                      contentContainerStyle={{
+                        padding: 18,
+                        paddingBottom: 28,
+                        flexGrow: 1,
+                        justifyContent: 'space-between',
+                      }}
                       keyboardShouldPersistTaps="handled"
                     >
                       <View>
-                        <Text style={[s.title, { marginBottom: 4 }]}>Discord Desk</Text>
-                        <Text style={[s.muted, { marginBottom: 18 }]}>
+                        <Text style={[s.title, { fontSize: 22, marginBottom: 4 }]}>
+                          Discord Desk
+                        </Text>
+                        <Text style={[s.muted, { marginBottom: 20 }]}>
                           Bot & webhook studio for Discord
                         </Text>
 
-                        {menuItems.map((item) => (
-                          <PressScale
-                            key={item.id}
-                            onPress={() => {
-                              if (item.onPress) return item.onPress();
-                              if (item.id === 'Compose') {
-                                navigation.navigate('Compose', {
-                                  loadKey: Date.now(),
-                                  initialLoad: null,
-                                });
-                              } else {
-                                navigation.navigate(item.id);
-                              }
-                            }}
-                            style={({ pressed }) => [
-                              s.card,
-                              item.accent && {
-                                borderLeftWidth: 4,
-                                borderLeftColor: c.accent,
-                              },
-                              pressed && { opacity: 0.88 },
-                            ]}
-                          >
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                              <View
-                                style={{
-                                  width: BTN_HEIGHT,
-                                  height: BTN_HEIGHT,
-                                  borderRadius: 10,
-                                  backgroundColor: item.accent ? '#19292D' : c.cardAlt,
+                        {/* Hero Card: New Message */}
+                        <PressScale
+                          onPress={() =>
+                            navigation.navigate('Compose', {
+                              loadKey: Date.now(),
+                              initialLoad: null,
+                            })
+                          }
+                          style={({ pressed }) => ({
+                            backgroundColor: '#132927',
+                            borderRadius: 18,
+                            borderWidth: 1,
+                            borderColor: 'rgba(46, 160, 141, 0.42)',
+                            padding: 16,
+                            marginBottom: 14,
+                            opacity: pressed ? 0.9 : 1,
+                          })}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                            <View
+                              style={{
+                                width: 52,
+                                height: 52,
+                                borderRadius: 14,
+                                backgroundColor: 'rgba(46, 160, 141, 0.16)',
+                                borderWidth: 1,
+                                borderColor: 'rgba(46, 160, 141, 0.35)',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Feather name="edit-3" size={22} color={c.accent} />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <Text style={[s.medium, { fontSize: 16, marginBottom: 2 }]}>
+                                New Message
+                              </Text>
+                              <Text style={[s.muted, { marginBottom: 0 }]}>
+                                Plain text, embeds & Components V2
+                              </Text>
+                            </View>
+                            <Feather name="chevron-right" size={18} color={c.muted} />
+                          </View>
+                        </PressScale>
+
+                        {/* Grouped Navigation Card */}
+                        <View
+                          style={{
+                            backgroundColor: c.card,
+                            borderRadius: 16,
+                            overflow: 'hidden',
+                            marginBottom: 18,
+                          }}
+                        >
+                          {navItems.map((item, idx) => (
+                            <View key={item.id}>
+                              {idx > 0 ? (
+                                <View style={[s.divider, { marginLeft: 56 }]} />
+                              ) : null}
+                              <PressScale
+                                scaleTo={0.985}
+                                onPress={() => navigation.navigate(item.id)}
+                                style={({ pressed }) => ({
+                                  paddingHorizontal: 16,
+                                  paddingVertical: 15,
+                                  flexDirection: 'row',
                                   alignItems: 'center',
-                                  justifyContent: 'center',
-                                }}
+                                  gap: 14,
+                                  backgroundColor: pressed ? c.cardAlt : 'transparent',
+                                })}
                               >
-                                <Feather
-                                  name={item.icon}
-                                  size={20}
-                                  color={item.accent ? c.accent : c.text}
-                                />
-                              </View>
-                              <View style={{ flex: 1 }}>
-                                <Text style={s.medium}>{item.title}</Text>
-                                <Text style={[s.muted, { marginBottom: 0 }]}>{item.subtitle}</Text>
-                              </View>
-                              {item.dot ? (
                                 <View
                                   style={{
-                                    width: 10,
-                                    height: 10,
-                                    borderRadius: 5,
-                                    backgroundColor: c.accent,
+                                    width: 26,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
                                   }}
-                                />
-                              ) : null}
-                              {item.onPress ? null : (
+                                >
+                                  <Feather name={item.icon} size={20} color={c.muted} />
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                  <Text style={[s.medium, { marginBottom: 2 }]}>
+                                    {item.title}
+                                  </Text>
+                                  <Text style={[s.muted, { marginBottom: 0 }]}>
+                                    {item.subtitle}
+                                  </Text>
+                                </View>
                                 <Feather name="chevron-right" size={18} color={c.muted} />
-                              )}
+                              </PressScale>
                             </View>
-                          </PressScale>
-                        ))}
+                          ))}
+                        </View>
+                      </View>
+
+                      {/* Bottom Centered Updates Pill */}
+                      <View style={{ alignItems: 'center', paddingTop: 8 }}>
+                        <PressScale
+                          onPress={updater.press}
+                          style={({ pressed }) => ({
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 8,
+                            paddingHorizontal: 16,
+                            paddingVertical: 9,
+                            borderRadius: 999,
+                            backgroundColor: c.card,
+                            borderWidth: 1,
+                            borderColor: updater.dot ? c.accent : c.border,
+                            opacity: pressed ? 0.85 : 1,
+                          })}
+                        >
+                          <Feather
+                            name="download"
+                            size={14}
+                            color={updater.dot ? c.accent : c.muted}
+                          />
+                          <Text
+                            style={[
+                              s.small,
+                              { color: updater.dot ? c.text : c.muted },
+                            ]}
+                          >
+                            Updates: {updater.subtitle}
+                          </Text>
+                          {updater.dot ? (
+                            <View
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: 4,
+                                backgroundColor: c.accent,
+                              }}
+                            />
+                          ) : null}
+                        </PressScale>
                       </View>
                     </ScrollView>
                   )}

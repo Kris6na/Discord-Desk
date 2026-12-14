@@ -67,7 +67,7 @@ function hexToHsl(hex) {
 const PRESET_GROUPS = [
   {
     label: 'Discord Brand',
-    colors: ['5865F2', '57F287', 'FEE75C', 'EB459E', 'ED4245', 'FFFFFF', '23272A', '4FB6A8'],
+    colors: ['5865F2', '57F287', 'FEE75C', 'EB459E', 'ED4245', 'FFFFFF', '23272A', '2EA08D'],
   },
   {
     label: 'Vivid Accents',
@@ -333,9 +333,7 @@ export default function ColorField({ value, onChange }) {
             flexDirection: 'row',
             alignItems: 'center',
             gap: 10,
-            backgroundColor: c.bg,
-            borderWidth: 1,
-            borderColor: c.border,
+            backgroundColor: c.cardAlt,
             borderLeftWidth: 5,
             borderLeftColor: previewHex,
             borderRadius: 12,
@@ -359,9 +357,9 @@ export default function ColorField({ value, onChange }) {
               flexDirection: 'row',
               alignItems: 'center',
               backgroundColor: c.card,
-              borderWidth: 1,
-              borderColor: draft && !hasValid ? c.danger : c.border,
-              borderRadius: 8,
+              borderWidth: draft && !hasValid ? 1 : 0,
+              borderColor: c.danger,
+              borderRadius: 10,
               paddingHorizontal: 10,
               height: BTN_SMALL,
             }}
@@ -389,10 +387,8 @@ export default function ColorField({ value, onChange }) {
             style={{
               height: BTN_SMALL,
               paddingHorizontal: 10,
-              borderRadius: 8,
+              borderRadius: 999,
               backgroundColor: c.cardAlt,
-              borderWidth: 1,
-              borderColor: c.border,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 4,

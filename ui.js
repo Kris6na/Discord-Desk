@@ -38,14 +38,14 @@ export const BTN_HEIGHT = 48; // main actions and menu tiles
 export const BTN_SMALL = 38; // buttons inside menus, editors and toolbars
 
 export const c = {
-  bg: '#131920',
-  card: '#1B232D',
-  cardAlt: '#222C38',
-  border: '#2E3B4B',
+  bg: '#0E1216',
+  card: '#161B22',
+  cardAlt: '#1E252E',
+  border: '#262E38',
   text: '#E6ECF3',
   muted: '#8E9BAE',
-  accent: '#4FB6A8',
-  accentDark: '#264E4A',
+  accent: '#2EA08D',
+  accentDark: '#163834',
   danger: '#E05A5A',
   dangerBg: '#3A1F24',
 };
@@ -297,28 +297,28 @@ export const s = StyleSheet.create({
   },
   card: {
     backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 14,
     marginBottom: 12,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: c.border,
   },
   input: {
     fontFamily: FONT.regular,
     fontSize: SIZE.body,
     color: c.text,
-    backgroundColor: c.bg,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    backgroundColor: c.cardAlt,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
     marginBottom: 10,
   },
   btn: {
     height: BTN_HEIGHT,
-    borderRadius: 10,
-    paddingHorizontal: 14,
+    borderRadius: 999,
+    paddingHorizontal: 16,
     backgroundColor: c.accent,
     borderWidth: 1,
     borderColor: c.accent,
@@ -338,7 +338,7 @@ export const s = StyleSheet.create({
   btnText: {
     fontFamily: FONT.medium,
     fontSize: SIZE.body,
-    color: '#0D1418',
+    color: '#081210',
   },
   btnQuietText: {
     color: c.text,
@@ -352,15 +352,15 @@ export const s = StyleSheet.create({
     backgroundColor: c.card,
     borderWidth: 1,
     borderColor: c.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: 999,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   tileActive: {
     borderColor: c.accent,
-    backgroundColor: '#19292D',
+    backgroundColor: '#132927',
   },
   tileDisabled: {
     opacity: 0.38,
@@ -419,10 +419,7 @@ export function SegmentedTabs({
   options,
   value,
   onChange,
-  height = 38,
-  bg = c.card,
-  radius = 12,
-  innerRadius = 9,
+  height = 40,
   fontSize = SIZE.body,
   style,
 }) {
@@ -437,8 +434,7 @@ export function SegmentedTabs({
     0,
     normalized.findIndex((o) => o.value === value)
   );
-  const innerWidth = Math.max(0, width - 6);
-  const tabWidth = normalized.length ? innerWidth / normalized.length : 0;
+  const tabWidth = normalized.length ? width / normalized.length : 0;
 
   useEffect(() => {
     if (tabWidth <= 0) return;
@@ -462,31 +458,13 @@ export function SegmentedTabs({
       style={[
         {
           flexDirection: 'row',
-          backgroundColor: bg,
-          borderRadius: radius,
-          borderWidth: 1,
-          borderColor: c.border,
-          padding: 3,
+          borderBottomWidth: 1,
+          borderBottomColor: c.border,
           position: 'relative',
         },
         style,
       ]}
     >
-      {tabWidth > 0 ? (
-        <Animated.View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: 3,
-            top: 3,
-            bottom: 3,
-            width: tabWidth,
-            borderRadius: innerRadius,
-            backgroundColor: c.accent,
-            transform: [{ translateX: slideX }],
-          }}
-        />
-      ) : null}
       {normalized.map((opt) => {
         const active = opt.value === value;
         return (
@@ -496,10 +474,10 @@ export function SegmentedTabs({
             style={{
               flex: 1,
               height,
-              borderRadius: innerRadius,
-              backgroundColor: tabWidth <= 0 && active ? c.accent : 'transparent',
               alignItems: 'center',
               justifyContent: 'center',
+              borderBottomWidth: tabWidth <= 0 && active ? 2 : 0,
+              borderBottomColor: c.accent,
             }}
           >
             <Text
@@ -507,7 +485,7 @@ export function SegmentedTabs({
               style={{
                 fontFamily: FONT.medium,
                 fontSize,
-                color: active ? '#0D1418' : c.text,
+                color: active ? c.text : c.muted,
               }}
             >
               {opt.label}
@@ -515,6 +493,21 @@ export function SegmentedTabs({
           </Pressable>
         );
       })}
+      {tabWidth > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            bottom: -1,
+            width: tabWidth,
+            height: 2,
+            borderRadius: 1,
+            backgroundColor: c.accent,
+            transform: [{ translateX: slideX }],
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -644,8 +637,6 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
             borderTopLeftRadius: 20,
             borderTopRightRadius: 20,
             borderTopWidth: 1,
-            borderLeftWidth: 1,
-            borderRightWidth: 1,
             borderColor: c.border,
             paddingHorizontal: 18,
             paddingTop: 10,
@@ -754,7 +745,7 @@ export function Button({
       disabled={disabled}
       style={({ pressed }) => [
         s.btn,
-        compact && { height: BTN_SMALL },
+        compact && { height: BTN_SMALL, paddingHorizontal: 14 },
         quiet && s.btnQuiet,
         danger && s.btnDanger,
         disabled && { opacity: 0.42 },
@@ -766,7 +757,7 @@ export function Button({
         <Feather
           name={icon}
           size={16}
-          color={danger ? '#FF9E9E' : quiet ? c.text : '#0D1418'}
+          color={danger ? '#FF9E9E' : quiet ? c.text : '#081210'}
         />
       ) : null}
       {title ? (
@@ -807,10 +798,10 @@ export function IconButton({
         {
           width: size,
           height: size,
-          borderRadius: 10,
-          backgroundColor: danger ? c.dangerBg : active ? '#19292D' : c.card,
-          borderWidth: 1,
-          borderColor: danger ? c.danger : active ? c.accent : c.border,
+          borderRadius: 999,
+          backgroundColor: danger ? c.dangerBg : active ? '#132927' : c.cardAlt,
+          borderWidth: active || danger ? 1 : 0,
+          borderColor: danger ? c.danger : active ? c.accent : 'transparent',
           alignItems: 'center',
           justifyContent: 'center',
           opacity: disabled ? 0.38 : pressed ? 0.86 : 1,
@@ -820,7 +811,7 @@ export function IconButton({
     >
       <Feather
         name={icon}
-        size={18}
+        size={17}
         color={danger ? '#FF9E9E' : active ? c.accent : c.text}
       />
     </PressScale>
