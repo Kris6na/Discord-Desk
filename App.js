@@ -16,7 +16,7 @@ import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Feather } from '@expo/vector-icons';
 import { Compose, Settings } from './screens';
-import { cleanupUpdates } from './updates';
+import { cleanupUpdates, findUpdate } from './updates';
 import { SavedMessagesWindow, EditHistoryWindow } from './windows';
 import { fromMessage } from './load';
 import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
@@ -58,8 +58,13 @@ export default function App() {
     setPage(nextPage);
   }, []);
 
+  const [updateTag, setUpdateTag] = useState('');
   useEffect(() => {
     cleanupUpdates();
+    // Quiet check: no message if offline or GitHub is unavailable
+    findUpdate()
+      .then((found) => setUpdateTag(found?.tag || ''))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -198,6 +203,60 @@ export default function App() {
     }
   };
 
+  const deleteSent = async (item) => {
+    setLoadingHistoryId(item.id);
+    const forget = async () => {
+      const next = sentHistory.filter((x) => x.id !== item.id);
+      setSentHistory(next);
+      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
+    };
+    try {
+      if (item.hook) {
+        await webhook(item.hookUrl, {
+          id: item.id,
+          method: 'DELETE',
+          threadId: item.threadId || undefined,
+        });
+      } else {
+        await discord(
+          cfg.token,
+          `/channels/${item.channel}/messages/${item.id}`,
+          undefined,
+          'DELETE'
+        );
+      }
+      await forget();
+    } catch (e) {
+      if (/unknown message/i.test(e.message)) {
+        await forget();
+        Alert.alert('Already deleted', 'This message is no longer on Discord.');
+      } else {
+        Alert.alert('Could not delete message', e.message);
+      }
+    } finally {
+      setLoadingHistoryId('');
+    }
+  };
+
+  const handleDeleteSent = (item) => {
+    if (item.hook && !item.hookUrl) {
+      Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
+      return;
+    }
+    if (!item.hook && !(cfg?.token || '').trim()) {
+      Alert.alert('Bot token needed', 'Add your bot token in Configure first.');
+      return;
+    }
+    Alert.alert(
+      'Delete message?',
+      `This permanently deletes it from ${item.channelName || 'Discord'}.\n\n${item.snippet || ''}`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteSent(item) },
+      ]
+    );
+  };
+
   const handleClearHistory = async () => {
     setSentHistory([]);
     await Cache.removeItem(SENT_HISTORY_KEY).catch(() => {});
@@ -237,7 +296,10 @@ export default function App() {
     {
       id: 'settings',
       title: 'Configure',
-      subtitle: 'Bot token, server cache, webhooks & media',
+      subtitle: updateTag
+        ? `Update ${updateTag} available`
+        : 'Bot token, server cache, webhooks & media',
+      dot: !!updateTag,
       icon: 'sliders',
     },
   ];
@@ -300,6 +362,11 @@ export default function App() {
                           <Text style={s.medium}>{item.title}</Text>
                           <Text style={[s.muted, { marginBottom: 0 }]}>{item.subtitle}</Text>
                         </View>
+                        {item.dot ? (
+                          <View
+                            style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent }}
+                          />
+                        ) : null}
                         <Feather name="chevron-right" size={18} color={c.muted} />
                       </View>
                     </PressScale>
@@ -333,6 +400,7 @@ export default function App() {
                 history={sentHistory}
                 loadingId={loadingHistoryId}
                 onPick={handlePickSentHistory}
+                onDelete={handleDeleteSent}
                 onClear={handleClearHistory}
                 onBack={goHome}
               />

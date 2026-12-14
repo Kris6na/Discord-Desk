@@ -318,7 +318,7 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
   );
 }
 
-export function EditHistoryWindow({ history, loadingId, onPick, onClear, onBack }) {
+export function EditHistoryWindow({ history, loadingId, onPick, onDelete, onClear, onBack }) {
   return (
     <View style={{ flex: 1 }}>
       <View
@@ -377,6 +377,14 @@ export function EditHistoryWindow({ history, loadingId, onPick, onClear, onBack 
                   icon="edit-2"
                   disabled={!!loadingId}
                   onPress={() => onPick(item)}
+                />
+                <Button
+                  quiet
+                  danger
+                  title="Delete from Discord"
+                  icon="trash-2"
+                  disabled={!!loadingId}
+                  onPress={() => onDelete(item)}
                 />
               </View>
             ))}

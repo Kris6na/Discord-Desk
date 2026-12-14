@@ -30,6 +30,17 @@ export async function cleanupUpdates() {
   }
 }
 
+// The newer release if there is one, otherwise null
+export async function findUpdate() {
+  const res = await fetch(LATEST, { headers: { Accept: 'application/vnd.github+json' } });
+  if (!res.ok) throw new Error(`GitHub answered ${res.status}. Try again later.`);
+  const data = await res.json();
+  const apk = (data.assets || []).find((a) => a.name.endsWith('.apk'));
+  const current = Application.nativeApplicationVersion || '0';
+  if (!apk || !isNewer(data.tag_name, current)) return null;
+  return { tag: data.tag_name, url: apk.browser_download_url, size: apk.size };
+}
+
 export function UpdatesSection() {
   const current = Application.nativeApplicationVersion || '0';
   const [release, setRelease] = useState(null);
@@ -50,16 +61,13 @@ export function UpdatesSection() {
     run(async () => {
       setRelease(null);
       setStatus('Checking…');
-      const res = await fetch(LATEST, { headers: { Accept: 'application/vnd.github+json' } });
-      if (!res.ok) throw new Error(`GitHub answered ${res.status}. Try again later.`);
-      const data = await res.json();
-      const apk = (data.assets || []).find((a) => a.name.endsWith('.apk'));
-      if (!apk || !isNewer(data.tag_name, current)) {
-        setStatus('You have the latest version.');
-        return;
-      }
-      setRelease({ tag: data.tag_name, url: apk.browser_download_url, size: apk.size });
-      setStatus(`${data.tag_name} is available (${(apk.size / 1048576).toFixed(0)} MB).`);
+      const found = await findUpdate();
+      setRelease(found);
+      setStatus(
+        found
+          ? `${found.tag} is available (${(found.size / 1048576).toFixed(0)} MB).`
+          : 'You have the latest version.'
+      );
     });
 
   const install = () =>
