@@ -200,7 +200,7 @@ export function SuggestionsProvider({
       items: ranked,
       applySuggestion,
       dismiss,
-      visible: enabled && items.length > 0,
+      visible: enabled && ranked.length > 0,
     }),
     [enabled, index, updateActive, clearActive, triggerInfo, active, ranked, applySuggestion, dismiss]
   );
