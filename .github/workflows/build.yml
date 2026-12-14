@@ -1,24 +1,23 @@
 name: Build APK
 
 on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'LICENSE', '.gitignore']
   workflow_dispatch:
     inputs:
       publish_release:
         description: 'Publish GitHub Release with APK attached'
         type: boolean
-        default: false
-      release_notes:
-        description: 'Release notes (optional — blank = auto-generated)'
-        type: string
-        required: false
-        default: ''
-      draft_release:
-        description: 'Save GitHub Release as draft'
-        type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
+
+# One build at a time, so two quick pushes don't publish over each other
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
 
 jobs:
   apk:
@@ -125,27 +124,28 @@ jobs:
           path: dist/${{ steps.version.outputs.apk_name }}
 
       - name: Publish GitHub Release
-        if: ${{ inputs.publish_release }}
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           APK_PATH: dist/${{ steps.version.outputs.apk_name }}
-          RELEASE_NOTES: ${{ inputs.release_notes }}
-          DRAFT_RELEASE: ${{ inputs.draft_release }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_PATH" --clobber
           else
-            ARGS=(release create "$TAG" "$APK_PATH" --target "$GITHUB_SHA" --title "Discord Desk v$VERSION (Build $VERSION_CODE)")
-            if [ "$DRAFT_RELEASE" = "true" ]; then
-              ARGS+=(--draft)
-            fi
-            if [ -n "$RELEASE_NOTES" ]; then
-              ARGS+=(--notes "$RELEASE_NOTES")
-            else
-              ARGS+=(--generate-notes)
-            fi
-            gh "${ARGS[@]}"
+            gh release create "$TAG" "$APK_PATH" --target "$GITHUB_SHA" --title "Discord Desk v$VERSION (Build $VERSION_CODE)" --generate-notes
           fi
+
+      - name: Keep only the 2 newest releases
+        if: ${{ github.event_name == 'push' || inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --exclude-drafts --limit 100 --json tagName,publishedAt \
+            --jq 'sort_by(.publishedAt) | reverse | .[2:] | .[].tagName' |
+          while read -r tag; do
+            gh release delete "$tag" --cleanup-tag --yes
+          done
+          
