@@ -1,4 +1,12 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import {
+  useState,
+  useEffect,
+  useRef,
+  useMemo,
+  useCallback,
+  useContext,
+  createContext,
+} from 'react';
 import Cache from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -10,6 +18,7 @@ import {
   Pressable,
   TextInput,
   Share,
+  Keyboard,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -105,19 +114,20 @@ function ComposeScrollArea({ children }) {
   );
 }
 
-export function Compose({
-  cfg,
-  onSaveCfg,
-  onBackHome,
-  initialLoad,
-  onClearInitialLoad,
-  backHandlerRef,
-}) {
+const TAB_ORDER = { Normal: 0, JSON: 1, Preview: 2 };
+const ComposeContext = createContext(null);
+
+function useCompose() {
+  const ctx = useContext(ComposeContext);
+  if (!ctx) throw new Error('useCompose must be used inside ComposeProvider');
+  return ctx;
+}
+
+export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
   const { keyboardVisible } = useKeyboardHeight();
   const [type, setType] = useState('Plain');
   const [mode, setMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
-  const [layoutEditorOpen, setLayoutEditorOpen] = useState(false);
   const [slideDir, setSlideDir] = useState(0);
 
   const [channel, setChannel] = useState('');
@@ -148,6 +158,7 @@ export function Compose({
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveNameDraft, setSaveNameDraft] = useState('');
   const [leaveAfterSave, setLeaveAfterSave] = useState(false);
+  const onLeaveAfterSaveRef = useRef(null);
   const [newThreadModalOpen, setNewThreadModalOpen] = useState(false);
   const [threadNameDraft, setThreadNameDraft] = useState('');
 
@@ -181,8 +192,7 @@ export function Compose({
     setOpenOption((prev) => (prev === key ? null : key));
   };
 
-  // Load cached server data (channels, threads, roles, members, emojis)
-  useEffect(() => {
+  const loadServerCache = useCallback(() => {
     if (!bot) {
       setList([]);
       setRoles([]);
@@ -203,39 +213,77 @@ export function Compose({
       .catch(() => {});
   }, [bot]);
 
-  // Handle incoming saved message or sent message edit
   useEffect(() => {
-    if (!initialLoad) {
-      setReady(true);
-      return;
-    }
-    if (initialLoad.kind === 'saved') {
-      const item = initialLoad.item;
-      setType(item.type || 'Plain');
-      setF({ ...defaultFormFromCfg(cfg), ...(item.f || {}) });
-      setMentions(!!item.mentions);
-      setSplitEnabled(!!item.splitEnabled);
-      if (item.channel) setChannel(item.channel);
-      setSavedTitle(item.title || '');
-      setEditing(null);
-      setFiles([]);
-    } else if (initialLoad.kind === 'editSent') {
-      const { parsed, meta } = initialLoad;
-      setType(parsed.type || 'Plain');
-      setF({ ...defaultFormFromCfg(cfg), ...parsed.f, threadId: meta.threadId || '' });
-      if (!meta.hook && meta.channel) setChannel(meta.channel);
-      if (meta.hook) {
-        setUseHook(true);
-        setHookId(meta.hookId || '');
-        if (meta.channel) setChannel(meta.channel);
+    loadServerCache();
+  }, [loadServerCache]);
+
+  // Reset or load draft session when entering New Message / Saved / Edit Sent
+  const resetSession = useCallback(
+    (initialLoad) => {
+      loadServerCache();
+      setMode('Normal');
+      setSlideDir(0);
+      setOpenOption(null);
+      setPickerModal(null);
+      setSaveModalOpen(false);
+      setLeaveAfterSave(false);
+      onLeaveAfterSaveRef.current = null;
+      setNewThreadModalOpen(false);
+      setImportModalOpen(false);
+      setBusy(false);
+      setSendProgress('');
+      setJsonText('');
+      setJsonUndoStack([]);
+      setJsonRedoStack([]);
+      setJsonBaseline('');
+
+      if (!initialLoad) {
+        setType('Plain');
+        setF(defaultFormFromCfg(cfg));
+        setFiles([]);
+        setMentions(false);
+        setSplitEnabled(false);
+        setChannel('');
+        setUseHook(false);
+        setHookId('');
+        setEditing(null);
+        setSavedTitle('');
+      } else if (initialLoad.kind === 'saved') {
+        const item = initialLoad.item;
+        setType(item.type || 'Plain');
+        setF({ ...defaultFormFromCfg(cfg), ...(item.f || {}) });
+        setMentions(!!item.mentions);
+        setSplitEnabled(!!item.splitEnabled);
+        setChannel(item.channel || '');
+        setUseHook(false);
+        setHookId('');
+        setSavedTitle(item.title || '');
+        setEditing(null);
+        setFiles([]);
+      } else if (initialLoad.kind === 'editSent') {
+        const { parsed, meta } = initialLoad;
+        setType(parsed.type || 'Plain');
+        setF({ ...defaultFormFromCfg(cfg), ...parsed.f, threadId: meta.threadId || '' });
+        setMentions(false);
+        setSplitEnabled(false);
+        setSavedTitle('');
+        if (meta.hook) {
+          setUseHook(true);
+          setHookId(meta.hookId || '');
+          setChannel(meta.channel || '');
+        } else {
+          setUseHook(false);
+          setHookId('');
+          setChannel(meta.channel || '');
+        }
+        setEditing(meta);
+        setFiles([]);
       }
-      setEditing(meta);
-      setFiles([]);
-    }
-    setBaselineSnapshot(null);
-    onClearInitialLoad?.();
-    setReady(true);
-  }, [initialLoad]);
+      setBaselineSnapshot(null);
+      setReady(true);
+    },
+    [cfg, loadServerCache]
+  );
 
   // Track unsaved manual edits
   const formSnapshot = useMemo(
@@ -346,22 +394,24 @@ export function Compose({
     return whole;
   }, [type, f, mentions, effectiveFiles, emojis, activeHook]);
 
-  // Sync JSON editor when entering JSON mode
-  const enterJsonMode = () => {
+  const enterJsonMode = (dir = 1) => {
     const formatted = JSON.stringify(currentPayloadObject, null, 2);
     setJsonText(formatted);
     setJsonBaseline(formatted);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
-    setSlideDir(0);
+    setSlideDir(dir);
     setMode('JSON');
   };
 
   const handleModeChange = (tab) => {
+    if (tab === mode) return;
+    Keyboard.dismiss();
+    const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[mode] ?? 0) ? 1 : -1;
     if (tab === 'JSON') {
-      enterJsonMode();
+      enterJsonMode(dir);
     } else {
-      setSlideDir(0);
+      setSlideDir(dir);
       setMode(tab);
     }
   };
@@ -398,7 +448,7 @@ export function Compose({
     }
   }, [jsonText]);
 
-  const applyJson = () => {
+  const applyJson = (onPlainApplied) => {
     try {
       const listParsed = parseDiscohookJson(jsonText);
       const first = listParsed[0];
@@ -413,39 +463,44 @@ export function Compose({
       if (first.allowed_mentions && Array.isArray(first.allowed_mentions.parse)) {
         setMentions(first.allowed_mentions.parse.length > 0);
       }
-      if (converted.type === 'Plain') {
-        setLayoutEditorOpen(false);
-      }
       setJsonBaseline(jsonText);
       setJsonUndoStack([]);
       setJsonRedoStack([]);
+      if (converted.type === 'Plain') {
+        onPlainApplied?.();
+      }
       Alert.alert('JSON Applied', 'Message fields updated from JSON.');
     } catch (e) {
       Alert.alert('Invalid JSON', e.message);
     }
   };
 
-  const handleJsonApply = () => {
+  const handleJsonApply = (onPlainApplied) => {
     let count = 1;
     try {
       count = parseDiscohookJson(jsonText).length;
     } catch {}
-    if (count < 2) return applyJson();
+    if (count < 2) return applyJson(onPlainApplied);
     Alert.alert(
       `${count} messages found`,
       'The editor holds one message. Applying keeps only the first.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Keep first only', style: 'destructive', onPress: applyJson },
+        {
+          text: 'Keep first only',
+          style: 'destructive',
+          onPress: () => applyJson(onPlainApplied),
+        },
       ]
     );
   };
 
   const handleJsonCancel = () => {
+    Keyboard.dismiss();
     setJsonText(jsonBaseline);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
-    setSlideDir(0);
+    setSlideDir(-1);
     setMode('Normal');
   };
 
@@ -537,8 +592,9 @@ export function Compose({
   };
 
   // Embed & Components mutual exclusion and one-way enable
-  const openEmbedWindow = () => {
+  const openEmbedWindow = (navigation) => {
     if (type === 'Components') return;
+    Keyboard.dismiss();
     if (type !== 'Embed') {
       setType('Embed');
       if (!f.embeds || f.embeds.length === 0) {
@@ -546,29 +602,43 @@ export function Compose({
       }
     }
     setOpenOption(null);
-    setSlideDir(1);
-    setLayoutEditorOpen(true);
+    setSlideDir(0);
+    setMode('Normal');
+    navigation.navigate('LayoutEditor');
   };
 
-  const openComponentsWindow = () => {
+  const openComponentsWindow = (navigation) => {
     if (type === 'Embed') return;
+    Keyboard.dismiss();
     if (type !== 'Components') {
       setType('Components');
       if (!f.blocks || f.blocks.length === 0) {
-        setF((old) => ({ ...old, blocks: [{ id: `${Date.now()}`, kind: 'Text', text: '' }] }));
+        setF((old) => ({
+          ...old,
+          blocks: [{ id: `${Date.now()}`, kind: 'Text', text: '' }],
+        }));
       }
     }
     setOpenOption(null);
-    setSlideDir(1);
-    setLayoutEditorOpen(true);
+    setSlideDir(0);
+    setMode('Normal');
+    navigation.navigate('LayoutEditor');
   };
 
-  const disableLayoutMode = () => {
+  const disableLayoutMode = (navigation) => {
+    Keyboard.dismiss();
     setType('Plain');
     setF((old) => ({ ...old, embeds: [], blocks: [] }));
-    setSlideDir(-1);
-    setLayoutEditorOpen(false);
+    setSlideDir(0);
     setMode('Normal');
+    navigation?.goBack();
+  };
+
+  const openSaveModal = (onLeave) => {
+    onLeaveAfterSaveRef.current = onLeave || null;
+    setLeaveAfterSave(!!onLeave);
+    setSaveNameDraft(savedTitle);
+    setSaveModalOpen(true);
   };
 
   // Save message to Saved Messages
@@ -594,11 +664,13 @@ export function Compose({
       setSavedTitle(title);
       setBaselineSnapshot(formSnapshot);
       const shouldLeave = leaveAfterSave;
+      const leaveCb = onLeaveAfterSaveRef.current;
+      onLeaveAfterSaveRef.current = null;
       setLeaveAfterSave(false);
       setSaveModalOpen(false);
       setSaveNameDraft('');
-      if (shouldLeave) {
-        onBackHome();
+      if (shouldLeave && leaveCb) {
+        leaveCb();
       } else {
         Alert.alert('Saved', `"${title}" saved to Saved Messages.`);
       }
@@ -803,134 +875,271 @@ export function Compose({
   }, [activeHook, f.threadId, f.threadName, threadChannels]);
 
   const flagsActive = !!(f.silent || f.noPreview || f.spoilerImages);
-  const inLayoutEditor = layoutEditorOpen && (type === 'Embed' || type === 'Components');
+  const flagsActive = !!(f.silent || f.noPreview || f.spoilerImages);
 
-  const headerTitle = inLayoutEditor
-    ? type === 'Embed'
-      ? 'Embed Editor'
-      : 'Components V2'
-    : editing
-    ? 'Editing Message'
-    : savedTitle || 'New Message';
-
-  const handleHeaderBack = () => {
-    if (inLayoutEditor) {
-      setSlideDir(-1);
-      setLayoutEditorOpen(false);
-      setMode('Normal');
-      return;
-    }
-    if (isDirty) {
-      Alert.alert(
-        'Unsaved message',
-        'Do you want to save this message before leaving, or discard your changes?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Discard', style: 'destructive', onPress: onBackHome },
-          {
-            text: 'Save',
-            onPress: () => {
-              setSaveNameDraft(savedTitle);
-              setLeaveAfterSave(true);
-              setSaveModalOpen(true);
-            },
-          },
-        ]
-      );
-      return;
-    }
-    onBackHome();
+  const value = {
+    cfg,
+    hooks,
+    keyboardVisible,
+    type,
+    mode,
+    setMode,
+    slideDir,
+    setSlideDir,
+    channel,
+    list,
+    roles,
+    members,
+    emojis,
+    f,
+    setF,
+    files,
+    setFiles,
+    mentions,
+    setMentions,
+    splitEnabled,
+    setSplitEnabled,
+    busy,
+    sendProgress,
+    useHook,
+    activeHook,
+    activeGuildId,
+    editing,
+    savedTitle,
+    openOption,
+    toggleOption,
+    setPickerModal,
+    suggestionsEnabled,
+    isDirty,
+    resetSession,
+    handleContainerTouchStart,
+    handleContainerTouchEnd,
+    markInsidePanel,
+    effectiveFiles,
+    splitting,
+    maxLimit,
+    mainText,
+    parts,
+    message,
+    overCharLimit,
+    jsonText,
+    jsonUndoStack,
+    jsonRedoStack,
+    jsonValid,
+    handleModeChange,
+    handleJsonChange,
+    handleJsonUndo,
+    handleJsonRedo,
+    handleJsonApply,
+    handleJsonCancel,
+    handleJsonExport,
+    setImportDraft,
+    setImportModalOpen,
+    pickPhotos,
+    pickFiles,
+    openEmbedWindow,
+    openComponentsWindow,
+    disableLayoutMode,
+    openSaveModal,
+    hasDestination,
+    validationErr,
+    canSend,
+    handleSendPress,
+    selectedChannelLabel,
+    destSummary,
+    flagsActive,
   };
 
-  useEffect(() => {
-    if (!backHandlerRef) return;
-    backHandlerRef.current = handleHeaderBack;
-    return () => {
-      backHandlerRef.current = null;
-    };
-  });
+  return (
+    <ComposeContext.Provider value={value}>
+      {children}
+        {/* Channel Picker Modal */}
+        <SearchablePickerModal
+          visible={pickerModal === 'channel'}
+          title="Select Channel"
+          items={textChannels}
+          selectedId={channel}
+          allowClear
+          emptyText="No channels cached. Tap Sync server data in Settings."
+          onSelect={(id) => {
+            setUseHook(false);
+            setHookId('');
+            setChannel(id);
+          }}
+          onClose={() => setPickerModal(null)}
+        />
 
-  const contentKey = `${mode}-${inLayoutEditor ? type : 'main'}`;
+        {/* Thread Picker Modal */}
+        <SearchablePickerModal
+          visible={pickerModal === 'thread'}
+          title="Select Active Thread"
+          items={threadChannels}
+          selectedId={f.threadId}
+          allowClear
+          actionLabel="Create New Thread"
+          actionIcon="plus"
+          actionActive={!!(f.threadName || '').trim()}
+          actionSubtitle={
+            (f.threadName || '').trim() ? `New thread: ${f.threadName.trim()}` : ''
+          }
+          onAction={() => {
+            setPickerModal(null);
+            setThreadNameDraft(f.threadName || '');
+            setNewThreadModalOpen(true);
+          }}
+          emptyText="No active threads cached."
+          onSelect={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
+          onClose={() => setPickerModal(null)}
+        />
+
+        {/* Webhook Picker Modal */}
+        <SearchablePickerModal
+          visible={pickerModal === 'webhook'}
+          title="Select Saved Webhook"
+          items={hooks.map((h) => ({
+            id: h.id,
+            name: h.name,
+            subtitle: h.channelId
+              ? channelDisplay(list, h.channelId)
+              : 'Auto-detects channel on select',
+          }))}
+          selectedId={hookId}
+          allowClear
+          emptyText="No saved webhooks. Add one in Settings."
+          onSelect={handleSelectWebhook}
+          onClose={() => setPickerModal(null)}
+        />
+
+        {/* Create New Thread Modal */}
+        <CenterModal
+          visible={newThreadModalOpen}
+          onClose={() => setNewThreadModalOpen(false)}
+          padding={20}
+        >
+          <View style={s.card}>
+            <Text style={[s.title, { marginBottom: 10 }]}>Create New Thread</Text>
+            <Field
+              label="Thread name"
+              value={threadNameDraft}
+              onChangeText={setThreadNameDraft}
+              maxLength={100}
+              placeholder="e.g. Patch Notes Discussion"
+            />
+            <Text style={[s.muted, { marginBottom: 10 }]}>
+              The thread will be created automatically when you tap Send.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  quiet
+                  title="Cancel"
+                  onPress={() => setNewThreadModalOpen(false)}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Set Thread"
+                  disabled={!threadNameDraft.trim()}
+                  onPress={() => {
+                    setF((old) => ({
+                      ...old,
+                      threadId: '',
+                      threadName: threadNameDraft.trim(),
+                    }));
+                    setNewThreadModalOpen(false);
+                  }}
+                />
+              </View>
+            </View>
+          </View>
+        </CenterModal>
+
+        {/* Save Message Title Modal */}
+        <CenterModal
+          visible={saveModalOpen}
+          onClose={() => {
+            setLeaveAfterSave(false);
+            setSaveModalOpen(false);
+          }}
+          padding={20}
+        >
+          <View style={s.card}>
+            <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
+            <Field
+              label="Title"
+              value={saveNameDraft}
+              onChangeText={setSaveNameDraft}
+              placeholder="e.g. Weekly Announcement"
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  quiet
+                  title="Cancel"
+                  onPress={() => {
+                    setLeaveAfterSave(false);
+                    setSaveModalOpen(false);
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button title="Save" onPress={confirmSaveMessage} />
+              </View>
+            </View>
+          </View>
+        </CenterModal>
+
+        {/* Import JSON Modal */}
+        <CenterModal
+          visible={importModalOpen}
+          onClose={() => setImportModalOpen(false)}
+          padding={20}
+        >
+          <View style={s.card}>
+            <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
+            <Text style={s.muted}>JSON</Text>
+            <TextInput
+              value={importDraft}
+              onChangeText={setImportDraft}
+              multiline
+              autoCapitalize="none"
+              autoCorrect={false}
+              textAlignVertical="top"
+              placeholder='{"content": "Hello"}'
+              placeholderTextColor={c.muted}
+              style={[s.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
+            />
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button title="Load JSON" onPress={handleJsonImportApply} />
+              </View>
+            </View>
+          </View>
+        </CenterModal>
+    </ComposeContext.Provider>
+  );
+}
+
+function JsonEditorPane({ onPlainApplied }) {
+  const {
+    jsonText,
+    jsonUndoStack,
+    jsonRedoStack,
+    jsonValid,
+    handleJsonChange,
+    handleJsonUndo,
+    handleJsonRedo,
+    handleJsonApply,
+    handleJsonCancel,
+    handleJsonExport,
+    setImportDraft,
+    setImportModalOpen,
+  } = useCompose();
 
   return (
-    <SuggestionsProvider
-      enabled={suggestionsEnabled && mode === 'Normal'}
-      channels={list}
-      roles={roles}
-      members={members}
-      emojis={emojis}
-      activeGuildId={activeGuildId}
-    >
-      <View
-        style={{ flex: 1 }}
-        onTouchStart={handleContainerTouchStart}
-        onTouchEnd={handleContainerTouchEnd}
-      >
-        {/* Persistent Fixed Top Bar across New Message, Embed Editor, and Components V2 */}
-        <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginBottom: 12,
-            }}
-          >
-            <Pressable
-              onPress={handleHeaderBack}
-              style={{
-                height: BTN_HEIGHT,
-                paddingHorizontal: 10,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <Feather name="arrow-left" size={18} color={c.accent} />
-              <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-            </Pressable>
-
-            <Text numberOfLines={1} style={[s.title, { flex: 1, textAlign: 'center' }]}>
-              {headerTitle}
-            </Text>
-
-            {inLayoutEditor ? (
-              <Button
-                compact
-                danger
-                icon="trash-2"
-                title="Disable"
-                onPress={disableLayoutMode}
-                style={{ paddingHorizontal: 10 }}
-              />
-            ) : (
-              <View style={{ width: 68 }} />
-            )}
-          </View>
-
-          {/* Persistent 3-Mode Sliding Toggle: Normal | JSON | Preview */}
-          <SegmentedTabs
-            options={['Normal', 'JSON', 'Preview']}
-            value={mode}
-            onChange={handleModeChange}
-            height={38}
-            bg={c.card}
-            radius={12}
-            innerRadius={9}
-            fontSize={SIZE.body}
-            style={{ marginBottom: 12 }}
-          />
-        </View>
-
-        <ComposeScrollArea>
-          <SlideView
-            transitionKey={contentKey}
-            direction={slideDir}
-            duration={slideDir ? 190 : 150}
-          >
-            {/* MODE 1: JSON WINDOW */}
-            {mode === 'JSON' ? (
               <View>
                 <View
                   style={{
@@ -1028,7 +1237,7 @@ export function Compose({
                       compact
                       title="Apply"
                       disabled={!jsonValid}
-                      onPress={handleJsonApply}
+                      onPress={() => handleJsonApply(onPlainApplied)}
                       style={{ paddingHorizontal: 6 }}
                     />
                   </View>
@@ -1043,9 +1252,232 @@ export function Compose({
                   </View>
                 </View>
               </View>
-            ) : null}
+  );
+}
 
-            {/* MODE 2: PREVIEW WINDOW */}
+function ComposeBottomBar() {
+  const {
+    keyboardVisible,
+    mode,
+    hasDestination,
+    validationErr,
+    openSaveModal,
+    busy,
+    sendProgress,
+    editing,
+    canSend,
+    handleSendPress,
+  } = useCompose();
+
+  if (keyboardVisible) return null;
+
+  return (
+    <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
+      {mode === 'Normal' ? (
+        <View>
+          {!hasDestination ? (
+            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
+              Select a channel or webhook to send.
+            </Text>
+          ) : validationErr ? (
+            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
+              {validationErr}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          gap: 10,
+          paddingTop: 10,
+          borderTopWidth: 1,
+          borderColor: c.border,
+        }}
+      >
+        <View style={{ flex: 1 }}>
+          <Button quiet title="Save" onPress={() => openSaveModal(null)} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={busy ? sendProgress || 'Sending...' : editing ? 'Update' : 'Send'}
+            disabled={!canSend}
+            onPress={handleSendPress}
+          />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function Compose({ navigation, route }) {
+  const {
+    type,
+    mode,
+    slideDir,
+    channel,
+    list,
+    roles,
+    members,
+    emojis,
+    f,
+    setF,
+    files,
+    setFiles,
+    mentions,
+    setMentions,
+    splitEnabled,
+    setSplitEnabled,
+    useHook,
+    activeHook,
+    activeGuildId,
+    editing,
+    savedTitle,
+    openOption,
+    toggleOption,
+    setPickerModal,
+    suggestionsEnabled,
+    isDirty,
+    resetSession,
+    handleContainerTouchStart,
+    handleContainerTouchEnd,
+    markInsidePanel,
+    effectiveFiles,
+    splitting,
+    maxLimit,
+    mainText,
+    parts,
+    message,
+    overCharLimit,
+    handleModeChange,
+    pickPhotos,
+    pickFiles,
+    openEmbedWindow,
+    openComponentsWindow,
+    openSaveModal,
+    selectedChannelLabel,
+    destSummary,
+    flagsActive,
+  } = useCompose();
+
+  const lastLoadKeyRef = useRef(null);
+  const allowLeaveRef = useRef(false);
+  const loadKey = route?.params?.loadKey ?? 'default';
+
+  useEffect(() => {
+    if (lastLoadKeyRef.current !== loadKey) {
+      lastLoadKeyRef.current = loadKey;
+      allowLeaveRef.current = false;
+      resetSession(route?.params?.initialLoad || null);
+    }
+  }, [loadKey, route?.params?.initialLoad, resetSession]);
+
+  useEffect(() => {
+    if (!navigation) return;
+    const unsubBlur = navigation.addListener('blur', () => {
+      Keyboard.dismiss();
+    });
+    const unsubRemove = navigation.addListener('beforeRemove', (e) => {
+      Keyboard.dismiss();
+      if (!isDirty || allowLeaveRef.current) return;
+      e.preventDefault();
+      Alert.alert(
+        'Unsaved message',
+        'Do you want to save this message before leaving, or discard your changes?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              allowLeaveRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+          {
+            text: 'Save',
+            onPress: () => {
+              openSaveModal(() => {
+                allowLeaveRef.current = true;
+                navigation.dispatch(e.data.action);
+              });
+            },
+          },
+        ]
+      );
+    });
+    return () => {
+      unsubBlur();
+      unsubRemove();
+    };
+  }, [navigation, isDirty, openSaveModal]);
+
+  const headerTitle = editing ? 'Editing Message' : savedTitle || 'New Message';
+
+  return (
+    <SuggestionsProvider
+      enabled={suggestionsEnabled && mode === 'Normal'}
+      channels={list}
+      roles={roles}
+      members={members}
+      emojis={emojis}
+      activeGuildId={activeGuildId}
+    >
+      <View
+        style={{ flex: 1 }}
+        onTouchStart={handleContainerTouchStart}
+        onTouchEnd={handleContainerTouchEnd}
+      >
+        {/* Fixed Top Bar */}
+        <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginBottom: 12,
+            }}
+          >
+            <Pressable
+              onPress={() => navigation.goBack()}
+              style={{
+                height: BTN_HEIGHT,
+                paddingHorizontal: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Feather name="arrow-left" size={18} color={c.accent} />
+              <Text style={[s.medium, { color: c.accent }]}>Back</Text>
+            </Pressable>
+
+            <Text numberOfLines={1} style={[s.title, { flex: 1, textAlign: 'center' }]}>
+              {headerTitle}
+            </Text>
+
+            <View style={{ width: 68 }} />
+          </View>
+
+          {/* 3-Mode Sliding Toggle: Normal | JSON | Preview */}
+          <SegmentedTabs
+            options={['Normal', 'JSON', 'Preview']}
+            value={mode}
+            onChange={handleModeChange}
+            height={38}
+            bg={c.card}
+            radius={12}
+            innerRadius={9}
+            fontSize={SIZE.body}
+            style={{ marginBottom: 12 }}
+          />
+        </View>
+
+        <ComposeScrollArea>
+          <SlideView transitionKey={mode} direction={slideDir} duration={180}>
+            {mode === 'JSON' ? <JsonEditorPane /> : null}
+
             {mode === 'Preview' ? (
               <View style={{ marginBottom: 16 }}>
                 <Preview
@@ -1064,18 +1496,7 @@ export function Compose({
               </View>
             ) : null}
 
-            {/* MODE 3: NORMAL COMPOSER OR EMBED / COMPONENTS EDITOR */}
-            {mode === 'Normal' && inLayoutEditor ? (
-              <LayoutEditorWindow
-                mode={type}
-                f={f}
-                setF={setF}
-                files={effectiveFiles}
-                autoSplit={splitting}
-              />
-            ) : null}
-
-            {mode === 'Normal' && !inLayoutEditor ? (
+            {mode === 'Normal' ? (
               <View>
                 {/* Full-Width Channel Button */}
                 {!editing ? (
@@ -1304,7 +1725,7 @@ export function Compose({
                     <PressScale
                       containerStyle={{ flex: 1 }}
                       disabled={type === 'Components'}
-                      onPress={openEmbedWindow}
+                      onPress={() => openEmbedWindow(navigation)}
                       style={[
                         s.tile,
                         type === 'Embed' && s.tileActive,
@@ -1325,7 +1746,7 @@ export function Compose({
                     <PressScale
                       containerStyle={{ flex: 1 }}
                       disabled={type === 'Embed'}
-                      onPress={openComponentsWindow}
+                      onPress={() => openComponentsWindow(navigation)}
                       style={[
                         s.tile,
                         type === 'Components' && s.tileActive,
@@ -1473,227 +1894,158 @@ export function Compose({
           </SlideView>
         </ComposeScrollArea>
 
-        {/* Persistent Fixed Bottom Bar (hidden while keyboard is open for focused typing) */}
-        {!keyboardVisible ? (
-          <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
-            {mode === 'Normal' ? (
-              <View>
-                {!hasDestination ? (
-                  <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
-                    Select a channel or webhook to send.
-                  </Text>
-                ) : validationErr ? (
-                  <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
-                    {validationErr}
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-            <View
-              style={{
-                flexDirection: 'row',
-                gap: 10,
-                paddingTop: 10,
-                borderTopWidth: 1,
-                borderColor: c.border,
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Button
-                  quiet
-                  title="Save"
-                  onPress={() => {
-                    setLeaveAfterSave(false);
-                    setSaveNameDraft(savedTitle);
-                    setSaveModalOpen(true);
-                  }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title={busy ? sendProgress || 'Sending...' : editing ? 'Update' : 'Send'}
-                  disabled={!canSend}
-                  onPress={handleSendPress}
-                />
-              </View>
-            </View>
-          </View>
-        ) : null}
-
-        {/* Channel Picker Modal */}
-        <SearchablePickerModal
-          visible={pickerModal === 'channel'}
-          title="Select Channel"
-          items={textChannels}
-          selectedId={channel}
-          allowClear
-          emptyText="No channels cached. Tap Sync server data in Settings."
-          onSelect={(id) => {
-            setUseHook(false);
-            setHookId('');
-            setChannel(id);
-          }}
-          onClose={() => setPickerModal(null)}
-        />
-
-        {/* Thread Picker Modal */}
-        <SearchablePickerModal
-          visible={pickerModal === 'thread'}
-          title="Select Active Thread"
-          items={threadChannels}
-          selectedId={f.threadId}
-          allowClear
-          actionLabel="Create New Thread"
-          actionIcon="plus"
-          actionActive={!!(f.threadName || '').trim()}
-          actionSubtitle={
-            (f.threadName || '').trim() ? `New thread: ${f.threadName.trim()}` : ''
-          }
-          onAction={() => {
-            setPickerModal(null);
-            setThreadNameDraft(f.threadName || '');
-            setNewThreadModalOpen(true);
-          }}
-          emptyText="No active threads cached."
-          onSelect={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
-          onClose={() => setPickerModal(null)}
-        />
-
-        {/* Webhook Picker Modal */}
-        <SearchablePickerModal
-          visible={pickerModal === 'webhook'}
-          title="Select Saved Webhook"
-          items={hooks.map((h) => ({
-            id: h.id,
-            name: h.name,
-            subtitle: h.channelId
-              ? channelDisplay(list, h.channelId)
-              : 'Auto-detects channel on select',
-          }))}
-          selectedId={hookId}
-          allowClear
-          emptyText="No saved webhooks. Add one in Settings."
-          onSelect={handleSelectWebhook}
-          onClose={() => setPickerModal(null)}
-        />
-
-        {/* Create New Thread Modal */}
-        <CenterModal
-          visible={newThreadModalOpen}
-          onClose={() => setNewThreadModalOpen(false)}
-          padding={20}
-        >
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 10 }]}>Create New Thread</Text>
-            <Field
-              label="Thread name"
-              value={threadNameDraft}
-              onChangeText={setThreadNameDraft}
-              maxLength={100}
-              placeholder="e.g. Patch Notes Discussion"
-            />
-            <Text style={[s.muted, { marginBottom: 10 }]}>
-              The thread will be created automatically when you tap Send.
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  quiet
-                  title="Cancel"
-                  onPress={() => setNewThreadModalOpen(false)}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title="Set Thread"
-                  disabled={!threadNameDraft.trim()}
-                  onPress={() => {
-                    setF((old) => ({
-                      ...old,
-                      threadId: '',
-                      threadName: threadNameDraft.trim(),
-                    }));
-                    setNewThreadModalOpen(false);
-                  }}
-                />
-              </View>
-            </View>
-          </View>
-        </CenterModal>
-
-        {/* Save Message Title Modal */}
-        <CenterModal
-          visible={saveModalOpen}
-          onClose={() => {
-            setLeaveAfterSave(false);
-            setSaveModalOpen(false);
-          }}
-          padding={20}
-        >
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
-            <Field
-              label="Title"
-              value={saveNameDraft}
-              onChangeText={setSaveNameDraft}
-              placeholder="e.g. Weekly Announcement"
-            />
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  quiet
-                  title="Cancel"
-                  onPress={() => {
-                    setLeaveAfterSave(false);
-                    setSaveModalOpen(false);
-                  }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Save" onPress={confirmSaveMessage} />
-              </View>
-            </View>
-          </View>
-        </CenterModal>
-
-        {/* Import JSON Modal */}
-        <CenterModal
-          visible={importModalOpen}
-          onClose={() => setImportModalOpen(false)}
-          padding={20}
-        >
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
-            <Text style={s.muted}>JSON</Text>
-            <TextInput
-              value={importDraft}
-              onChangeText={setImportDraft}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-              textAlignVertical="top"
-              placeholder='{"content": "Hello"}'
-              placeholderTextColor={c.muted}
-              style={[s.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
-            />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Load JSON" onPress={handleJsonImportApply} />
-              </View>
-            </View>
-          </View>
-        </CenterModal>
+        <ComposeBottomBar />
         <SuggestionsPopup onTouch={markInsidePanel} />
       </View>
     </SuggestionsProvider>
   );
 }
 
-export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
+export function LayoutEditor({ navigation }) {
+  const {
+    type,
+    mode,
+    setMode,
+    slideDir,
+    setSlideDir,
+    list,
+    roles,
+    members,
+    emojis,
+    f,
+    setF,
+    activeHook,
+    activeGuildId,
+    suggestionsEnabled,
+    effectiveFiles,
+    splitting,
+    parts,
+    message,
+    handleModeChange,
+    disableLayoutMode,
+  } = useCompose();
+
+  useEffect(() => {
+    if (!navigation) return;
+    const unsub = navigation.addListener('beforeRemove', () => {
+      Keyboard.dismiss();
+      setSlideDir(0);
+      setMode('Normal');
+    });
+    return unsub;
+  }, [navigation, setMode, setSlideDir]);
+
+  const headerTitle = type === 'Embed' ? 'Embed Editor' : 'Components V2';
+
+  return (
+    <SuggestionsProvider
+      enabled={suggestionsEnabled && mode === 'Normal'}
+      channels={list}
+      roles={roles}
+      members={members}
+      emojis={emojis}
+      activeGuildId={activeGuildId}
+    >
+      <View style={{ flex: 1 }}>
+        {/* Fixed Top Bar */}
+        <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              marginBottom: 12,
+            }}
+          >
+            <Pressable
+              onPress={() => navigation.goBack()}
+              style={{
+                height: BTN_HEIGHT,
+                paddingHorizontal: 10,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+              }}
+            >
+              <Feather name="arrow-left" size={18} color={c.accent} />
+              <Text style={[s.medium, { color: c.accent }]}>Back</Text>
+            </Pressable>
+
+            <Text numberOfLines={1} style={[s.title, { flex: 1, textAlign: 'center' }]}>
+              {headerTitle}
+            </Text>
+
+            <Button
+              compact
+              danger
+              icon="trash-2"
+              title="Disable"
+              onPress={() => disableLayoutMode(navigation)}
+              style={{ paddingHorizontal: 10 }}
+            />
+          </View>
+
+          {/* 3-Mode Sliding Toggle: Normal | JSON | Preview */}
+          <SegmentedTabs
+            options={['Normal', 'JSON', 'Preview']}
+            value={mode}
+            onChange={handleModeChange}
+            height={38}
+            bg={c.card}
+            radius={12}
+            innerRadius={9}
+            fontSize={SIZE.body}
+            style={{ marginBottom: 12 }}
+          />
+        </View>
+
+        <ComposeScrollArea>
+          <SlideView transitionKey={mode} direction={slideDir} duration={180}>
+            {mode === 'JSON' ? (
+              <JsonEditorPane onPlainApplied={() => navigation.goBack()} />
+            ) : null}
+
+            {mode === 'Preview' ? (
+              <View style={{ marginBottom: 16 }}>
+                <Preview
+                  message={message}
+                  parts={parts}
+                  channels={list}
+                  roles={roles}
+                  members={members}
+                  files={effectiveFiles}
+                  sender={
+                    activeHook
+                      ? { name: f.username || activeHook.name, avatar: f.avatar }
+                      : null
+                  }
+                />
+              </View>
+            ) : null}
+
+            {mode === 'Normal' ? (
+              <LayoutEditorWindow
+                mode={type}
+                f={f}
+                setF={setF}
+                files={effectiveFiles}
+                autoSplit={splitting}
+              />
+            ) : null}
+          </SlideView>
+        </ComposeScrollArea>
+
+        <ComposeBottomBar />
+        <SuggestionsPopup />
+      </View>
+    </SuggestionsProvider>
+  );
+}
+
+export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
   const initialJsonRef = useRef('');
+  const allowLeaveRef = useRef(false);
   const [d, setD] = useState(() => {
     const init = buildSettingsState(cfg);
     initialJsonRef.current = JSON.stringify(init);
@@ -1715,6 +2067,40 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
   }, [isDirty, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  useEffect(() => {
+    if (!navigation) return;
+    const unsub = navigation.addListener('beforeRemove', (e) => {
+      Keyboard.dismiss();
+      if (!isDirty || allowLeaveRef.current) return;
+      e.preventDefault();
+      Alert.alert(
+        'Discard unsaved changes?',
+        'You have unsaved changes in Settings.',
+        [
+          { text: 'Keep editing', style: 'cancel' },
+          {
+            text: 'Discard',
+            style: 'destructive',
+            onPress: () => {
+              allowLeaveRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+        ]
+      );
+    });
+    return unsub;
+  }, [navigation, isDirty]);
+
+  const handleBack = () => {
+    Keyboard.dismiss();
+    if (navigation) {
+      navigation.goBack();
+    } else {
+      onBackHome?.();
+    }
+  };
 
   useEffect(() => {
     if (!bot) {
@@ -1831,7 +2217,7 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         }}
       >
         <Pressable
-          onPress={onBackHome}
+          onPress={handleBack}
           style={{
             height: BTN_HEIGHT,
             paddingHorizontal: 10,

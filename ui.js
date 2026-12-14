@@ -89,16 +89,19 @@ export function easeLayout(duration = 190) {
 }
 
 export function useKeyboardHeight() {
-  const [height, setHeight] = useState(0);
+  const [metrics, setMetrics] = useState({ height: 0, screenY: 0 });
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, (e) => {
-      setHeight(e?.endCoordinates?.height || 0);
+      setMetrics({
+        height: e?.endCoordinates?.height || 0,
+        screenY: e?.endCoordinates?.screenY || 0,
+      });
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      setHeight(0);
+      setMetrics({ height: 0, screenY: 0 });
     });
     return () => {
       showSub.remove();
@@ -106,7 +109,11 @@ export function useKeyboardHeight() {
     };
   }, []);
 
-  return { keyboardVisible: height > 0, keyboardHeight: height };
+  return {
+    keyboardVisible: metrics.height > 0,
+    keyboardHeight: metrics.height,
+    keyboardTop: metrics.screenY,
+  };
 }
 
 export const FocusScrollContext = createContext(null);
@@ -121,51 +128,102 @@ export function FocusScrollView({
   const scrollRef = useRef(null);
   const scrollYRef = useRef(0);
   const activeInputRef = useRef(null);
-  const { keyboardVisible, keyboardHeight } = useKeyboardHeight();
+  const timersRef = useRef([]);
+  const { keyboardVisible, keyboardHeight, keyboardTop } = useKeyboardHeight();
   const kbHeightRef = useRef(keyboardHeight);
+  const kbTopRef = useRef(keyboardTop);
   kbHeightRef.current = keyboardHeight;
+  kbTopRef.current = keyboardTop;
 
-  const ensureVisible = useCallback((node) => {
-    if (!node || !node.measureInWindow || !scrollRef.current) return;
-    node.measureInWindow((_x, y, _w, h) => {
-      if (typeof y !== 'number' || typeof h !== 'number') return;
+  const clearTimers = useCallback(() => {
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current = [];
+  }, []);
+
+  useEffect(() => clearTimers, [clearTimers]);
+
+  const ensureVisible = useCallback(
+    (node) => {
+      if (!node || !node.measureInWindow || !scrollRef.current) return;
+      const measureInput = (scrollTop, scrollBottom) => {
+        node.measureInWindow((_x, y, _w, h) => {
+          if (typeof y !== 'number' || typeof h !== 'number') return;
+          const winH = Dimensions.get('window').height;
+          const kbH = kbHeightRef.current;
+          const kbTop =
+            kbTopRef.current > 0
+              ? kbTopRef.current
+              : kbH > 0
+              ? winH - kbH
+              : winH;
+          // Visible bottom edge above both the keyboard and the ScrollView viewport
+          const visibleBottom =
+            Math.min(scrollBottom, kbTop) - extraBottomSpace - 28;
+          const visibleTop = Math.max(scrollTop + 12, 96);
+          const inputBottom = y + Math.min(h, 140);
+          if (inputBottom > visibleBottom) {
+            const delta = inputBottom - visibleBottom;
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, scrollYRef.current + delta),
+              animated: true,
+            });
+          } else if (y < visibleTop) {
+            const delta = visibleTop - y;
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, scrollYRef.current - delta),
+              animated: true,
+            });
+          }
+        });
+      };
+
       const winH = Dimensions.get('window').height;
-      const kbH = kbHeightRef.current;
-      // Visible bottom edge of the screen above the keyboard and any floating panel
-      const visibleBottom = winH - (kbH > 0 ? kbH : 0) - extraBottomSpace - 24;
-      const inputBottom = y + Math.min(h, 140);
-      if (inputBottom > visibleBottom) {
-        const delta = inputBottom - visibleBottom;
-        scrollRef.current.scrollTo({
-          y: Math.max(0, scrollYRef.current + delta),
-          animated: true,
+      if (typeof scrollRef.current.measureInWindow === 'function') {
+        scrollRef.current.measureInWindow((_sx, sy, _sw, sh) => {
+          const scrollTop = typeof sy === 'number' ? sy : 96;
+          const scrollBottom =
+            typeof sy === 'number' && typeof sh === 'number' && sh > 0
+              ? sy + sh
+              : winH;
+          measureInput(scrollTop, scrollBottom);
         });
-      } else if (y < 96) {
-        const delta = 96 - y;
-        scrollRef.current.scrollTo({
-          y: Math.max(0, scrollYRef.current - delta),
-          animated: true,
-        });
+      } else {
+        measureInput(96, winH);
       }
-    });
-  }, [extraBottomSpace]);
+    },
+    [extraBottomSpace]
+  );
+
+  const scheduleEnsure = useCallback(
+    (node) => {
+      clearTimers();
+      timersRef.current = [
+        setTimeout(() => ensureVisible(node), 80),
+        setTimeout(() => ensureVisible(node), 220),
+      ];
+    },
+    [clearTimers, ensureVisible]
+  );
 
   const registerFocus = useCallback(
     (node) => {
       activeInputRef.current = node;
-      setTimeout(() => ensureVisible(node), 60);
+      scheduleEnsure(node);
     },
-    [ensureVisible]
+    [scheduleEnsure]
   );
 
   useEffect(() => {
     if (keyboardVisible && activeInputRef.current) {
-      const t = setTimeout(() => ensureVisible(activeInputRef.current), 90);
-      return () => clearTimeout(t);
+      scheduleEnsure(activeInputRef.current);
     }
-  }, [keyboardVisible, keyboardHeight, extraBottomSpace, ensureVisible]);
+  }, [keyboardVisible, keyboardHeight, keyboardTop, extraBottomSpace, scheduleEnsure]);
 
   const ctx = useMemo(() => ({ registerFocus }), [registerFocus]);
+
+  const kbPaddingBottom = keyboardVisible
+    ? Math.max(keyboardHeight + 100, 180) + extraBottomSpace
+    : undefined;
 
   return (
     <FocusScrollContext.Provider value={ctx}>
@@ -180,7 +238,7 @@ export function FocusScrollView({
         }}
         contentContainerStyle={[
           contentContainerStyle,
-          keyboardVisible && { paddingBottom: 140 + extraBottomSpace },
+          kbPaddingBottom ? { paddingBottom: kbPaddingBottom } : null,
         ]}
         {...rest}
       >
@@ -468,14 +526,15 @@ export function SlideView({
   children,
 }) {
   const anim = useRef(new Animated.Value(1)).current;
-  const firstRender = useRef(true);
+  const prevKeyRef = useRef(transitionKey);
+
+  // Reset synchronously on key change to eliminate the 1-frame flash
+  if (prevKeyRef.current !== transitionKey) {
+    prevKeyRef.current = transitionKey;
+    anim.setValue(0);
+  }
 
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    anim.setValue(0);
     Animated.timing(anim, {
       toValue: 1,
       duration,
@@ -486,7 +545,7 @@ export function SlideView({
 
   const translateX = anim.interpolate({
     inputRange: [0, 1],
-    outputRange: [direction >= 0 ? 18 : -18, 0],
+    outputRange: [direction >= 0 ? 28 : -28, 0],
   });
 
   return (
