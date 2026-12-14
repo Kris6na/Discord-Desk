@@ -15,6 +15,7 @@ import {
   FlatList,
   StyleSheet,
   Image,
+  ScrollView,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -22,30 +23,94 @@ import {
   s,
   FONT,
   SIZE,
+  Button,
+  CenterModal,
   FocusScrollContext,
   registerSuggestHook,
 } from './ui';
 
-import { match, bareChannel, makeIndex, toReadable, toRaw, mentionSpans, trackBroken } from './mentions';
+import {
+  match,
+  bareChannel,
+  makeIndex,
+  toReadable,
+  toRaw,
+  mentionSpans,
+  trackBroken,
+  TIMESTAMP_STYLES,
+  formatDiscordTimestamp,
+  parseTimeQuery,
+} from './mentions';
 
 const SuggestionsContext = createContext(null);
 
-// Detect # or @ after start, whitespace or bracket; : only after start or whitespace
-function findTrigger(text, cursor) {
+// Detect # or @ after start/whitespace/bracket; : after start/whitespace; time: when allowTime is true
+function findTrigger(text, cursor, allowTime = false) {
   if (typeof text !== 'string') return null;
   const pos =
     typeof cursor === 'number' && cursor >= 0 && cursor <= text.length
       ? cursor
       : text.length;
   const before = text.slice(0, pos);
-  const match =
+  const std =
     before.match(/(?:^|[\s(\[>])([#@])([^\s#@]*)$/) ||
     before.match(/(?:^|\s)(:)([^\s:#@]*)$/);
-  if (!match) return null;
-  const trigger = match[1];
-  const query = match[2] || '';
-  const start = pos - trigger.length - query.length;
-  return { trigger, query, start, end: pos };
+  if (std) {
+    const trigger = std[1];
+    const query = std[2] || '';
+    const start = pos - trigger.length - query.length;
+    return { trigger, query, start, end: pos };
+  }
+  if (allowTime) {
+    const tm = before.match(/(?:^|\s)(time:)([^\n#@:]*)$/i);
+    if (tm) {
+      const trigger = tm[1];
+      const query = tm[2] || '';
+      if (query.length <= 28 && (query.match(/ /g) || []).length <= 2) {
+        const start = pos - trigger.length - query.length;
+        return { trigger: 'time:', query, start, end: pos };
+      }
+    }
+  }
+  return null;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function formatDateInput(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function formatTimeInput(d) {
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function parseModalDateTime(dateStr, timeStr) {
+  const dm = (dateStr || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!dm) return null;
+  const y = Number(dm[1]);
+  const mo = Number(dm[2]) - 1;
+  const day = Number(dm[3]);
+  if (mo < 0 || mo > 11 || day < 1 || day > 31) return null;
+
+  const tm = (timeStr || '').trim().match(/^(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(am|pm)?$/i);
+  if (!tm) return null;
+  let h = Number(tm[1]);
+  const m = tm[2] !== undefined ? Number(tm[2]) : 0;
+  const sec = tm[3] !== undefined ? Number(tm[3]) : 0;
+  if (m < 0 || m > 59 || sec < 0 || sec > 59) return null;
+  if (tm[4]) {
+    if (h < 1 || h > 12) return null;
+    const ap = tm[4].toLowerCase();
+    if (ap === 'pm' && h < 12) h += 12;
+    if (ap === 'am' && h === 12) h = 0;
+  } else if (h < 0 || h > 23) {
+    return null;
+  }
+  const dt = new Date(y, mo, day, h, m, sec, 0);
+  return isNaN(dt.getTime()) ? null : dt;
 }
 
 export function SuggestionsProvider({
@@ -59,6 +124,7 @@ export function SuggestionsProvider({
 }) {
   const [active, setActive] = useState(null);
   const [dismissedKey, setDismissedKey] = useState('');
+  const [customTimeSession, setCustomTimeSession] = useState(null);
   const activeRef = useRef(null);
   activeRef.current = active;
 
@@ -73,7 +139,7 @@ export function SuggestionsProvider({
 
   const triggerInfo = useMemo(() => {
     if (!enabled || !active) return null;
-    const { value, cursor, broken, spans = [] } = active;
+    const { value, cursor, broken, spans = [], allowTime = false } = active;
     let found;
     if (broken && cursor > broken.start && cursor <= broken.end) {
       // An edited mention: search with what is left of its name, spaces included
@@ -83,7 +149,7 @@ export function SuggestionsProvider({
         ...broken,
       };
     } else {
-      found = findTrigger(value, cursor);
+      found = findTrigger(value, cursor, allowTime);
       if (found && spans.some((x) => x.start === found.start)) return null;
     }
     if (!found) return null;
@@ -104,6 +170,38 @@ export function SuggestionsProvider({
       (arr || []).filter((x) => !activeGuildId || x.guildId === activeGuildId);
     const guild = (x) => (activeGuildId ? '' : x.guild || '');
     let all = [];
+
+    if (trigger === 'time:') {
+      const { date, styleFilter } = parseTimeQuery(query, new Date());
+      const unix = Math.floor(date.getTime() / 1000);
+      const styles = TIMESTAMP_STYLES.map((st) => {
+        const preview = formatDiscordTimestamp(unix, st.code);
+        return {
+          key: `time-${st.code}-${unix}`,
+          icon: 'clock',
+          title: preview,
+          names: [st.name, st.code, preview],
+          subtitle: `${st.name} (:${st.code})`,
+          insert: `<t:${unix}:${st.code}>`,
+        };
+      });
+      const filtered = styleFilter
+        ? styles.filter((item) => item.names.some((n) => match(styleFilter, n)))
+        : styles;
+      const listOut = filtered.length ? filtered : styles;
+      return [
+        ...listOut,
+        {
+          key: 'time-custom-picker',
+          icon: 'calendar',
+          title: 'Pick custom date & time…',
+          names: ['Pick custom date & time'],
+          subtitle: 'Set exact date, time & format',
+          isCustomTimePicker: true,
+          initialDate: date,
+        },
+      ];
+    }
 
     if (trigger === '#') {
       all = inGuild(channels).map((x) => ({
@@ -165,25 +263,61 @@ export function SuggestionsProvider({
     return trigger === ':' ? scored : scored.slice(0, 50);
   }, [triggerInfo, channels, roles, members, emojis, activeGuildId]);
 
-  const applySuggestion = useCallback(
-    (item) => {
-      const cur = activeRef.current;
-      if (!cur || !triggerInfo) return;
-      const before = (cur.value || '').slice(0, triggerInfo.start);
-      const after = (cur.value || '').slice(triggerInfo.end).replace(/^ /, '');
-      const label = toReadable(item.insert, index).shown;
+  const insertIntoTarget = useCallback(
+    (target, range, rawInsert) => {
+      if (!target || !range) return;
+      const before = (target.value || '').slice(0, range.start);
+      const after = (target.value || '').slice(range.end).replace(/^ /, '');
+      const label = toReadable(rawInsert, index).shown;
       const nextText = `${before}${label} ${after}`;
       const nextCursor = before.length + label.length + 1;
-      cur.commit(nextText, item.insert);
-      cur.cursorRef.current = nextCursor;
+      target.commit(nextText, rawInsert);
+      target.cursorRef.current = nextCursor;
       setActive((prev) =>
-        prev && prev.id === cur.id
+        prev && prev.id === target.id
           ? { ...prev, value: nextText, cursor: nextCursor, broken: null }
           : prev
       );
     },
-    [triggerInfo, index]
+    [index]
   );
+
+  const applySuggestion = useCallback(
+    (item) => {
+      const cur = activeRef.current;
+      if (!cur || !triggerInfo) return;
+      if (item.isCustomTimePicker) {
+        setCustomTimeSession({
+          target: {
+            id: cur.id,
+            value: cur.value,
+            commit: cur.commit,
+            cursorRef: cur.cursorRef,
+          },
+          range: { start: triggerInfo.start, end: triggerInfo.end },
+          initialDate: item.initialDate || new Date(),
+        });
+        setDismissedKey(triggerInfo.key);
+        return;
+      }
+      insertIntoTarget(cur, triggerInfo, item.insert);
+    },
+    [triggerInfo, insertIntoTarget]
+  );
+
+  const confirmCustomTime = useCallback(
+    (rawInsert) => {
+      if (customTimeSession) {
+        insertIntoTarget(customTimeSession.target, customTimeSession.range, rawInsert);
+      }
+      setCustomTimeSession(null);
+    },
+    [customTimeSession, insertIntoTarget]
+  );
+
+  const closeCustomTime = useCallback(() => {
+    setCustomTimeSession(null);
+  }, []);
 
   const dismiss = useCallback(() => {
     if (triggerInfo) setDismissedKey(triggerInfo.key);
@@ -201,8 +335,24 @@ export function SuggestionsProvider({
       applySuggestion,
       dismiss,
       visible: enabled && ranked.length > 0,
+      customTimeSession,
+      confirmCustomTime,
+      closeCustomTime,
     }),
-    [enabled, index, updateActive, clearActive, triggerInfo, active, ranked, applySuggestion, dismiss]
+    [
+      enabled,
+      index,
+      updateActive,
+      clearActive,
+      triggerInfo,
+      active,
+      ranked,
+      applySuggestion,
+      dismiss,
+      customTimeSession,
+      confirmCustomTime,
+      closeCustomTime,
+    ]
   );
 
   return (
@@ -223,6 +373,7 @@ function useSuggestFieldBindings({
   onFocus,
   onBlur,
   onSelectionChange,
+  allowTime = false,
 }) {
   const ctx = useContext(SuggestionsContext);
   const idRef = useRef(`field-${Math.random().toString(36).slice(2, 9)}`);
@@ -238,7 +389,7 @@ function useSuggestFieldBindings({
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
-  // Turn what is on screen back into Discord's <@id> form before saving
+  // Turn what is on screen back into Discord's <@id> / <t:unix:style> form before saving
   const brokenRef = useRef(null);
   const commit = (nextShown, picked) => {
     brokenRef.current = picked
@@ -259,6 +410,7 @@ function useSuggestFieldBindings({
       value: nextVal,
       cursor: nextCursor,
       commit,
+      allowTime,
       broken: brokenRef.current,
       spans: index
         ? mentionSpans(nextVal, toReadable(toRaw(nextVal, toReadable(valueRef.current, index).map), index).map)
@@ -298,7 +450,7 @@ function useSuggestFieldBindings({
       const myId = idRef.current;
       setTimeout(() => {
         if (!focusedRef.current) ctx?.clearActive(myId);
-      }, 120);
+      }, 140);
       onBlur?.(e);
     },
     onChangeText: (nextText) => {
@@ -332,6 +484,7 @@ export function SuggestTextInput({
   onFocus,
   onBlur,
   onSelectionChange,
+  allowTime = false,
   ...rest
 }) {
   const inputRef = useRef(null);
@@ -342,6 +495,7 @@ export function SuggestTextInput({
     onFocus,
     onBlur,
     onSelectionChange,
+    allowTime,
   });
 
   return (
@@ -366,6 +520,13 @@ export function SuggestTextInput({
 }
 
 function Title({ item, query }) {
+  if (item.isCustomTimePicker) {
+    return (
+      <Text numberOfLines={1} style={[s.medium, { color: c.accent, flexShrink: 1 }]}>
+        {item.title}
+      </Text>
+    );
+  }
   const core = item.names[0] || '';
   const offset = Math.max(0, item.title.indexOf(core));
   const hits = new Set(match(query, core)?.hits.map((i) => i + offset));
@@ -377,6 +538,160 @@ function Title({ item, query }) {
         </Text>
       ))}
     </Text>
+  );
+}
+
+function CustomTimestampModal({ session, onConfirm, onClose }) {
+  const [dateStr, setDateStr] = useState('');
+  const [timeStr, setTimeStr] = useState('');
+  const [selectedStyle, setSelectedStyle] = useState('R');
+
+  useEffect(() => {
+    if (!session) return;
+    const base = session.initialDate || new Date();
+    setDateStr(formatDateInput(base));
+    setTimeStr(formatTimeInput(base));
+    setSelectedStyle('R');
+  }, [session]);
+
+  const applyOffset = (mins) => {
+    const d = new Date(Date.now() + mins * 60000);
+    setDateStr(formatDateInput(d));
+    setTimeStr(formatTimeInput(d));
+  };
+
+  const parsedDate = useMemo(() => parseModalDateTime(dateStr, timeStr), [dateStr, timeStr]);
+  const unix = parsedDate ? Math.floor(parsedDate.getTime() / 1000) : null;
+
+  const presets = [
+    { label: 'Now', mins: 0 },
+    { label: '+15m', mins: 15 },
+    { label: '+1h', mins: 60 },
+    { label: '+3h', mins: 180 },
+    { label: '+1d', mins: 1440 },
+    { label: '+7d', mins: 10080 },
+  ];
+
+  return (
+    <CenterModal visible={!!session} onClose={onClose} padding={18}>
+      <View style={s.card}>
+        <Text style={[s.title, { marginBottom: 4 }]}>Insert Timestamp</Text>
+        <Text style={[s.muted, { marginBottom: 10 }]}>
+          Quick presets or enter a local date & time
+        </Text>
+
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {presets.map((p) => (
+            <Pressable
+              key={p.label}
+              onPress={() => applyOffset(p.mins)}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: 8,
+                backgroundColor: c.cardAlt,
+                borderWidth: 1,
+                borderColor: c.border,
+              }}
+            >
+              <Text style={s.smallMedium}>{p.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.muted}>Date (YYYY-MM-DD)</Text>
+            <TextInput
+              value={dateStr}
+              onChangeText={setDateStr}
+              placeholder="2026-12-25"
+              placeholderTextColor={c.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={s.input}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.muted}>Time (HH:MM or 6:30 PM)</Text>
+            <TextInput
+              value={timeStr}
+              onChangeText={setTimeStr}
+              placeholder="18:30"
+              placeholderTextColor={c.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={s.input}
+            />
+          </View>
+        </View>
+
+        {!parsedDate ? (
+          <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 8 }]}>
+            Enter a valid date (YYYY-MM-DD) and time (HH:MM or 6:30 PM).
+          </Text>
+        ) : null}
+
+        <Text style={s.muted}>Discord Format</Text>
+        <ScrollView
+          style={{
+            maxHeight: 190,
+            borderWidth: 1,
+            borderColor: c.border,
+            borderRadius: 10,
+            backgroundColor: c.bg,
+            marginBottom: 12,
+          }}
+        >
+          {TIMESTAMP_STYLES.map((st, idx) => {
+            const active = selectedStyle === st.code;
+            const preview = unix !== null ? formatDiscordTimestamp(unix, st.code) : st.hint;
+            return (
+              <Pressable
+                key={st.code}
+                onPress={() => setSelectedStyle(st.code)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                  backgroundColor: active ? '#19292D' : 'transparent',
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderColor: c.border,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.medium, active && { color: c.accent }]}>{preview}</Text>
+                  <Text style={[s.muted, { marginBottom: 0 }]}>
+                    {st.name} · :{st.code}
+                  </Text>
+                </View>
+                <Feather
+                  name={active ? 'check-circle' : 'circle'}
+                  size={16}
+                  color={active ? c.accent : c.muted}
+                />
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Button quiet title="Cancel" onPress={onClose} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button
+              title="Insert"
+              disabled={unix === null}
+              onPress={() => unix !== null && onConfirm(`<t:${unix}:${selectedStyle}>`)}
+            />
+          </View>
+        </View>
+      </View>
+    </CenterModal>
   );
 }
 
@@ -460,7 +775,11 @@ export function SuggestionsPopup({ onTouch }) {
                 {item.emojiUrl ? (
                   <Image source={{ uri: item.emojiUrl }} style={{ width: 20, height: 20 }} />
                 ) : (
-                  <Feather name={item.icon || 'hash'} size={15} color={c.muted} />
+                  <Feather
+                    name={item.icon || 'hash'}
+                    size={15}
+                    color={item.isCustomTimePicker ? c.accent : c.muted}
+                  />
                 )}
                 <Title item={item} query={ctx.triggerInfo.query} />
                 <Text numberOfLines={1} style={[s.muted, { flex: 1, marginBottom: 0 }]}>
@@ -498,6 +817,11 @@ export function SuggestionsPopup({ onTouch }) {
         </Text>
       ) : null}
       {popup}
+      <CustomTimestampModal
+        session={ctx?.customTimeSession}
+        onConfirm={ctx?.confirmCustomTime}
+        onClose={ctx?.closeCustomTime}
+      />
     </View>
   );
 }

@@ -67,6 +67,7 @@ import {
   MAX_SPLIT_PARTS,
   sleep,
   verifyWebhookUrl,
+  webhookAvatarUrl,
 } from './api';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
@@ -268,9 +269,13 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         setSplitEnabled(false);
         setSavedTitle('');
         if (meta.hook) {
+          const matchedHook =
+            hooks.find((h) => h.id === meta.hookId) ||
+            hooks.find((h) => meta.hookUrl && h.url === meta.hookUrl) ||
+            null;
           setUseHook(true);
-          setHookId(meta.hookId || '');
-          setChannel(meta.channel || '');
+          setHookId(matchedHook?.id || meta.hookId || '');
+          setChannel(meta.channel || matchedHook?.channelId || '');
         } else {
           setUseHook(false);
           setHookId('');
@@ -539,13 +544,30 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setHookId(found.id);
     if (found.channelId) {
       setChannel(found.channelId);
-    } else {
+    }
+    if (!found.channelId || !found.avatarUrl) {
       try {
         const info = await verifyWebhookUrl(found.url);
-        if (info?.channel_id) {
-          setChannel(info.channel_id);
+        const nextChannelId = info?.channel_id || found.channelId || '';
+        const nextAvatarUrl = webhookAvatarUrl(info) || found.avatarUrl || '';
+        const nextDiscordName = info?.name || found.discordName || '';
+        if (nextChannelId && !found.channelId) {
+          setChannel(nextChannelId);
+        }
+        if (
+          nextChannelId !== (found.channelId || '') ||
+          nextAvatarUrl !== (found.avatarUrl || '') ||
+          nextDiscordName !== (found.discordName || '')
+        ) {
           const updatedHooks = hooks.map((h) =>
-            h.id === found.id ? { ...h, channelId: info.channel_id } : h
+            h.id === found.id
+              ? {
+                  ...h,
+                  channelId: nextChannelId,
+                  avatarUrl: nextAvatarUrl,
+                  discordName: nextDiscordName,
+                }
+              : h
           );
           onSaveCfg?.({ ...cfg, webhooks: updatedHooks });
         }
@@ -864,7 +886,10 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const destSummary = useMemo(() => {
     const bits = [];
-    if (activeHook) bits.push(`Webhook: ${activeHook.name}`);
+    if (activeHook) {
+      const customName = (f.username || '').trim();
+      bits.push(`Webhook: ${customName || activeHook.name}`);
+    }
     if (f.threadId) {
       const th = threadChannels.find((t) => t.id === f.threadId);
       bits.push(`Thread: ${th ? th.label : f.threadId}`);
@@ -1487,8 +1512,16 @@ export function Compose({ navigation, route }) {
                   members={members}
                   files={effectiveFiles}
                   sender={
-                    activeHook
-                      ? { name: f.username || activeHook.name, avatar: f.avatar }
+                    activeHook || editing?.hook
+                      ? {
+                          isWebhook: true,
+                          name:
+                            (f.username || '').trim() ||
+                            activeHook?.discordName ||
+                            activeHook?.name ||
+                            'Webhook',
+                          avatar: (f.avatar || '').trim() || activeHook?.avatarUrl || '',
+                        }
                       : null
                   }
                 />
@@ -1585,6 +1618,34 @@ export function Compose({ navigation, route }) {
                           style={{ justifyContent: 'space-between', marginBottom: 10 }}
                         />
 
+                        {activeHook || editing?.hook ? (
+                          <View style={{ marginBottom: 4 }}>
+                            <Field
+                              label="Webhook username (optional)"
+                              value={f.username || ''}
+                              onChangeText={(v) => setF((old) => ({ ...old, username: v }))}
+                              maxLength={80}
+                              placeholder={
+                                activeHook?.discordName ||
+                                activeHook?.name ||
+                                'Default webhook name'
+                              }
+                            />
+                            <Field
+                              label="Webhook avatar URL (optional)"
+                              value={f.avatar || ''}
+                              onChangeText={(v) => setF((old) => ({ ...old, avatar: v }))}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              placeholder={
+                                activeHook?.avatarUrl
+                                  ? 'Using webhook Discord avatar'
+                                  : 'https://...'
+                              }
+                            />
+                          </View>
+                        ) : null}
+
                         <Text style={s.muted}>Thread</Text>
                         <Button
                           compact
@@ -1632,6 +1693,7 @@ export function Compose({ navigation, route }) {
                       </Text>
                     </View>
                     <SuggestTextInput
+                      allowTime
                       value={mainText}
                       onChangeText={(v) =>
                         setF((old) =>
@@ -2015,8 +2077,16 @@ export function LayoutEditor({ navigation }) {
                   members={members}
                   files={effectiveFiles}
                   sender={
-                    activeHook
-                      ? { name: f.username || activeHook.name, avatar: f.avatar }
+                    activeHook || editing?.hook
+                      ? {
+                          isWebhook: true,
+                          name:
+                            (f.username || '').trim() ||
+                            activeHook?.discordName ||
+                            activeHook?.name ||
+                            'Webhook',
+                          avatar: (f.avatar || '').trim() || activeHook?.avatarUrl || '',
+                        }
                       : null
                   }
                 />
@@ -2172,14 +2242,25 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
     }
     setAddingHook(true);
     let channelId = '';
+    let avatarUrl = '';
+    let discordName = '';
     try {
       const info = await verifyWebhookUrl(cleanUrl);
       channelId = info?.channel_id || '';
+      avatarUrl = webhookAvatarUrl(info);
+      discordName = info?.name || '';
     } catch {}
     easeLayout();
     const nextHooks = [
       ...(d.webhooks || []),
-      { id: `${Date.now()}`, name: label, url: cleanUrl, channelId },
+      {
+        id: `${Date.now()}`,
+        name: label,
+        url: cleanUrl,
+        channelId,
+        avatarUrl,
+        discordName,
+      },
     ];
     setD({ ...d, webhooks: nextHooks, webhook: nextHooks[0]?.url || '' });
     setHookName('');

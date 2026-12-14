@@ -2,19 +2,33 @@ import { useState, useEffect, useRef } from 'react';
 import { View, Text, Switch, TextInput, Pressable } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Field, Button, Section, SegmentedTabs, easeLayout, s, c, FONT, SIZE } from './ui';
+import { SuggestTextInput } from './suggestions';
 import List from './list';
 import ColorField from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-const input = (obj, set) => (k, label, extra) => (
-  <Field
-    label={label}
-    value={obj[k] || ''}
-    onChangeText={(v) => set(k, v)}
-    {...extra}
-  />
-);
+const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
+  suggestTime ? (
+    <View>
+      {label ? <Text style={s.muted}>{label}</Text> : null}
+      <SuggestTextInput
+        allowTime
+        value={obj[k] || ''}
+        onChangeText={(v) => set(k, v)}
+        placeholderTextColor={c.muted}
+        style={[s.input, extra.style]}
+        {...extra}
+      />
+    </View>
+  ) : (
+    <Field
+      label={label}
+      value={obj[k] || ''}
+      onChangeText={(v) => set(k, v)}
+      {...extra}
+    />
+  );
 
 const ToggleRow = ({ label, value, onValueChange }) => (
   <View
@@ -435,7 +449,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               {f('title', 'Title', { maxLength: 256, suggest: true })}
               {f('body', 'Description', {
                 ...long,
-                suggest: true,
+                suggestTime: true,
                 ...(autoSplit ? {} : { maxLength: 4096 }),
               })}
               {f('url', 'Title link')}
@@ -455,7 +469,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                     {input(x, put)('name', 'Name', { maxLength: 256, suggest: true })}
                     {input(x, put)('value', 'Value', {
                       ...long,
-                      suggest: true,
+                      suggestTime: true,
                       maxLength: 1024,
                     })}
                     <ToggleRow
@@ -621,7 +635,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
           <View>
             {f('text', 'Content', {
               ...long,
-              suggest: true,
+              suggestTime: true,
               ...(autoSplit ? {} : { maxLength: 4000 }),
             })}
             <Text style={s.muted}>Side Accessory</Text>

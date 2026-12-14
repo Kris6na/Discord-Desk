@@ -265,6 +265,16 @@ export const isWebhook = (u) =>
     u || ''
   );
 
+export function webhookAvatarUrl(info) {
+  if (!info || !info.avatar) return '';
+  const av = String(info.avatar).trim();
+  if (!av) return '';
+  if (/^https?:\/\//i.test(av)) return av;
+  if (!info.id) return '';
+  const ext = av.startsWith('a_') ? 'gif' : 'png';
+  return `https://cdn.discordapp.com/avatars/${info.id}/${av}.${ext}?size=128`;
+}
+
 export async function verifyWebhookUrl(url) {
   const clean = (url || '').trim();
   if (!isWebhook(clean)) throw new Error('Enter a valid Discord webhook URL.');

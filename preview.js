@@ -1,63 +1,20 @@
 import { useState } from 'react';
 import { View, Text, Image } from 'react-native';
 import { s, c, FONT } from './ui';
+import { formatDiscordTimestamp } from './mentions';
 
 const white = { fontFamily: FONT.regular, color: '#DBDEE1', fontSize: 15, lineHeight: 21 };
 const code = { fontFamily: FONT.mono, backgroundColor: '#1E1F22' };
 const pill = { fontFamily: FONT.medium, color: '#C9CDFB', backgroundColor: '#3C4270' };
+const timePill = {
+  fontFamily: FONT.regular,
+  color: '#DBDEE1',
+  backgroundColor: 'rgba(255,255,255,0.09)',
+};
 const link = { color: '#00A8FC' };
 
 const TOKEN =
-  /(`[^`]+`|\|\|.+?\|\||\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
-
-function formatRelativeTime(diffSec) {
-  const abs = Math.abs(diffSec);
-  const future = diffSec > 0;
-  const wrap = (n, unit) => {
-    const label = `${n} ${unit}${n === 1 ? '' : 's'}`;
-    return future ? `in ${label}` : `${label} ago`;
-  };
-  if (abs < 10) return 'just now';
-  if (abs < 60) return wrap(Math.round(abs), 'second');
-  const mins = Math.round(abs / 60);
-  if (mins < 60) return wrap(mins, 'minute');
-  const hours = Math.round(abs / 3600);
-  if (hours < 24) return wrap(hours, 'hour');
-  const days = Math.round(abs / 86400);
-  if (days < 30) return wrap(days, 'day');
-  const months = Math.round(days / 30);
-  if (months < 12) return wrap(months, 'month');
-  return wrap(Math.round(days / 365), 'year');
-}
-
-function formatDiscordTimestamp(unixSec, style = 'f') {
-  const d = new Date(unixSec * 1000);
-  if (isNaN(d.getTime())) return `<t:${unixSec}:${style}>`;
-  if (style === 'R') {
-    return formatRelativeTime(Math.round((d.getTime() - Date.now()) / 1000));
-  }
-  if (style === 't') return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  if (style === 'T') return d.toLocaleTimeString();
-  if (style === 'd') return d.toLocaleDateString();
-  if (style === 'D')
-    return d.toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
-  if (style === 'F')
-    return d.toLocaleString([], {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  return d.toLocaleString([], {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
+  /(`[^`]+`|\|\|.+?\|\||\*\*\*.+?\*\*\*|\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
 
 function groupEmbeds(embeds = []) {
   const out = [];
@@ -93,7 +50,7 @@ function Spoiler({ children }) {
       onPress={() => setShown(!shown)}
       style={{
         backgroundColor: shown ? '#45474D' : '#1E1F22',
-        color: shown ? white.color : '#1E1F22',
+        color: shown ? white.color : 'transparent',
       }}
     >
       {children}
@@ -111,7 +68,16 @@ function inline(line, ch, roles, members) {
     );
     let m;
     if (p[0] === '`') return <Text key={i} style={code}>{p.slice(1, -1)}</Text>;
-    if (p.startsWith('||')) return <Spoiler key={i}>{p.slice(2, -2)}</Spoiler>;
+    if (p.startsWith('||')) {
+      return (
+        <Spoiler key={i}>
+          {inline(p.slice(2, -2), ch, roles, members)}
+        </Spoiler>
+      );
+    }
+    if (p.startsWith('***')) {
+      return wrap(3, { fontFamily: FONT.medium, fontWeight: '700', fontStyle: 'italic' });
+    }
     if (p.startsWith('**')) return wrap(2, { fontFamily: FONT.medium, fontWeight: '700' });
     if (p.startsWith('__')) return wrap(2, { textDecorationLine: 'underline' });
     if (p.startsWith('~~')) return wrap(2, { textDecorationLine: 'line-through' });
@@ -130,8 +96,8 @@ function inline(line, ch, roles, members) {
     }
     if ((m = p.match(/^<t:(-?\d+)(?::([tTdDfFR]))?>$/))) {
       return (
-        <Text key={i} style={code}>
-          {formatDiscordTimestamp(Number(m[1]), m[2] || 'f')}
+        <Text key={i} style={timePill}>
+          {' '}{formatDiscordTimestamp(Number(m[1]), m[2] || 'f')}{' '}
         </Text>
       );
     }
@@ -305,6 +271,45 @@ function SenderHeader({ sender }) {
   );
 }
 
+function EmbedImageCollage({ urls, Picture }) {
+  const list = (urls || []).slice(0, 4);
+  if (list.length === 0) return null;
+  if (list.length === 1) {
+    return <Picture url={list[0]} />;
+  }
+  if (list.length === 2) {
+    return (
+      <View style={{ flexDirection: 'row', gap: 4, borderRadius: 8, overflow: 'hidden' }}>
+        <Picture url={list[0]} style={{ flex: 1, height: 150, borderRadius: 0 }} />
+        <Picture url={list[1]} style={{ flex: 1, height: 150, borderRadius: 0 }} />
+      </View>
+    );
+  }
+  if (list.length === 3) {
+    return (
+      <View style={{ flexDirection: 'row', gap: 4, borderRadius: 8, overflow: 'hidden' }}>
+        <Picture url={list[0]} style={{ flex: 1, height: 184, borderRadius: 0 }} />
+        <View style={{ flex: 1, gap: 4 }}>
+          <Picture url={list[1]} style={{ width: '100%', height: 90, borderRadius: 0 }} />
+          <Picture url={list[2]} style={{ width: '100%', height: 90, borderRadius: 0 }} />
+        </View>
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 4, borderRadius: 8, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        <Picture url={list[0]} style={{ flex: 1, height: 110, borderRadius: 0 }} />
+        <Picture url={list[1]} style={{ flex: 1, height: 110, borderRadius: 0 }} />
+      </View>
+      <View style={{ flexDirection: 'row', gap: 4 }}>
+        <Picture url={list[2]} style={{ flex: 1, height: 110, borderRadius: 0 }} />
+        <Picture url={list[3]} style={{ flex: 1, height: 110, borderRadius: 0 }} />
+      </View>
+    </View>
+  );
+}
+
 function MessageCard({ message, channels, roles, members, files, partFiles, sender, showHeader }) {
   const resolveUrl = (url) => {
     if (!url || !url.startsWith('attachment://')) return url;
@@ -424,14 +429,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
               ))}
             </Row>
           )}
-          {e._images.length === 1 && <Picture url={e._images[0]} />}
-          {e._images.length > 1 && (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {e._images.map((imgUrl, idx) => (
-                <Picture key={idx} url={imgUrl} style={{ width: '48%', height: 120 }} />
-              ))}
-            </View>
-          )}
+          <EmbedImageCollage urls={e._images} Picture={Picture} />
           {(e.footer || e.timestamp) && (
             <Row>
               <Icon url={e.footer?.icon_url} />
