@@ -17,6 +17,8 @@ import {
   Switch,
   Pressable,
   TextInput,
+  ScrollView,
+  Image,
   Share,
   Keyboard,
 } from 'react-native';
@@ -43,12 +45,15 @@ import {
   SuggestTextInput,
   SuggestionsPopup,
 } from './suggestions';
+import { Embeds, Blocks } from './editors';
+import { makeIndex, toReadable, toRaw } from './mentions';
 import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
 import {
   SearchablePickerModal,
-  LayoutEditorWindow,
+  getBots,
   getWebhooks,
+  getDefaultSender,
   channelDisplay,
 } from './windows';
 import {
@@ -66,7 +71,10 @@ import {
   HARD_LIMITS,
   MAX_SPLIT_PARTS,
   sleep,
+  verifyBotToken,
   verifyWebhookUrl,
+  botPrefix,
+  botAvatarUrl,
   webhookAvatarUrl,
 } from './api';
 
@@ -75,6 +83,7 @@ const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
 const MAX_SENT_HISTORY = 25;
 
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
+const botCacheKey = (token) => `channels_bot_${botPrefix(token)}`;
 
 function defaultFormFromCfg(cfg) {
   return {
@@ -93,22 +102,90 @@ function defaultFormFromCfg(cfg) {
 }
 
 function buildSettingsState(src) {
+  const bots = getBots(src);
   const hooks = getWebhooks(src);
+  const def = getDefaultSender({ ...src, bots, webhooks: hooks });
   return {
     ...DEFAULT_CFG,
     ...src,
+    bots,
+    token: bots[0]?.token || src.token || '',
     webhooks: hooks,
     webhook: hooks[0]?.url || '',
+    defaultSender: def,
     suggestionsEnabled: src.suggestionsEnabled !== false,
     split: { ...DEFAULT_SPLIT, ...(src.split || {}), maxParts: MAX_SPLIT_PARTS },
   };
+}
+
+function hasEmbedContent(form) {
+  return (form?.embeds || []).some(
+    (e) =>
+      (e.title || '').trim() ||
+      (e.body || '').trim() ||
+      (e.author || '').trim() ||
+      (e.footer || '').trim() ||
+      (e.images || '').trim() ||
+      (e.thumb || '').trim() ||
+      (e.fields || []).length > 0
+  );
+}
+
+function hasBlockContent(form) {
+  return (form?.blocks || []).some(
+    (b) =>
+      (b.text || '').trim() ||
+      (b.images || '').trim() ||
+      (b.buttons || '').trim() ||
+      (b.thumb || '').trim() ||
+      (b.blocks || []).length > 0 ||
+      (b.kind && b.kind !== 'Text')
+  );
+}
+
+function AvatarBadge({ uri, fallback, icon, size = 28, accent = false }) {
+  const valid = typeof uri === 'string' && /^https?:\/\/\S+$/.test(uri.trim());
+  if (valid) {
+    return (
+      <Image
+        source={{ uri: uri.trim() }}
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+      />
+    );
+  }
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: accent ? '#1F3A40' : c.cardAlt,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {icon ? (
+        <Feather name={icon} size={Math.round(size * 0.5)} color={accent ? c.accent : c.muted} />
+      ) : (
+        <Text
+          style={{
+            fontFamily: FONT.medium,
+            fontSize: Math.round(size * 0.46),
+            color: accent ? c.accent : c.text,
+          }}
+        >
+          {(fallback || '?')[0].toUpperCase()}
+        </Text>
+      )}
+    </View>
+  );
 }
 
 function ComposeScrollArea({ children }) {
   return (
     <FocusScrollView
       style={{ flex: 1 }}
-      contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 12 }}
+      contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 16 }}
     >
       {children}
     </FocusScrollView>
@@ -125,16 +202,24 @@ function useCompose() {
 }
 
 export function ComposeProvider({ cfg, onSaveCfg, children }) {
+  const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
   const { keyboardVisible } = useKeyboardHeight();
-  const [type, setType] = useState('Plain');
-  const [composeMode, setComposeMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
-  const [composeSlideDir, setComposeSlideDir] = useState(0);
-  const [editorMode, setEditorMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
-  const [editorSlideDir, setEditorSlideDir] = useState(0);
-  const jsonScopeRef = useRef('compose');
 
+  const [type, setType] = useState('Plain');
+  const [mode, setMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
+  const [slideDir, setSlideDir] = useState(0);
+
+  // Sender state: 'bot' | 'webhook'
+  const [senderKind, setSenderKind] = useState('bot');
+  const [botId, setBotId] = useState('');
+  const [hookId, setHookId] = useState('');
+
+  // Cascading destination state: Server -> Channel -> Thread
+  const [guildId, setGuildId] = useState('');
   const [channel, setChannel] = useState('');
+
+  // Cached server data for the active bot
   const [list, setList] = useState([]);
   const [roles, setRoles] = useState([]);
   const [members, setMembers] = useState([]);
@@ -147,18 +232,16 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [busy, setBusy] = useState(false);
   const [sendProgress, setSendProgress] = useState('');
 
-  const [useHook, setUseHook] = useState(false);
-  const [hookId, setHookId] = useState('');
   const [editing, setEditing] = useState(null);
   const [savedTitle, setSavedTitle] = useState('');
 
-  // Collapsible option cards on New Message: null | 'attachments' | 'flags' | 'dest'
-  const [openOption, setOpenOption] = useState(null);
-  const insidePanelTapRef = useRef(false);
-  const touchStartRef = useRef({ x: 0, y: 0 });
+  // Expandable cards inside Compose
+  const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
 
-  // Picker & action modals
-  const [pickerModal, setPickerModal] = useState(null); // null | 'channel' | 'thread' | 'webhook'
+  // Picker & action modals: null | 'from' | 'server' | 'channel' | 'thread'
+  const [pickerModal, setPickerModal] = useState(null);
+  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveNameDraft, setSaveNameDraft] = useState('');
   const [leaveAfterSave, setLeaveAfterSave] = useState(false);
@@ -166,7 +249,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [newThreadModalOpen, setNewThreadModalOpen] = useState(false);
   const [threadNameDraft, setThreadNameDraft] = useState('');
 
-  // JSON window state (direct editor + undo/redo + import/export/apply/cancel)
+  // JSON editor state
   const [jsonText, setJsonText] = useState('');
   const [jsonUndoStack, setJsonUndoStack] = useState([]);
   const [jsonRedoStack, setJsonRedoStack] = useState([]);
@@ -177,66 +260,120 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [ready, setReady] = useState(false);
   const [baselineSnapshot, setBaselineSnapshot] = useState(null);
 
-  const bot = (cfg.token || '').trim().split('.')[0];
   const compressPhotos = cfg.compressPhotos !== false;
   const suggestionsEnabled = cfg.suggestionsEnabled !== false;
-  const activeHook = useMemo(
-    () => (useHook ? hooks.find((h) => h.id === hookId) || null : null),
-    [useHook, hooks, hookId]
+
+  const activeBot = useMemo(
+    () =>
+      senderKind === 'bot'
+        ? bots.find((b) => b.id === botId) || bots[0] || null
+        : null,
+    [senderKind, bots, botId]
   );
 
-  const activeGuildId = useMemo(() => {
-    const chId = channel || activeHook?.channelId || '';
-    if (!chId) return '';
-    return list.find((x) => x.id === chId)?.guildId || '';
-  }, [channel, activeHook, list]);
+  const activeHook = useMemo(
+    () =>
+      senderKind === 'webhook'
+        ? hooks.find((h) => h.id === hookId) || null
+        : null,
+    [senderKind, hooks, hookId]
+  );
 
-  const toggleOption = (key) => {
-    easeLayout();
-    setOpenOption((prev) => (prev === key ? null : key));
-  };
+  const cacheBot = useMemo(() => {
+    if (activeBot) return activeBot;
+    const def = getDefaultSender(cfg);
+    if (def?.kind === 'bot') {
+      return bots.find((b) => b.id === def.id) || bots[0] || null;
+    }
+    return bots[0] || null;
+  }, [activeBot, cfg, bots]);
 
-  const loadServerCache = useCallback(() => {
-    if (!bot) {
+  const loadServerCache = useCallback(async (targetBot) => {
+    const tok = (targetBot?.token || '').trim();
+    const prefix = botPrefix(tok);
+    if (!prefix) {
       setList([]);
       setRoles([]);
       setMembers([]);
       setEmojis([]);
       return;
     }
-    Cache.getItem('channels')
-      .then((v) => {
-        const saved = v && JSON.parse(v);
-        if (saved && saved.bot === bot) {
-          setList(Array.isArray(saved.list) ? saved.list : []);
-          setRoles(Array.isArray(saved.roles) ? saved.roles : []);
-          setMembers(Array.isArray(saved.members) ? saved.members : []);
-          setEmojis(Array.isArray(saved.emojis) ? saved.emojis : []);
+    try {
+      let raw = await Cache.getItem(botCacheKey(tok));
+      if (!raw) {
+        const legacy = await Cache.getItem('channels');
+        if (legacy) {
+          const parsedLegacy = JSON.parse(legacy);
+          if (parsedLegacy?.bot === prefix) raw = legacy;
         }
-      })
-      .catch(() => {});
-  }, [bot]);
+      }
+      if (!raw) {
+        setList([]);
+        setRoles([]);
+        setMembers([]);
+        setEmojis([]);
+        return;
+      }
+      const saved = JSON.parse(raw);
+      setList(Array.isArray(saved.list) ? saved.list : []);
+      setRoles(Array.isArray(saved.roles) ? saved.roles : []);
+      setMembers(Array.isArray(saved.members) ? saved.members : []);
+      setEmojis(Array.isArray(saved.emojis) ? saved.emojis : []);
+    } catch {
+      setList([]);
+      setRoles([]);
+      setMembers([]);
+      setEmojis([]);
+    }
+  }, []);
 
   useEffect(() => {
-    loadServerCache();
-  }, [loadServerCache]);
+    loadServerCache(cacheBot);
+  }, [cacheBot, loadServerCache]);
 
-  // Reset or load draft session when entering New Message / Saved / Edit Sent
+  const servers = useMemo(() => {
+    const map = new Map();
+    for (const item of list) {
+      if (item.guildId && !map.has(item.guildId)) {
+        map.set(item.guildId, {
+          id: item.guildId,
+          name: item.guild || `Server (${item.guildId})`,
+          icon: 'server',
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [list]);
+
+  useEffect(() => {
+    if (!ready || editing || senderKind !== 'bot') return;
+    if (servers.length === 1 && guildId !== servers[0].id) {
+      setGuildId(servers[0].id);
+    } else if (guildId && servers.length > 0 && !servers.some((srv) => srv.id === guildId)) {
+      setGuildId('');
+    }
+  }, [ready, editing, senderKind, servers, guildId]);
+
+  const activeGuildId = useMemo(() => {
+    if (guildId) return guildId;
+    const chId = channel || activeHook?.channelId || '';
+    if (!chId) return '';
+    return list.find((x) => x.id === chId)?.guildId || '';
+  }, [guildId, channel, activeHook, list]);
+
   const resetSession = useCallback(
     (initialLoad) => {
-      loadServerCache();
-      setComposeMode('Normal');
-      setComposeSlideDir(0);
-      setEditorMode('Normal');
-      setEditorSlideDir(0);
-      jsonScopeRef.current = 'compose';
-      setOpenOption(null);
+      setMode('Normal');
+      setSlideDir(0);
       setPickerModal(null);
+      setAttachSheetOpen(false);
       setSaveModalOpen(false);
       setLeaveAfterSave(false);
       onLeaveAfterSaveRef.current = null;
       setNewThreadModalOpen(false);
       setImportModalOpen(false);
+      setHookOverridesOpen(false);
+      setAttachmentsOpen(false);
       setBusy(false);
       setSendProgress('');
       setJsonText('');
@@ -244,72 +381,128 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       setJsonRedoStack([]);
       setJsonBaseline('');
 
+      const defSender = getDefaultSender(cfg);
+
       if (!initialLoad) {
         setType('Plain');
         setF(defaultFormFromCfg(cfg));
         setFiles([]);
         setMentions(false);
         setSplitEnabled(false);
+        setGuildId('');
         setChannel('');
-        setUseHook(false);
-        setHookId('');
         setEditing(null);
         setSavedTitle('');
+        if (defSender?.kind === 'webhook') {
+          const wh = hooks.find((h) => h.id === defSender.id) || hooks[0];
+          setSenderKind('webhook');
+          setHookId(wh?.id || '');
+          setBotId(bots[0]?.id || '');
+          setChannel(wh?.channelId || '');
+        } else {
+          const bt =
+            (defSender?.kind === 'bot' && bots.find((b) => b.id === defSender.id)) ||
+            bots[0] ||
+            null;
+          setSenderKind('bot');
+          setBotId(bt?.id || '');
+          setHookId('');
+        }
       } else if (initialLoad.kind === 'saved') {
         const item = initialLoad.item;
         setType(item.type || 'Plain');
         setF({ ...defaultFormFromCfg(cfg), ...(item.f || {}) });
         setMentions(!!item.mentions);
         setSplitEnabled(!!item.splitEnabled);
-        setChannel(item.channel || '');
-        setUseHook(false);
-        setHookId('');
         setSavedTitle(item.title || '');
         setEditing(null);
         setFiles([]);
+
+        if (item.senderKind === 'webhook' || item.hookId) {
+          const matchedHook =
+            hooks.find((h) => h.id === item.hookId) || hooks[0] || null;
+          setSenderKind('webhook');
+          setHookId(matchedHook?.id || '');
+          setBotId(bots[0]?.id || '');
+          setGuildId(item.guildId || '');
+          setChannel(item.channel || matchedHook?.channelId || '');
+          if ((item.f?.username || '').trim() || (item.f?.avatar || '').trim()) {
+            setHookOverridesOpen(true);
+          }
+        } else {
+          const matchedBot =
+            (item.botId && bots.find((b) => b.id === item.botId)) ||
+            (defSender?.kind === 'bot' && bots.find((b) => b.id === defSender.id)) ||
+            bots[0] ||
+            null;
+          setSenderKind('bot');
+          setBotId(matchedBot?.id || '');
+          setHookId('');
+          setGuildId(item.guildId || '');
+          setChannel(item.channel || '');
+        }
       } else if (initialLoad.kind === 'editSent') {
         const { parsed, meta } = initialLoad;
-        setType(parsed.type || 'Plain');
-        setF({ ...defaultFormFromCfg(cfg), ...parsed.f, threadId: meta.threadId || '' });
-        setMentions(false);
+        const resolvedType = parsed.type || 'Plain';
+        setType(resolvedType);
+        setF({
+          ...defaultFormFromCfg(cfg),
+          ...parsed.f,
+          threadId: meta.threadId || '',
+          silent: !!meta.silent,
+          noPreview: !!meta.noPreview,
+          username: meta.username || '',
+          avatar: meta.avatar || '',
+        });
+        setMentions(!!meta.mentions);
         setSplitEnabled(false);
         setSavedTitle('');
-        if (meta.hook) {
+        setFiles([]);
+
+        if (meta.hook || meta.senderKind === 'webhook') {
           const matchedHook =
             hooks.find((h) => h.id === meta.hookId) ||
             hooks.find((h) => meta.hookUrl && h.url === meta.hookUrl) ||
             null;
-          setUseHook(true);
+          setSenderKind('webhook');
           setHookId(matchedHook?.id || meta.hookId || '');
+          setBotId(bots[0]?.id || '');
+          setGuildId(meta.guildId || '');
           setChannel(meta.channel || matchedHook?.channelId || '');
         } else {
-          setUseHook(false);
+          const matchedBot =
+            (meta.botId && bots.find((b) => b.id === meta.botId)) ||
+            bots[0] ||
+            null;
+          setSenderKind('bot');
+          setBotId(matchedBot?.id || '');
           setHookId('');
+          setGuildId(meta.guildId || '');
           setChannel(meta.channel || '');
         }
-        setEditing(meta);
-        setFiles([]);
+        setEditing({ ...meta, parsedType: resolvedType });
       }
       setBaselineSnapshot(null);
       setReady(true);
     },
-    [cfg, loadServerCache]
+    [cfg, bots, hooks]
   );
 
-  // Track unsaved manual edits
   const formSnapshot = useMemo(
     () =>
       JSON.stringify({
         type,
         f,
-        files: files.map((x) => x.id),
+        files: files.map((x) => `${x.id}:${x.spoiler ? 1 : 0}`),
         mentions,
         splitEnabled,
-        channel,
-        useHook,
+        senderKind,
+        botId,
         hookId,
+        guildId,
+        channel,
       }),
-    [type, f, files, mentions, splitEnabled, channel, useHook, hookId]
+    [type, f, files, mentions, splitEnabled, senderKind, botId, hookId, guildId, channel]
   );
 
   useEffect(() => {
@@ -320,41 +513,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const isDirty = ready && baselineSnapshot !== null && formSnapshot !== baselineSnapshot;
 
-  // Tapping outside an open option menu closes it.
-  const handleContainerTouchStart = (e) => {
-    const { pageX, pageY } = e.nativeEvent;
-    touchStartRef.current = { x: pageX, y: pageY };
-  };
-
-  const handleContainerTouchEnd = (e) => {
-    const inside = insidePanelTapRef.current;
-    insidePanelTapRef.current = false;
-    if (
-      inside ||
-      !openOption ||
-      pickerModal ||
-      saveModalOpen ||
-      importModalOpen ||
-      newThreadModalOpen
-    ) {
-      return;
-    }
-    const { pageX, pageY } = e.nativeEvent;
-    const start = touchStartRef.current;
-    if (Math.hypot(pageX - start.x, pageY - start.y) > 10) return;
-    easeLayout();
-    setOpenOption(null);
-  };
-
-  const markInsidePanel = () => {
-    insidePanelTapRef.current = true;
-  };
-
-  // Apply SPOILER_ prefix to attached images when Mark as spoiler is enabled
   const effectiveFiles = useMemo(
     () =>
       files.map((file) => {
-        if (f.spoilerImages && file.isImage) {
+        const isSpoiler = !!(file.spoiler || f.spoilerImages) && file.isImage;
+        if (isSpoiler) {
           const name = file.name.startsWith('SPOILER_')
             ? file.name
             : `SPOILER_${file.name}`;
@@ -365,7 +528,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     [files, f.spoilerImages]
   );
 
-  // An edit updates exactly one message, so never split while editing
   const splitting = splitEnabled && !editing;
 
   const splitOpts = useMemo(
@@ -391,10 +553,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const overCharLimit = mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
 
-  // JSON mode shows the whole, unsplit message so that Apply can't lose text
   const currentPayloadObject = useMemo(() => {
     const whole = buildMessage(type, f, mentions, effectiveFiles, emojis);
-    if (activeHook) {
+    if (senderKind === 'webhook' && (activeHook || editing?.hook)) {
       return {
         ...whole,
         ...(f.username ? { username: f.username } : {}),
@@ -403,37 +564,27 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       };
     }
     return whole;
-  }, [type, f, mentions, effectiveFiles, emojis, activeHook]);
+  }, [type, f, mentions, effectiveFiles, emojis, senderKind, activeHook, editing]);
 
-  const enterJsonMode = (dir = 1, scope = 'compose') => {
+  const enterJsonMode = (dir = 1) => {
     const formatted = JSON.stringify(currentPayloadObject, null, 2);
-    jsonScopeRef.current = scope;
     setJsonText(formatted);
     setJsonBaseline(formatted);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
-    if (scope === 'editor') {
-      setEditorSlideDir(dir);
-      setEditorMode('JSON');
-    } else {
-      setComposeSlideDir(dir);
-      setComposeMode('JSON');
-    }
+    setSlideDir(dir);
+    setMode('JSON');
   };
 
-  const handleModeChange = (tab, scope = 'compose') => {
-    const curMode = scope === 'editor' ? editorMode : composeMode;
-    if (tab === curMode) return;
+  const handleModeChange = (tab) => {
+    if (tab === mode) return;
     Keyboard.dismiss();
-    const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[curMode] ?? 0) ? 1 : -1;
+    const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[mode] ?? 0) ? 1 : -1;
     if (tab === 'JSON') {
-      enterJsonMode(dir, scope);
-    } else if (scope === 'editor') {
-      setEditorSlideDir(dir);
-      setEditorMode(tab);
+      enterJsonMode(dir);
     } else {
-      setComposeSlideDir(dir);
-      setComposeMode(tab);
+      setSlideDir(dir);
+      setMode(tab);
     }
   };
 
@@ -469,11 +620,28 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
   }, [jsonText]);
 
-  const applyJson = (onPlainApplied) => {
+  const applyJson = () => {
     try {
       const listParsed = parseDiscohookJson(jsonText);
       const first = listParsed[0];
       const converted = fromMessage(first);
+      if (editing) {
+        const wasV2 = editing.parsedType === 'Components';
+        if (wasV2 && converted.type !== 'Components') {
+          Alert.alert(
+            'Cannot change mode',
+            'Components V2 messages cannot be changed to Plain/Embed while editing.'
+          );
+          return;
+        }
+        if (!wasV2 && converted.type === 'Components') {
+          Alert.alert(
+            'Cannot change mode',
+            'Existing messages cannot be converted to Components V2 while editing.'
+          );
+          return;
+        }
+      }
       setType(converted.type);
       setF((old) => ({
         ...old,
@@ -487,21 +655,20 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       setJsonBaseline(jsonText);
       setJsonUndoStack([]);
       setJsonRedoStack([]);
-      if (converted.type === 'Plain') {
-        onPlainApplied?.();
-      }
+      setSlideDir(-1);
+      setMode('Normal');
       Alert.alert('JSON Applied', 'Message fields updated from JSON.');
     } catch (e) {
       Alert.alert('Invalid JSON', e.message);
     }
   };
 
-  const handleJsonApply = (onPlainApplied) => {
+  const handleJsonApply = () => {
     let count = 1;
     try {
       count = parseDiscohookJson(jsonText).length;
     } catch {}
-    if (count < 2) return applyJson(onPlainApplied);
+    if (count < 2) return applyJson();
     Alert.alert(
       `${count} messages found`,
       'The editor holds one message. Applying keeps only the first.',
@@ -510,7 +677,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         {
           text: 'Keep first only',
           style: 'destructive',
-          onPress: () => applyJson(onPlainApplied),
+          onPress: () => applyJson(),
         },
       ]
     );
@@ -521,13 +688,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setJsonText(jsonBaseline);
     setJsonUndoStack([]);
     setJsonRedoStack([]);
-    if (jsonScopeRef.current === 'editor') {
-      setEditorSlideDir(-1);
-      setEditorMode('Normal');
-    } else {
-      setComposeSlideDir(-1);
-      setComposeMode('Normal');
-    }
+    setSlideDir(-1);
+    setMode('Normal');
   };
 
   const handleJsonExport = async () => {
@@ -551,53 +713,132 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
   };
 
-  // Select webhook and auto-fill channel name
-  const handleSelectWebhook = async (selectedId) => {
-    if (!selectedId) {
-      setUseHook(false);
+  const handleSelectSender = async (compositeId) => {
+    if (!compositeId || editing) return;
+    const [kind, rawId] = compositeId.split(':');
+    if (kind === 'bot') {
+      const found = bots.find((b) => b.id === rawId);
+      if (!found) return;
+      easeLayout();
+      setSenderKind('bot');
+      setBotId(found.id);
       setHookId('');
+      setHookOverridesOpen(false);
+      setGuildId('');
       setChannel('');
+      setF((old) => ({ ...old, threadId: '', threadName: '' }));
       return;
     }
-    const found = hooks.find((h) => h.id === selectedId);
-    if (!found) return;
-    setUseHook(true);
-    setHookId(found.id);
-    if (found.channelId) {
-      setChannel(found.channelId);
-    }
-    if (!found.channelId || !found.avatarUrl) {
-      try {
-        const info = await verifyWebhookUrl(found.url);
-        const nextChannelId = info?.channel_id || found.channelId || '';
-        const nextAvatarUrl = webhookAvatarUrl(info) || found.avatarUrl || '';
-        const nextDiscordName = info?.name || found.discordName || '';
-        if (nextChannelId && !found.channelId) {
-          setChannel(nextChannelId);
-        }
-        if (
-          nextChannelId !== (found.channelId || '') ||
-          nextAvatarUrl !== (found.avatarUrl || '') ||
-          nextDiscordName !== (found.discordName || '')
-        ) {
-          const updatedHooks = hooks.map((h) =>
-            h.id === found.id
-              ? {
-                  ...h,
-                  channelId: nextChannelId,
-                  avatarUrl: nextAvatarUrl,
-                  discordName: nextDiscordName,
-                }
-              : h
-          );
-          onSaveCfg?.({ ...cfg, webhooks: updatedHooks });
-        }
-      } catch {}
+    if (kind === 'webhook') {
+      const found = hooks.find((h) => h.id === rawId);
+      if (!found) return;
+      easeLayout();
+      setSenderKind('webhook');
+      setHookId(found.id);
+      setF((old) => ({ ...old, threadId: '', threadName: '' }));
+      if (found.channelId) {
+        setChannel(found.channelId);
+        const hit = list.find((x) => x.id === found.channelId);
+        setGuildId(hit?.guildId || '');
+      } else {
+        setChannel('');
+        setGuildId('');
+      }
+      if (!found.channelId || !found.avatarUrl) {
+        try {
+          const info = await verifyWebhookUrl(found.url);
+          const nextChannelId = info?.channel_id || found.channelId || '';
+          const nextAvatarUrl = webhookAvatarUrl(info) || found.avatarUrl || '';
+          const nextDiscordName = info?.name || found.discordName || '';
+          if (nextChannelId && !found.channelId) {
+            setChannel(nextChannelId);
+            const hit = list.find((x) => x.id === nextChannelId);
+            if (hit?.guildId) setGuildId(hit.guildId);
+          }
+          if (
+            nextChannelId !== (found.channelId || '') ||
+            nextAvatarUrl !== (found.avatarUrl || '') ||
+            nextDiscordName !== (found.discordName || '')
+          ) {
+            const updatedHooks = hooks.map((h) =>
+              h.id === found.id
+                ? {
+                    ...h,
+                    channelId: nextChannelId,
+                    avatarUrl: nextAvatarUrl,
+                    discordName: nextDiscordName,
+                  }
+                : h
+            );
+            onSaveCfg?.({ ...cfg, webhooks: updatedHooks }, { silent: true });
+          }
+        } catch {}
+      }
     }
   };
 
-  // Attachments helpers
+  const selectComposeType = (nextType) => {
+    if (nextType === type) return;
+    if (editing) {
+      const wasV2 = editing.parsedType === 'Components';
+      if (wasV2 && nextType !== 'Components') return;
+      if (!wasV2 && nextType === 'Components') return;
+    }
+
+    const commitSwitch = () => {
+      easeLayout();
+      if (nextType === 'Plain') {
+        setType('Plain');
+        setF((old) => ({ ...old, embeds: [], blocks: [] }));
+      } else if (nextType === 'Embed') {
+        setType('Embed');
+        setF((old) => ({
+          ...old,
+          blocks: [],
+          embeds: old.embeds && old.embeds.length ? old.embeds : [{ id: `${Date.now()}` }],
+        }));
+      } else if (nextType === 'Components') {
+        setType('Components');
+        setF((old) => ({
+          ...old,
+          embeds: [],
+          blocks:
+            old.blocks && old.blocks.length
+              ? old.blocks
+              : [{ id: `${Date.now()}`, kind: 'Text', text: '' }],
+        }));
+      }
+    };
+
+    if (type === 'Embed' && hasEmbedContent(f)) {
+      Alert.alert(
+        'Reset embed fields?',
+        `Switching to ${nextType} will clear your current embed fields.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reset & Switch', style: 'destructive', onPress: commitSwitch },
+        ]
+      );
+      return;
+    }
+
+    if (type === 'Components' && hasBlockContent(f)) {
+      Alert.alert(
+        'Reset component blocks?',
+        `Switching to ${nextType} will clear your current Components V2 blocks.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Reset & Switch', style: 'destructive', onPress: commitSwitch },
+        ]
+      );
+      return;
+    }
+
+    commitSwitch();
+  };
+
   const pickPhotos = async () => {
+    setAttachSheetOpen(false);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       Alert.alert('Permission needed', 'Allow photo library access to attach images.');
@@ -615,12 +856,15 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       name: a.fileName || `photo_${Date.now()}_${idx}.jpg`,
       mimeType: a.mimeType || 'image/jpeg',
       isImage: true,
+      spoiler: false,
     }));
     easeLayout();
     setFiles((prev) => [...prev, ...next].slice(0, 10));
+    setAttachmentsOpen(true);
   };
 
   const pickFiles = async () => {
+    setAttachSheetOpen(false);
     const res = await DocumentPicker.getDocumentAsync({ multiple: true });
     if (res.canceled || !res.assets) return;
     const next = res.assets.map((a, idx) => ({
@@ -629,52 +873,26 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       name: a.name || `file_${idx}`,
       mimeType: a.mimeType || 'application/octet-stream',
       isImage: (a.mimeType || '').startsWith('image/'),
+      spoiler: false,
     }));
     easeLayout();
     setFiles((prev) => [...prev, ...next].slice(0, 10));
+    setAttachmentsOpen(true);
   };
 
-  // Embed & Components mutual exclusion and one-way enable
-  const openEmbedWindow = (navigation) => {
-    if (type === 'Components') return;
-    Keyboard.dismiss();
-    if (type !== 'Embed') {
-      setType('Embed');
-      if (!f.embeds || f.embeds.length === 0) {
-        setF((old) => ({ ...old, embeds: [{ id: `${Date.now()}` }] }));
-      }
-    }
-    setOpenOption(null);
-    setEditorSlideDir(0);
-    setEditorMode('Normal');
-    navigation.navigate('LayoutEditor');
+  const toggleFileSpoiler = (id) => {
+    setFiles((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, spoiler: !item.spoiler } : item))
+    );
   };
 
-  const openComponentsWindow = (navigation) => {
-    if (type === 'Embed') return;
-    Keyboard.dismiss();
-    if (type !== 'Components') {
-      setType('Components');
-      if (!f.blocks || f.blocks.length === 0) {
-        setF((old) => ({
-          ...old,
-          blocks: [{ id: `${Date.now()}`, kind: 'Text', text: '' }],
-        }));
-      }
-    }
-    setOpenOption(null);
-    setEditorSlideDir(0);
-    setEditorMode('Normal');
-    navigation.navigate('LayoutEditor');
-  };
-
-  const disableLayoutMode = (navigation) => {
-    Keyboard.dismiss();
-    setType('Plain');
-    setF((old) => ({ ...old, embeds: [], blocks: [] }));
-    setEditorSlideDir(0);
-    setEditorMode('Normal');
-    navigation?.goBack();
+  const removeFile = (id) => {
+    easeLayout();
+    setFiles((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      if (next.length === 0) setAttachmentsOpen(false);
+      return next;
+    });
   };
 
   const openSaveModal = (onLeave) => {
@@ -684,15 +902,24 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setSaveModalOpen(true);
   };
 
-  // Save message to Saved Messages
   const confirmSaveMessage = async () => {
     const title = saveNameDraft.trim() || savedTitle || 'Saved Message';
-    const snippet = (type === 'Embed' ? f.above : f.body || '').slice(0, 90);
+    const snippet = (
+      type === 'Embed'
+        ? f.above || f.embeds?.[0]?.title || f.embeds?.[0]?.body
+        : type === 'Components'
+        ? f.blocks?.[0]?.text || 'Components V2 layout'
+        : f.body || ''
+    ).slice(0, 90);
     const entry = {
       id: `${Date.now()}`,
       title,
       type,
       snippet,
+      senderKind,
+      botId: activeBot?.id || '',
+      hookId: activeHook?.id || '',
+      guildId,
       channel,
       mentions,
       splitEnabled,
@@ -722,8 +949,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
   };
 
-  // Destination readiness check: Send is grayed out unless a channel or webhook is selected
-  const hasDestination = editing ? true : !!(activeHook || (channel || '').trim());
+  const hasDestination = editing
+    ? true
+    : senderKind === 'webhook'
+    ? !!activeHook
+    : !!(activeBot && (channel || '').trim());
   const validationErr = checkParts(parts, effectiveFiles);
   const canSend = !busy && hasDestination && !validationErr;
 
@@ -733,8 +963,16 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       Alert.alert('Check message', validationErr);
       return;
     }
-    if (!activeHook && !(cfg.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Add your bot token in Settings first.');
+
+    const activeToken =
+      (editing && !editing.hook
+        ? (editing.botId && bots.find((b) => b.id === editing.botId)?.token) ||
+          activeBot?.token ||
+          cfg.token
+        : activeBot?.token) || '';
+
+    if (senderKind !== 'webhook' && !editing?.hook && !activeToken.trim()) {
+      Alert.alert('Bot token needed', 'Add a bot token in Settings first.');
       return;
     }
 
@@ -753,7 +991,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           });
         } else {
           await discord(
-            cfg.token,
+            activeToken,
             `/channels/${editing.channel}/messages/${editing.id}`,
             body,
             'PATCH',
@@ -770,10 +1008,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         const isAnnouncement = selectedCh?.type === 5;
         let createdThreadId = '';
 
-        // For Bot sending to a normal/announcement channel with a new thread name, create thread first
-        if (!activeHook && newThreadName && !isForum) {
+        if (senderKind === 'bot' && newThreadName && !isForum) {
           setSendProgress('Creating thread...');
-          const created = await createThread(cfg.token, channel, {
+          const created = await createThread(activeToken, channel, {
             name: newThreadName,
             isForum: false,
             isAnnouncement,
@@ -787,7 +1024,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           }
           const part = parts[i];
           let res;
-          if (activeHook) {
+          if (senderKind === 'webhook' && activeHook) {
             const hookBody = {
               ...part.message,
               ...(f.username ? { username: f.username } : {}),
@@ -806,7 +1043,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
             }
           } else if (i === 0 && newThreadName && isForum) {
             setSendProgress('Creating forum post...');
-            const created = await createThread(cfg.token, channel, {
+            const created = await createThread(activeToken, channel, {
               name: newThreadName,
               isForum: true,
               message: part.message,
@@ -820,7 +1057,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           } else {
             const targetId = createdThreadId || (f.threadId || '').trim() || channel;
             res = await discord(
-              cfg.token,
+              activeToken,
               `/channels/${targetId}/messages`,
               part.message,
               'POST',
@@ -830,23 +1067,34 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
           if (res?.id) {
             const resolvedThreadId = createdThreadId || (f.threadId || '').trim() || '';
+            const resolvedChannelId = res.channel_id || resolvedThreadId || channel;
+            const resolvedSenderName =
+              senderKind === 'webhook' && activeHook
+                ? (f.username || '').trim() || activeHook.discordName || activeHook.name
+                : activeBot?.name || 'Bot';
             sentEntries.push({
               id: res.id,
-              channel: res.channel_id || resolvedThreadId || channel,
-              channelName: activeHook
-                ? `${activeHook.name} (${
-                    newThreadName
-                      ? `↳ ${newThreadName}`
-                      : channelDisplay(list, res.channel_id || channel)
-                  })`
-                : newThreadName
+              channel: resolvedChannelId,
+              guildId: activeGuildId,
+              channelName: newThreadName
                 ? `↳ ${newThreadName}`
-                : channelDisplay(list, resolvedThreadId || channel),
-              hook: !!activeHook,
+                : channelDisplay(list, resolvedChannelId),
+              senderKind,
+              senderName: resolvedSenderName,
+              botId: senderKind === 'bot' ? activeBot?.id || '' : '',
+              hook: senderKind === 'webhook' && !!activeHook,
               hookId: activeHook?.id || '',
               hookUrl: activeHook?.url || '',
               threadId: resolvedThreadId,
-              snippet: (part.message.content || '').slice(0, 90),
+              username: senderKind === 'webhook' ? (f.username || '').trim() : '',
+              avatar: senderKind === 'webhook' ? (f.avatar || '').trim() : '',
+              mentions,
+              snippet: (
+                part.message.content ||
+                part.message.embeds?.[0]?.title ||
+                part.message.embeds?.[0]?.description ||
+                ''
+              ).slice(0, 90),
               time: Date.now(),
             });
           }
@@ -894,88 +1142,147 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const textChannels = useMemo(() => list.filter((x) => !x.isThread), [list]);
   const threadChannels = useMemo(() => list.filter((x) => x.isThread), [list]);
 
-  const selectedChannelLabel = useMemo(() => {
-    if (channel) {
-      const hit = list.find((x) => x.id === channel);
-      if (hit) return hit.name;
-      if (activeHook) return `${activeHook.name} — Channel (${channel})`;
-      return `Channel (${channel})`;
-    }
-    if (activeHook) return `${activeHook.name} (Webhook Channel)`;
-    return list.length ? 'Select channel...' : 'No channels cached (sync in Settings)';
-  }, [channel, list, activeHook]);
+  const filteredChannels = useMemo(
+    () =>
+      guildId
+        ? textChannels.filter((x) => x.guildId === guildId)
+        : textChannels,
+    [textChannels, guildId]
+  );
 
-  const destSummary = useMemo(() => {
-    const bits = [];
-    if (activeHook) {
-      const customName = (f.username || '').trim();
-      bits.push(`Webhook: ${customName || activeHook.name}`);
+  const filteredThreads = useMemo(() => {
+    const targetCh = channel || activeHook?.channelId || '';
+    return threadChannels.filter((t) => {
+      if (targetCh && t.parentId) return t.parentId === targetCh;
+      if (activeGuildId && t.guildId) return t.guildId === activeGuildId;
+      return true;
+    });
+  }, [threadChannels, channel, activeHook, activeGuildId]);
+
+  const selectedServerLabel = useMemo(() => {
+    if (activeGuildId) {
+      const srv = servers.find((sItem) => sItem.id === activeGuildId);
+      if (srv) return srv.name;
     }
+    return servers.length ? 'Select server...' : 'No servers cached (sync in Settings)';
+  }, [activeGuildId, servers]);
+
+  const selectedChannelLabel = useMemo(() => {
+    const targetCh = channel || activeHook?.channelId || '';
+    if (targetCh) {
+      const hit = list.find((x) => x.id === targetCh);
+      if (hit) return hit.label || hit.name;
+      if (editing?.channelName) return editing.channelName;
+      return `Channel (${targetCh})`;
+    }
+    if (senderKind === 'webhook' && activeHook) {
+      return 'Channel auto-detected on send';
+    }
+    return filteredChannels.length
+      ? 'Select channel...'
+      : servers.length
+      ? 'Select channel...'
+      : 'Sync server data in Settings';
+  }, [channel, activeHook, list, editing, senderKind, filteredChannels.length, servers.length]);
+
+  const selectedThreadLabel = useMemo(() => {
     if (f.threadId) {
       const th = threadChannels.find((t) => t.id === f.threadId);
-      bits.push(`Thread: ${th ? th.label : f.threadId}`);
-    } else if ((f.threadName || '').trim()) {
-      bits.push(`New thread: ${f.threadName.trim()}`);
+      return th ? th.label : `Thread (${f.threadId})`;
     }
-    return bits.length ? bits.join(' · ') : 'Thread / Webhook';
-  }, [activeHook, f.threadId, f.threadName, threadChannels]);
+    if ((f.threadName || '').trim()) {
+      return `New: ${f.threadName.trim()}`;
+    }
+    return 'No thread';
+  }, [f.threadId, f.threadName, threadChannels]);
 
-  const flagsActive = !!(f.silent || f.noPreview || f.spoilerImages);
+  const fromPickerItems = useMemo(() => {
+    const def = getDefaultSender(cfg);
+    const botItems = bots.map((b) => ({
+      id: `bot:${b.id}`,
+      group: 'Bots',
+      icon: 'cpu',
+      avatarUrl: b.avatarUrl || '',
+      name: b.name || b.discordName || 'Bot',
+      badge: def?.kind === 'bot' && def.id === b.id ? 'Default' : '',
+      subtitle: b.discordName ? `@${b.discordName}` : 'Discord Bot',
+    }));
+    const hookItems = hooks.map((h) => ({
+      id: `webhook:${h.id}`,
+      group: 'Webhooks',
+      icon: 'link',
+      avatarUrl: h.avatarUrl || '',
+      name: h.name || h.discordName || 'Webhook',
+      badge: def?.kind === 'webhook' && def.id === h.id ? 'Default' : '',
+      subtitle: h.channelId
+        ? channelDisplay(list, h.channelId)
+        : 'Auto-detects channel on select',
+    }));
+    return [...botItems, ...hookItems];
+  }, [cfg, bots, hooks, list]);
+
+  const activeFromCompositeId =
+    senderKind === 'webhook' && activeHook
+      ? `webhook:${activeHook.id}`
+      : activeBot
+      ? `bot:${activeBot.id}`
+      : '';
 
   const value = {
     cfg,
+    bots,
     hooks,
     keyboardVisible,
     type,
-    composeMode,
-    setComposeMode,
-    composeSlideDir,
-    setComposeSlideDir,
-    editorMode,
-    setEditorMode,
-    editorSlideDir,
-    setEditorSlideDir,
+    mode,
+    slideDir,
+    senderKind,
+    activeBot,
+    activeHook,
+    guildId,
+    setGuildId,
     channel,
+    setChannel,
+    servers,
     list,
+    filteredChannels,
+    filteredThreads,
     roles,
     members,
     emojis,
     f,
     setF,
     files,
-    setFiles,
+    effectiveFiles,
     mentions,
     setMentions,
     splitEnabled,
     setSplitEnabled,
     busy,
     sendProgress,
-    useHook,
-    activeHook,
     activeGuildId,
     editing,
     savedTitle,
-    openOption,
-    toggleOption,
+    hookOverridesOpen,
+    setHookOverridesOpen,
+    attachmentsOpen,
+    setAttachmentsOpen,
     setPickerModal,
+    setAttachSheetOpen,
     suggestionsEnabled,
     isDirty,
     resetSession,
-    handleContainerTouchStart,
-    handleContainerTouchEnd,
-    markInsidePanel,
-    effectiveFiles,
     splitting,
     maxLimit,
     mainText,
     parts,
     message,
     overCharLimit,
+    handleModeChange,
     jsonText,
     jsonUndoStack,
     jsonRedoStack,
     jsonValid,
-    handleModeChange,
     handleJsonChange,
     handleJsonUndo,
     handleJsonRedo,
@@ -984,195 +1291,248 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     handleJsonExport,
     setImportDraft,
     setImportModalOpen,
+    selectComposeType,
     pickPhotos,
     pickFiles,
-    openEmbedWindow,
-    openComponentsWindow,
-    disableLayoutMode,
+    toggleFileSpoiler,
+    removeFile,
     openSaveModal,
     hasDestination,
     validationErr,
     canSend,
     handleSendPress,
+    selectedServerLabel,
     selectedChannelLabel,
-    destSummary,
-    flagsActive,
+    selectedThreadLabel,
   };
 
   return (
     <ComposeContext.Provider value={value}>
       {children}
-        {/* Channel Picker Modal */}
-        <SearchablePickerModal
-          visible={pickerModal === 'channel'}
-          title="Select Channel"
-          items={textChannels}
-          selectedId={channel}
-          allowClear
-          emptyText="No channels cached. Tap Sync server data in Settings."
-          onSelect={(id) => {
-            setUseHook(false);
-            setHookId('');
-            setChannel(id);
-          }}
-          onClose={() => setPickerModal(null)}
-        />
 
-        {/* Thread Picker Modal */}
-        <SearchablePickerModal
-          visible={pickerModal === 'thread'}
-          title="Select Active Thread"
-          items={threadChannels}
-          selectedId={f.threadId}
-          allowClear
-          actionLabel="Create New Thread"
-          actionIcon="plus"
-          actionActive={!!(f.threadName || '').trim()}
-          actionSubtitle={
-            (f.threadName || '').trim() ? `New thread: ${f.threadName.trim()}` : ''
+      {/* Unified From: Picker Modal (Bots & Webhooks) */}
+      <SearchablePickerModal
+        visible={pickerModal === 'from'}
+        title="Send From"
+        items={fromPickerItems}
+        selectedId={activeFromCompositeId}
+        emptyText="No bots or webhooks configured. Add one in Settings."
+        onSelect={handleSelectSender}
+        onClose={() => setPickerModal(null)}
+      />
+
+      {/* Server Picker Modal */}
+      <SearchablePickerModal
+        visible={pickerModal === 'server'}
+        title="Select Server"
+        items={servers}
+        selectedId={activeGuildId}
+        emptyText="No servers cached. Sync your bot in Settings."
+        onSelect={(id) => {
+          if (id !== guildId) {
+            setGuildId(id);
+            setChannel('');
+            setF((old) => ({ ...old, threadId: '', threadName: '' }));
           }
-          onAction={() => {
-            setPickerModal(null);
-            setThreadNameDraft(f.threadName || '');
-            setNewThreadModalOpen(true);
-          }}
-          emptyText="No active threads cached."
-          onSelect={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
-          onClose={() => setPickerModal(null)}
-        />
+        }}
+        onClose={() => setPickerModal(null)}
+      />
 
-        {/* Webhook Picker Modal */}
-        <SearchablePickerModal
-          visible={pickerModal === 'webhook'}
-          title="Select Saved Webhook"
-          items={hooks.map((h) => ({
-            id: h.id,
-            name: h.name,
-            subtitle: h.channelId
-              ? channelDisplay(list, h.channelId)
-              : 'Auto-detects channel on select',
-          }))}
-          selectedId={hookId}
-          allowClear
-          emptyText="No saved webhooks. Add one in Settings."
-          onSelect={handleSelectWebhook}
-          onClose={() => setPickerModal(null)}
-        />
+      {/* Channel Picker Modal */}
+      <SearchablePickerModal
+        visible={pickerModal === 'channel'}
+        title="Select Channel"
+        items={filteredChannels.map((ch) => ({
+          ...ch,
+          name: ch.label || ch.name,
+          subtitle: !guildId ? ch.guild : '',
+        }))}
+        selectedId={channel}
+        emptyText="No channels found for this server."
+        onSelect={(id) => {
+          const hit = textChannels.find((x) => x.id === id);
+          if (hit?.guildId) setGuildId(hit.guildId);
+          setChannel(id);
+          setF((old) => ({ ...old, threadId: '', threadName: '' }));
+        }}
+        onClose={() => setPickerModal(null)}
+      />
 
-        {/* Create New Thread Modal */}
-        <CenterModal
-          visible={newThreadModalOpen}
-          onClose={() => setNewThreadModalOpen(false)}
-          padding={20}
-        >
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 10 }]}>Create New Thread</Text>
-            <Field
-              label="Thread name"
-              value={threadNameDraft}
-              onChangeText={setThreadNameDraft}
-              maxLength={100}
-              placeholder="e.g. Patch Notes Discussion"
-            />
-            <Text style={[s.muted, { marginBottom: 10 }]}>
-              The thread will be created automatically when you tap Send.
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  quiet
-                  title="Cancel"
-                  onPress={() => setNewThreadModalOpen(false)}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  title="Set Thread"
-                  disabled={!threadNameDraft.trim()}
-                  onPress={() => {
-                    setF((old) => ({
-                      ...old,
-                      threadId: '',
-                      threadName: threadNameDraft.trim(),
-                    }));
-                    setNewThreadModalOpen(false);
-                  }}
-                />
-              </View>
+      {/* Thread Picker Modal */}
+      <SearchablePickerModal
+        visible={pickerModal === 'thread'}
+        title="Select Thread"
+        items={filteredThreads.map((th) => ({
+          ...th,
+          name: th.label || th.name,
+          subtitle: th.guild || '',
+        }))}
+        selectedId={f.threadId}
+        allowClear
+        actionLabel="Create New Thread"
+        actionIcon="plus"
+        actionActive={!!(f.threadName || '').trim()}
+        actionSubtitle={
+          (f.threadName || '').trim() ? `New thread: ${f.threadName.trim()}` : ''
+        }
+        onAction={() => {
+          setPickerModal(null);
+          setThreadNameDraft(f.threadName || '');
+          setNewThreadModalOpen(true);
+        }}
+        emptyText="No active threads cached."
+        onSelect={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
+        onClose={() => setPickerModal(null)}
+      />
+
+      {/* Attach Photo or File Modal */}
+      <CenterModal
+        visible={attachSheetOpen}
+        onClose={() => setAttachSheetOpen(false)}
+        padding={20}
+      >
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 4 }]}>Add Attachment</Text>
+          <Text style={[s.muted, { marginBottom: 12 }]}>
+            Attach up to 10 photos or files ({files.length}/10 used)
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                icon="image"
+                title="Photos"
+                disabled={files.length >= 10}
+                onPress={pickPhotos}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                quiet
+                icon="file"
+                title="Files"
+                disabled={files.length >= 10}
+                onPress={pickFiles}
+              />
             </View>
           </View>
-        </CenterModal>
+          <Button quiet title="Cancel" onPress={() => setAttachSheetOpen(false)} />
+        </View>
+      </CenterModal>
 
-        {/* Save Message Title Modal */}
-        <CenterModal
-          visible={saveModalOpen}
-          onClose={() => {
-            setLeaveAfterSave(false);
-            setSaveModalOpen(false);
-          }}
-          padding={20}
-        >
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
-            <Field
-              label="Title"
-              value={saveNameDraft}
-              onChangeText={setSaveNameDraft}
-              placeholder="e.g. Weekly Announcement"
-            />
-            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  quiet
-                  title="Cancel"
-                  onPress={() => {
-                    setLeaveAfterSave(false);
-                    setSaveModalOpen(false);
-                  }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Save" onPress={confirmSaveMessage} />
-              </View>
+      {/* Create New Thread Modal */}
+      <CenterModal
+        visible={newThreadModalOpen}
+        onClose={() => setNewThreadModalOpen(false)}
+        padding={20}
+      >
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 10 }]}>Create New Thread</Text>
+          <Field
+            label="Thread name"
+            value={threadNameDraft}
+            onChangeText={setThreadNameDraft}
+            maxLength={100}
+            placeholder="e.g. Patch Notes Discussion"
+          />
+          <Text style={[s.muted, { marginBottom: 10 }]}>
+            The thread will be created automatically when you tap Send.
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                quiet
+                title="Cancel"
+                onPress={() => setNewThreadModalOpen(false)}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Set Thread"
+                disabled={!threadNameDraft.trim()}
+                onPress={() => {
+                  setF((old) => ({
+                    ...old,
+                    threadId: '',
+                    threadName: threadNameDraft.trim(),
+                  }));
+                  setNewThreadModalOpen(false);
+                }}
+              />
             </View>
           </View>
-        </CenterModal>
+        </View>
+      </CenterModal>
 
-        {/* Import JSON Modal */}
-        <CenterModal
-          visible={importModalOpen}
-          onClose={() => setImportModalOpen(false)}
-          padding={20}
-        >
-          <View style={s.card}>
-            <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
-            <Text style={s.muted}>JSON</Text>
-            <TextInput
-              value={importDraft}
-              onChangeText={setImportDraft}
-              multiline
-              autoCapitalize="none"
-              autoCorrect={false}
-              textAlignVertical="top"
-              placeholder='{"content": "Hello"}'
-              placeholderTextColor={c.muted}
-              style={[s.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
-            />
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button title="Load JSON" onPress={handleJsonImportApply} />
-              </View>
+      {/* Save Message Title Modal */}
+      <CenterModal
+        visible={saveModalOpen}
+        onClose={() => {
+          setLeaveAfterSave(false);
+          setSaveModalOpen(false);
+        }}
+        padding={20}
+      >
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
+          <Field
+            label="Title"
+            value={saveNameDraft}
+            onChangeText={setSaveNameDraft}
+            placeholder="e.g. Weekly Announcement"
+          />
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 6 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                quiet
+                title="Cancel"
+                onPress={() => {
+                  setLeaveAfterSave(false);
+                  setSaveModalOpen(false);
+                }}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Save" onPress={confirmSaveMessage} />
             </View>
           </View>
-        </CenterModal>
+        </View>
+      </CenterModal>
+
+      {/* Import JSON Modal */}
+      <CenterModal
+        visible={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        padding={20}
+      >
+        <View style={s.card}>
+          <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
+          <Text style={s.muted}>JSON</Text>
+          <TextInput
+            value={importDraft}
+            onChangeText={setImportDraft}
+            multiline
+            autoCapitalize="none"
+            autoCorrect={false}
+            textAlignVertical="top"
+            placeholder='{"content": "Hello"}'
+            placeholderTextColor={c.muted}
+            style={[s.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
+          />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button title="Load JSON" onPress={handleJsonImportApply} />
+            </View>
+          </View>
+        </View>
+      </CenterModal>
     </ComposeContext.Provider>
   );
 }
 
-function JsonEditorPane({ onPlainApplied }) {
+function JsonEditorPane() {
   const {
     jsonText,
     jsonUndoStack,
@@ -1189,124 +1549,125 @@ function JsonEditorPane({ onPlainApplied }) {
   } = useCompose();
 
   return (
-              <View>
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    marginBottom: 8,
-                  }}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text style={s.medium}>JSON Payload</Text>
-                    <View
-                      style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 2,
-                        borderRadius: 6,
-                        backgroundColor: jsonValid ? '#19292D' : c.dangerBg,
-                      }}
-                    >
-                      <Text
-                        style={[
-                          s.smallMedium,
-                          { color: jsonValid ? c.accent : '#FF9E9E' },
-                        ]}
-                      >
-                        {jsonValid ? 'Valid' : 'Syntax error'}
-                      </Text>
-                    </View>
-                  </View>
+    <View>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          marginBottom: 8,
+        }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Text style={s.medium}>JSON Payload</Text>
+          <View
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 2,
+              borderRadius: 6,
+              backgroundColor: jsonValid ? '#19292D' : c.dangerBg,
+            }}
+          >
+            <Text
+              style={[
+                s.smallMedium,
+                { color: jsonValid ? c.accent : '#FF9E9E' },
+              ]}
+            >
+              {jsonValid ? 'Valid' : 'Syntax error'}
+            </Text>
+          </View>
+        </View>
 
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <IconButton
-                      compact
-                      icon="rotate-ccw"
-                      accessibilityLabel="Undo JSON edit"
-                      disabled={!jsonUndoStack.length}
-                      onPress={handleJsonUndo}
-                    />
-                    <IconButton
-                      compact
-                      icon="rotate-cw"
-                      accessibilityLabel="Redo JSON edit"
-                      disabled={!jsonRedoStack.length}
-                      onPress={handleJsonRedo}
-                    />
-                  </View>
-                </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <IconButton
+            compact
+            icon="rotate-ccw"
+            accessibilityLabel="Undo JSON edit"
+            disabled={!jsonUndoStack.length}
+            onPress={handleJsonUndo}
+          />
+          <IconButton
+            compact
+            icon="rotate-cw"
+            accessibilityLabel="Redo JSON edit"
+            disabled={!jsonRedoStack.length}
+            onPress={handleJsonRedo}
+          />
+        </View>
+      </View>
 
-                <TextInput
-                  value={jsonText}
-                  onChangeText={handleJsonChange}
-                  multiline
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  textAlignVertical="top"
-                  style={{
-                    fontFamily: FONT.mono,
-                    fontSize: SIZE.small,
-                    color: c.text,
-                    backgroundColor: c.card,
-                    borderWidth: 1,
-                    borderColor: jsonValid ? c.border : c.danger,
-                    borderRadius: 12,
-                    padding: 12,
-                    minHeight: 300,
-                    marginBottom: 12,
-                  }}
-                />
+      <TextInput
+        value={jsonText}
+        onChangeText={handleJsonChange}
+        multiline
+        autoCapitalize="none"
+        autoCorrect={false}
+        textAlignVertical="top"
+        style={{
+          fontFamily: FONT.mono,
+          fontSize: SIZE.small,
+          color: c.text,
+          backgroundColor: c.card,
+          borderWidth: 1,
+          borderColor: jsonValid ? c.border : c.danger,
+          borderRadius: 12,
+          padding: 12,
+          minHeight: 300,
+          marginBottom: 12,
+        }}
+      />
 
-                {/* 4-button row below the editor box: Import | Export | Apply | Cancel */}
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      compact
-                      quiet
-                      title="Import"
-                      onPress={() => {
-                        setImportDraft('');
-                        setImportModalOpen(true);
-                      }}
-                      style={{ paddingHorizontal: 6 }}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      compact
-                      quiet
-                      title="Export"
-                      onPress={handleJsonExport}
-                      style={{ paddingHorizontal: 6 }}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      compact
-                      title="Apply"
-                      disabled={!jsonValid}
-                      onPress={() => handleJsonApply(onPlainApplied)}
-                      style={{ paddingHorizontal: 6 }}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Button
-                      compact
-                      quiet
-                      title="Cancel"
-                      onPress={handleJsonCancel}
-                      style={{ paddingHorizontal: 6 }}
-                    />
-                  </View>
-                </View>
-              </View>
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+        <View style={{ flex: 1 }}>
+          <Button
+            compact
+            quiet
+            title="Import"
+            onPress={() => {
+              setImportDraft('');
+              setImportModalOpen(true);
+            }}
+            style={{ paddingHorizontal: 6 }}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            compact
+            quiet
+            title="Export"
+            onPress={handleJsonExport}
+            style={{ paddingHorizontal: 6 }}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            compact
+            title="Apply"
+            disabled={!jsonValid}
+            onPress={handleJsonApply}
+            style={{ paddingHorizontal: 6 }}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            compact
+            quiet
+            title="Cancel"
+            onPress={handleJsonCancel}
+            style={{ paddingHorizontal: 6 }}
+          />
+        </View>
+      </View>
+    </View>
   );
 }
 
-function ComposeBottomBar({ mode = 'Normal' }) {
+function ComposeBottomBar() {
   const {
     keyboardVisible,
+    mode,
+    senderKind,
     hasDestination,
     validationErr,
     openSaveModal,
@@ -1319,13 +1680,18 @@ function ComposeBottomBar({ mode = 'Normal' }) {
 
   if (keyboardVisible) return null;
 
+  const missingText =
+    senderKind === 'webhook'
+      ? 'Select a webhook in From: to send.'
+      : 'Select a bot and channel to send.';
+
   return (
     <View style={{ paddingHorizontal: 18, paddingBottom: 12 }}>
       {mode === 'Normal' ? (
         <View>
           {!hasDestination ? (
             <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
-              Select a channel or webhook to send.
+              {missingText}
             </Text>
           ) : validationErr ? (
             <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 6 }]}>
@@ -1361,8 +1727,11 @@ function ComposeBottomBar({ mode = 'Normal' }) {
 export function Compose({ navigation, route }) {
   const {
     type,
-    composeMode: mode,
-    composeSlideDir: slideDir,
+    mode,
+    slideDir,
+    senderKind,
+    activeBot,
+    activeHook,
     channel,
     list,
     roles,
@@ -1371,26 +1740,23 @@ export function Compose({ navigation, route }) {
     f,
     setF,
     files,
-    setFiles,
+    effectiveFiles,
     mentions,
     setMentions,
     splitEnabled,
     setSplitEnabled,
-    useHook,
-    activeHook,
     activeGuildId,
     editing,
     savedTitle,
-    openOption,
-    toggleOption,
+    hookOverridesOpen,
+    setHookOverridesOpen,
+    attachmentsOpen,
+    setAttachmentsOpen,
     setPickerModal,
+    setAttachSheetOpen,
     suggestionsEnabled,
     isDirty,
     resetSession,
-    handleContainerTouchStart,
-    handleContainerTouchEnd,
-    markInsidePanel,
-    effectiveFiles,
     splitting,
     maxLimit,
     mainText,
@@ -1398,19 +1764,27 @@ export function Compose({ navigation, route }) {
     message,
     overCharLimit,
     handleModeChange,
+    selectComposeType,
     pickPhotos,
     pickFiles,
-    openEmbedWindow,
-    openComponentsWindow,
+    toggleFileSpoiler,
+    removeFile,
     openSaveModal,
+    selectedServerLabel,
     selectedChannelLabel,
-    destSummary,
-    flagsActive,
+    selectedThreadLabel,
   } = useCompose();
 
   const lastLoadKeyRef = useRef(null);
   const allowLeaveRef = useRef(false);
+  const msgInputRef = useRef(null);
+  const selectionRef = useRef({ start: 0, end: 0 });
   const loadKey = route?.params?.loadKey ?? 'default';
+
+  const suggestIndex = useMemo(
+    () => makeIndex({ channels: list, roles, members, emojis }),
+    [list, roles, members, emojis]
+  );
 
   useEffect(() => {
     if (lastLoadKeyRef.current !== loadKey) {
@@ -1460,568 +1834,77 @@ export function Compose({ navigation, route }) {
     };
   }, [navigation, isDirty, openSaveModal]);
 
+  const setMainText = (val) => {
+    setF((old) => (type === 'Embed' ? { ...old, above: val } : { ...old, body: val }));
+  };
+
+  const applyFormatWrap = (prefix, suffix, placeholder) => {
+    const { shown, map } = toReadable(mainText, suggestIndex);
+    const len = shown.length;
+    const selStart = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
+    const selEnd = Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart));
+    const selected = shown.slice(selStart, selEnd);
+    const wrapped = selected
+      ? `${prefix}${selected}${suffix}`
+      : `${prefix}${placeholder}${suffix}`;
+    const nextShown = `${shown.slice(0, selStart)}${wrapped}${shown.slice(selEnd)}`;
+    setMainText(toRaw(nextShown, map));
+    msgInputRef.current?.focus();
+  };
+
+  const insertSuggestionTrigger = (trig) => {
+    const { shown, map } = toReadable(mainText, suggestIndex);
+    const len = shown.length;
+    const pos = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
+    const needsSpace = pos > 0 && !/[\s(\[>]/.test(shown[pos - 1]);
+    const inserted = `${needsSpace ? ' ' : ''}${trig}`;
+    const nextShown = `${shown.slice(0, pos)}${inserted}${shown.slice(pos)}`;
+    const nextPos = pos + inserted.length;
+    selectionRef.current = { start: nextPos, end: nextPos };
+    setMainText(toRaw(nextShown, map));
+    msgInputRef.current?.focus();
+  };
+
   const headerTitle = editing ? 'Editing Message' : savedTitle || 'New Message';
 
-  return (
-    <SuggestionsProvider
-      enabled={suggestionsEnabled && mode === 'Normal'}
-      channels={list}
-      roles={roles}
-      members={members}
-      emojis={emojis}
-      activeGuildId={activeGuildId}
-    >
-      <View
-        style={{ flex: 1 }}
-        onTouchStart={handleContainerTouchStart}
-        onTouchEnd={handleContainerTouchEnd}
-      >
-        {/* Fixed Top Bar */}
-        <View style={{ paddingHorizontal: 18, paddingTop: 18 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginBottom: 12,
-            }}
-          >
-            <Pressable
-              onPress={() => navigation.goBack()}
-              style={{
-                height: BTN_HEIGHT,
-                paddingHorizontal: 10,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <Feather name="arrow-left" size={18} color={c.accent} />
-              <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-            </Pressable>
+  const isWebhookSender = senderKind === 'webhook' || !!editing?.hook;
+  const senderDisplayName = isWebhookSender
+    ? (f.username || '').trim() ||
+      activeHook?.discordName ||
+      activeHook?.name ||
+      editing?.senderName ||
+      'Webhook'
+    : activeBot?.name ||
+      activeBot?.discordName ||
+      editing?.senderName ||
+      'Select bot or webhook...';
+  const senderAvatar = isWebhookSender
+    ? (f.avatar || '').trim() || activeHook?.avatarUrl || editing?.avatar || ''
+    : activeBot?.avatarUrl || '';
+  const senderBadge = isWebhookSender ? 'Webhook' : activeBot ? 'Bot' : '';
 
-            <Text numberOfLines={1} style={[s.title, { flex: 1, textAlign: 'center' }]}>
-              {headerTitle}
-            </Text>
+  const isEditingV2 = !!editing && editing.parsedType === 'Components';
+  const embedLocked = !!editing && isEditingV2;
+  const componentsLocked = !!editing && !isEditingV2;
+  const splitLocked = !!editing;
+  const silentLocked = !!editing;
+  const noPreviewLocked = type !== 'Plain';
 
-            <View style={{ width: 68 }} />
-          </View>
+  const toolbarItems = [
+    { key: 'bold', label: 'B', bold: true, onPress: () => applyFormatWrap('**', '**', 'bold') },
+    { key: 'italic', label: 'I', italic: true, onPress: () => applyFormatWrap('*', '*', 'italic') },
+    { key: 'under', label: 'U', underline: true, onPress: () => applyFormatWrap('__', '__', 'underline') },
+    { key: 'spoiler', label: '||', onPress: () => applyFormatWrap('||', '||', 'spoiler') },
+    { key: 'code', icon: 'code', onPress: () => applyFormatWrap('`', '`', 'code') },
+    { key: 'link', icon: 'link-2', onPress: () => applyFormatWrap('[', '](https://)', 'label') },
+    { divider: true, key: 'div-1' },
+    { key: 'emoji', icon: 'smile', onPress: () => insertSuggestionTrigger(':') },
+    { key: 'channel', icon: 'hash', onPress: () => insertSuggestionTrigger('#') },
+    { key: 'mention', icon: 'at-sign', onPress: () => insertSuggestionTrigger('@') },
+    { key: 'time', icon: 'clock', onPress: () => insertSuggestionTrigger('time:') },
+  ];
 
-          {/* 3-Mode Sliding Toggle: Normal | JSON | Preview */}
-          <SegmentedTabs
-            options={['Normal', 'JSON', 'Preview']}
-            value={mode}
-            onChange={handleModeChange}
-            height={38}
-            bg={c.card}
-            radius={12}
-            innerRadius={9}
-            fontSize={SIZE.body}
-            style={{ marginBottom: 12 }}
-          />
-        </View>
-
-        <ComposeScrollArea>
-          <SlideView transitionKey={mode} direction={slideDir} duration={180}>
-            {mode === 'JSON' ? <JsonEditorPane /> : null}
-
-            {mode === 'Preview' ? (
-              <View style={{ marginBottom: 16 }}>
-                <Preview
-                  message={message}
-                  parts={parts}
-                  channels={list}
-                  roles={roles}
-                  members={members}
-                  files={effectiveFiles}
-                  sender={
-                    activeHook || editing?.hook
-                      ? {
-                          isWebhook: true,
-                          name:
-                            (f.username || '').trim() ||
-                            activeHook?.discordName ||
-                            activeHook?.name ||
-                            'Webhook',
-                          avatar: (f.avatar || '').trim() || activeHook?.avatarUrl || '',
-                        }
-                      : null
-                  }
-                />
-              </View>
-            ) : null}
-
-            {mode === 'Normal' ? (
-              <View>
-                {/* Full-Width Channel Button */}
-                {!editing ? (
-                  <View style={{ marginBottom: 10 }}>
-                    <Pressable
-                      onPress={() => {
-                        if (!useHook) setPickerModal('channel');
-                      }}
-                      style={{
-                        width: '100%',
-                        height: BTN_HEIGHT,
-                        borderRadius: 10,
-                        backgroundColor: c.card,
-                        borderWidth: 1,
-                        borderColor: channel ? c.accent : c.border,
-                        paddingHorizontal: 14,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          s.text,
-                          { flex: 1, color: channel || activeHook ? c.text : c.muted },
-                        ]}
-                      >
-                        {selectedChannelLabel}
-                      </Text>
-                      <Feather name="chevron-down" size={16} color={c.muted} />
-                    </Pressable>
-
-                    {/* Full-Width + Thread / Webhook Button */}
-                    <Pressable
-                      onTouchEnd={markInsidePanel}
-                      onPress={() => toggleOption('dest')}
-                      style={{
-                        width: '100%',
-                        height: BTN_HEIGHT,
-                        borderRadius: 10,
-                        backgroundColor: c.card,
-                        borderWidth: 1,
-                        borderColor:
-                          openOption === 'dest' ||
-                          activeHook ||
-                          f.threadId ||
-                          (f.threadName || '').trim()
-                            ? c.accent
-                            : c.border,
-                        paddingHorizontal: 14,
-                        marginTop: 8,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <View
-                        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}
-                      >
-                        <Feather name="plus" size={16} color={c.accent} />
-                        <Text numberOfLines={1} style={s.medium}>
-                          {destSummary}
-                        </Text>
-                      </View>
-                      <Feather
-                        name={openOption === 'dest' ? 'chevron-up' : 'chevron-down'}
-                        size={16}
-                        color={c.muted}
-                      />
-                    </Pressable>
-
-                    {openOption === 'dest' ? (
-                      <View
-                        onTouchEnd={markInsidePanel}
-                        style={[s.card, { marginTop: 8, marginBottom: 0 }]}
-                      >
-                        <Text style={s.muted}>Webhook</Text>
-                        <Button
-                          compact
-                          quiet
-                          icon="link"
-                          title={activeHook ? activeHook.name : 'Select saved webhook...'}
-                          onPress={() => {
-                            setPickerModal('webhook');
-                          }}
-                          style={{ justifyContent: 'space-between', marginBottom: 10 }}
-                        />
-
-                        {activeHook || editing?.hook ? (
-                          <View style={{ marginBottom: 4 }}>
-                            <Field
-                              label="Webhook username (optional)"
-                              value={f.username || ''}
-                              onChangeText={(v) => setF((old) => ({ ...old, username: v }))}
-                              maxLength={80}
-                              placeholder={
-                                activeHook?.discordName ||
-                                activeHook?.name ||
-                                'Default webhook name'
-                              }
-                            />
-                            <Field
-                              label="Webhook avatar URL (optional)"
-                              value={f.avatar || ''}
-                              onChangeText={(v) => setF((old) => ({ ...old, avatar: v }))}
-                              autoCapitalize="none"
-                              autoCorrect={false}
-                              placeholder={
-                                activeHook?.avatarUrl
-                                  ? 'Using webhook Discord avatar'
-                                  : 'https://...'
-                              }
-                            />
-                          </View>
-                        ) : null}
-
-                        <Text style={s.muted}>Thread</Text>
-                        <Button
-                          compact
-                          quiet
-                          icon="hash"
-                          title={
-                            f.threadId
-                              ? channelDisplay(threadChannels, f.threadId)
-                              : (f.threadName || '').trim()
-                              ? `New thread: ${f.threadName.trim()}`
-                              : 'Select active thread...'
-                          }
-                          onPress={() => {
-                            setPickerModal('thread');
-                          }}
-                          style={{ justifyContent: 'space-between' }}
-                        />
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
-
-                {/* Message Text Box */}
-                {type !== 'Components' ? (
-                  <View style={{ marginBottom: 10 }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        marginBottom: 4,
-                      }}
-                    >
-                      <Text style={[s.muted, { marginBottom: 0 }]}>Message</Text>
-                      <Text
-                        style={[
-                          s.muted,
-                          { marginBottom: 0 },
-                          overCharLimit && { color: '#FF9E9E' },
-                        ]}
-                      >
-                        {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
-                        {splitting
-                          ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
-                          : ''}
-                      </Text>
-                    </View>
-                    <SuggestTextInput
-                      allowTime
-                      value={mainText}
-                      onChangeText={(v) =>
-                        setF((old) =>
-                          type === 'Embed' ? { ...old, above: v } : { ...old, body: v }
-                        )
-                      }
-                      multiline
-                      textAlignVertical="top"
-                      placeholder="Write a message..."
-                      placeholderTextColor={c.muted}
-                      style={[s.input, { minHeight: 112, marginBottom: 0 }]}
-                    />
-                  </View>
-                ) : (
-                  <View style={s.card}>
-                    <Text style={s.medium}>Components V2 Mode Active</Text>
-                    <Text style={[s.muted, { marginBottom: 0 }]}>
-                      Tap the Components tile below to edit your layout blocks.
-                    </Text>
-                  </View>
-                )}
-
-                {/* Symmetrical 2x3 Configuration Grid */}
-                <View style={{ gap: 8, marginBottom: 10 }}>
-                  {/* Row 1: Attachments | Mentions */}
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <PressScale
-                      containerStyle={{ flex: 1 }}
-                      onTouchEnd={markInsidePanel}
-                      onPress={() => toggleOption('attachments')}
-                      style={[
-                        s.tile,
-                        (openOption === 'attachments' || files.length > 0) && s.tileActive,
-                      ]}
-                    >
-                      <Text style={s.medium}>Attachments</Text>
-                      <Text
-                        style={[
-                          s.smallMedium,
-                          { color: files.length > 0 ? c.accent : c.muted },
-                        ]}
-                      >
-                        {files.length}/10
-                      </Text>
-                    </PressScale>
-
-                    <PressScale
-                      containerStyle={{ flex: 1 }}
-                      onPress={() => setMentions((v) => !v)}
-                      style={[s.tile, mentions && s.tileActive]}
-                    >
-                      <Text style={s.medium}>Mentions</Text>
-                      <Text style={[s.smallMedium, { color: mentions ? c.accent : c.muted }]}>
-                        {mentions ? 'On' : 'Off'}
-                      </Text>
-                    </PressScale>
-                  </View>
-
-                  {/* Row 2: Auto-Split | Flags */}
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <PressScale
-                      containerStyle={{ flex: 1 }}
-                      onPress={() => setSplitEnabled((v) => !v)}
-                      disabled={!!editing}
-                      style={[s.tile, splitting && s.tileActive, editing && s.tileDisabled]}
-                    >
-                      <Text style={s.medium}>Auto-Split</Text>
-                      <Text style={[s.smallMedium, { color: splitting ? c.accent : c.muted }]}>
-                        {splitting ? 'On' : 'Off'}
-                      </Text>
-                    </PressScale>
-
-                    <PressScale
-                      containerStyle={{ flex: 1 }}
-                      onTouchEnd={markInsidePanel}
-                      onPress={() => toggleOption('flags')}
-                      style={[s.tile, (openOption === 'flags' || flagsActive) && s.tileActive]}
-                    >
-                      <Text style={s.medium}>Flags</Text>
-                      <Text
-                        style={[s.smallMedium, { color: flagsActive ? c.accent : c.muted }]}
-                      >
-                        {flagsActive ? 'On' : 'Off'}
-                      </Text>
-                    </PressScale>
-                  </View>
-
-                  {/* Row 3: Embeds | Components */}
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <PressScale
-                      containerStyle={{ flex: 1 }}
-                      disabled={type === 'Components'}
-                      onPress={() => openEmbedWindow(navigation)}
-                      style={[
-                        s.tile,
-                        type === 'Embed' && s.tileActive,
-                        type === 'Components' && s.tileDisabled,
-                      ]}
-                    >
-                      <Text style={s.medium}>Embeds</Text>
-                      <Text
-                        style={[
-                          s.smallMedium,
-                          { color: type === 'Embed' ? c.accent : c.muted },
-                        ]}
-                      >
-                        {type === 'Embed' ? 'Enabled' : 'Off'}
-                      </Text>
-                    </PressScale>
-
-                    <PressScale
-                      containerStyle={{ flex: 1 }}
-                      disabled={type === 'Embed'}
-                      onPress={() => openComponentsWindow(navigation)}
-                      style={[
-                        s.tile,
-                        type === 'Components' && s.tileActive,
-                        type === 'Embed' && s.tileDisabled,
-                      ]}
-                    >
-                      <Text style={s.medium}>Components</Text>
-                      <Text
-                        style={[
-                          s.smallMedium,
-                          { color: type === 'Components' ? c.accent : c.muted },
-                        ]}
-                      >
-                        {type === 'Components' ? 'Enabled' : 'Off'}
-                      </Text>
-                    </PressScale>
-                  </View>
-                </View>
-
-                {/* Expanded Attachments Card */}
-                {openOption === 'attachments' ? (
-                  <View onTouchEnd={markInsidePanel} style={s.card}>
-                    <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          compact
-                          quiet
-                          icon="image"
-                          title="Photos"
-                          disabled={files.length >= 10}
-                          onPress={() => {
-                            pickPhotos();
-                          }}
-                        />
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          compact
-                          quiet
-                          icon="file"
-                          title="Files"
-                          disabled={files.length >= 10}
-                          onPress={() => {
-                            pickFiles();
-                          }}
-                        />
-                      </View>
-                    </View>
-
-                    {files.length === 0 ? (
-                      <Text style={[s.muted, { marginBottom: 0 }]}>
-                        No files attached (up to 10).
-                      </Text>
-                    ) : (
-                      files.map((file) => (
-                        <View
-                          key={file.id}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            paddingVertical: 6,
-                            borderTopWidth: 1,
-                            borderColor: c.border,
-                          }}
-                        >
-                          <Text
-                            numberOfLines={1}
-                            style={[s.text, { flex: 1, paddingRight: 8 }]}
-                          >
-                            {file.name}
-                          </Text>
-                          <Pressable
-                            onPress={() => {
-                              easeLayout();
-                              setFiles((prev) => prev.filter((x) => x.id !== file.id));
-                            }}
-                            style={{ padding: 4 }}
-                          >
-                            <Feather name="x" size={16} color={c.danger} />
-                          </Pressable>
-                        </View>
-                      ))
-                    )}
-                  </View>
-                ) : null}
-
-                {/* Expanded Flags Card */}
-                {openOption === 'flags' ? (
-                  <View onTouchEnd={markInsidePanel} style={s.card}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Text style={s.text}>Silent message</Text>
-                      <Switch
-                        value={!!f.silent}
-                        onValueChange={(v) => {
-                          setF((old) => ({ ...old, silent: v }));
-                        }}
-                        trackColor={{ true: c.accent }}
-                      />
-                    </View>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Text style={s.text}>Hide link previews</Text>
-                      <Switch
-                        value={!!f.noPreview}
-                        onValueChange={(v) => {
-                          setF((old) => ({ ...old, noPreview: v }));
-                        }}
-                        trackColor={{ true: c.accent }}
-                      />
-                    </View>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <Text style={s.text}>Mark as spoiler</Text>
-                      <Switch
-                        value={!!f.spoilerImages}
-                        onValueChange={(v) => {
-                          setF((old) => ({ ...old, spoilerImages: v }));
-                        }}
-                        trackColor={{ true: c.accent }}
-                      />
-                    </View>
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-          </SlideView>
-        </ComposeScrollArea>
-
-        <ComposeBottomBar mode={mode} />
-        <SuggestionsPopup onTouch={markInsidePanel} />
-      </View>
-    </SuggestionsProvider>
-  );
-}
-
-export function LayoutEditor({ navigation }) {
-  const {
-    type,
-    editorMode: mode,
-    setEditorMode: setMode,
-    editorSlideDir: slideDir,
-    setEditorSlideDir: setSlideDir,
-    list,
-    roles,
-    members,
-    emojis,
-    f,
-    setF,
-    activeHook,
-    editing,
-    activeGuildId,
-    suggestionsEnabled,
-    effectiveFiles,
-    splitting,
-    parts,
-    message,
-    handleModeChange,
-    disableLayoutMode,
-  } = useCompose();
-
-  useEffect(() => {
-    if (!navigation) return;
-    const unsub = navigation.addListener('beforeRemove', () => {
-      Keyboard.dismiss();
-      setSlideDir(0);
-      setMode('Normal');
-    });
-    return unsub;
-  }, [navigation, setMode, setSlideDir]);
-
-  const headerTitle = type === 'Embed' ? 'Embed Editor' : 'Components V2';
+  const showAttachmentsCard = files.length > 0 || attachmentsOpen;
 
   return (
     <SuggestionsProvider
@@ -2062,21 +1945,14 @@ export function LayoutEditor({ navigation }) {
               {headerTitle}
             </Text>
 
-            <Button
-              compact
-              danger
-              icon="trash-2"
-              title="Disable"
-              onPress={() => disableLayoutMode(navigation)}
-              style={{ paddingHorizontal: 10 }}
-            />
+            <View style={{ width: 68 }} />
           </View>
 
-          {/* 3-Mode Sliding Toggle: Normal | JSON | Preview */}
+          {/* Single 3-Mode Toggle Bar */}
           <SegmentedTabs
             options={['Normal', 'JSON', 'Preview']}
             value={mode}
-            onChange={(tab) => handleModeChange(tab, 'editor')}
+            onChange={handleModeChange}
             height={38}
             bg={c.card}
             radius={12}
@@ -2088,9 +1964,7 @@ export function LayoutEditor({ navigation }) {
 
         <ComposeScrollArea>
           <SlideView transitionKey={mode} direction={slideDir} duration={180}>
-            {mode === 'JSON' ? (
-              <JsonEditorPane onPlainApplied={() => navigation.goBack()} />
-            ) : null}
+            {mode === 'JSON' ? <JsonEditorPane /> : null}
 
             {mode === 'Preview' ? (
               <View style={{ marginBottom: 16 }}>
@@ -2102,15 +1976,11 @@ export function LayoutEditor({ navigation }) {
                   members={members}
                   files={effectiveFiles}
                   sender={
-                    activeHook || editing?.hook
+                    isWebhookSender
                       ? {
                           isWebhook: true,
-                          name:
-                            (f.username || '').trim() ||
-                            activeHook?.discordName ||
-                            activeHook?.name ||
-                            'Webhook',
-                          avatar: (f.avatar || '').trim() || activeHook?.avatarUrl || '',
+                          name: senderDisplayName,
+                          avatar: senderAvatar,
                         }
                       : null
                   }
@@ -2119,18 +1989,857 @@ export function LayoutEditor({ navigation }) {
             ) : null}
 
             {mode === 'Normal' ? (
-              <LayoutEditorWindow
-                mode={type}
-                f={f}
-                setF={setF}
-                files={effectiveFiles}
-                autoSplit={splitting}
-              />
+              <View>
+                {/* 1. From: Sender Card (Bots & Webhooks) */}
+                <View style={{ marginBottom: 10, opacity: editing ? 0.55 : 1 }}>
+                  <Pressable
+                    disabled={!!editing}
+                    onPress={() => setPickerModal('from')}
+                    style={{
+                      minHeight: BTN_HEIGHT,
+                      borderRadius: 12,
+                      backgroundColor: c.card,
+                      borderWidth: 1,
+                      borderColor:
+                        !editing && (activeBot || activeHook) ? c.accent : c.border,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                    }}
+                  >
+                    <Text style={[s.smallMedium, { color: c.muted, width: 38 }]}>From</Text>
+                    <AvatarBadge
+                      uri={senderAvatar}
+                      fallback={senderDisplayName}
+                      icon={
+                        isWebhookSender
+                          ? 'link'
+                          : activeBot
+                          ? 'cpu'
+                          : 'user'
+                      }
+                      size={28}
+                      accent={!!(activeBot || activeHook)}
+                    />
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          s.medium,
+                          { color: activeBot || activeHook || editing ? c.text : c.muted },
+                        ]}
+                      >
+                        {senderDisplayName}
+                      </Text>
+                    </View>
+                    {senderBadge ? (
+                      <View
+                        style={{
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 6,
+                          backgroundColor: '#19292D',
+                          borderWidth: 1,
+                          borderColor: c.border,
+                        }}
+                      >
+                        <Text style={[s.smallMedium, { color: c.accent }]}>{senderBadge}</Text>
+                      </View>
+                    ) : null}
+                    <Feather
+                      name={editing ? 'lock' : 'chevron-down'}
+                      size={15}
+                      color={c.muted}
+                    />
+                  </Pressable>
+
+                  {/* Webhook Per-Message Username / Avatar Overrides */}
+                  {isWebhookSender && !editing ? (
+                    <View style={{ marginTop: 6 }}>
+                      <Pressable
+                        onPress={() => {
+                          easeLayout();
+                          setHookOverridesOpen((v) => !v);
+                        }}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingHorizontal: 12,
+                          paddingVertical: 7,
+                          borderRadius: 9,
+                          backgroundColor: c.cardAlt,
+                          borderWidth: 1,
+                          borderColor:
+                            hookOverridesOpen ||
+                            (f.username || '').trim() ||
+                            (f.avatar || '').trim()
+                              ? c.accent
+                              : c.border,
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Feather name="sliders" size={13} color={c.accent} />
+                          <Text style={s.smallMedium}>
+                            {(f.username || '').trim()
+                              ? `Posting as "${f.username.trim()}"`
+                              : 'Customize webhook name & avatar'}
+                          </Text>
+                        </View>
+                        <Feather
+                          name={hookOverridesOpen ? 'chevron-up' : 'chevron-down'}
+                          size={14}
+                          color={c.muted}
+                        />
+                      </Pressable>
+
+                      {hookOverridesOpen ? (
+                        <View style={[s.card, { marginTop: 6, marginBottom: 0 }]}>
+                          <Field
+                            label="Webhook username (optional)"
+                            value={f.username || ''}
+                            onChangeText={(v) => setF((old) => ({ ...old, username: v }))}
+                            maxLength={80}
+                            placeholder={
+                              activeHook?.discordName ||
+                              activeHook?.name ||
+                              'Default webhook name'
+                            }
+                          />
+                          <Field
+                            label="Webhook avatar URL (optional)"
+                            value={f.avatar || ''}
+                            onChangeText={(v) => setF((old) => ({ ...old, avatar: v }))}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            placeholder={
+                              activeHook?.avatarUrl
+                                ? 'Using webhook Discord avatar'
+                                : 'https://...'
+                            }
+                          />
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+
+                {/* 2. To: Cascading Destination Card (Server > Channel > Thread) */}
+                <View
+                  style={[
+                    s.card,
+                    {
+                      padding: 12,
+                      marginBottom: 10,
+                      opacity: editing ? 0.55 : 1,
+                      borderColor:
+                        !editing && (channel || activeHook) ? c.accent : c.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={[s.smallMedium, { color: c.muted }]}>
+                      {isWebhookSender ? 'To (Webhook Destination)' : 'To (Server › Channel › Thread)'}
+                    </Text>
+                    {editing ? <Feather name="lock" size={13} color={c.muted} /> : null}
+                  </View>
+
+                  {isWebhookSender ? (
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <View
+                        style={{
+                          flex: 1.2,
+                          minHeight: 40,
+                          borderRadius: 9,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: c.border,
+                          paddingHorizontal: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <Feather name="hash" size={14} color={c.accent} />
+                        <Text numberOfLines={1} style={[s.text, { flex: 1 }]}>
+                          {selectedChannelLabel}
+                        </Text>
+                      </View>
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('thread')}
+                        style={{
+                          flex: 1,
+                          minHeight: 40,
+                          borderRadius: 9,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor:
+                            f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
+                          paddingHorizontal: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            s.smallMedium,
+                            {
+                              flex: 1,
+                              color:
+                                f.threadId || (f.threadName || '').trim()
+                                  ? c.text
+                                  : c.muted,
+                            },
+                          ]}
+                        >
+                          {selectedThreadLabel}
+                        </Text>
+                        <Feather name="chevron-down" size={14} color={c.muted} />
+                      </Pressable>
+                    </View>
+                  ) : (
+                    <View style={{ gap: 8 }}>
+                      {/* Server Selector */}
+                      <Pressable
+                        disabled={!!editing}
+                        onPress={() => setPickerModal('server')}
+                        style={{
+                          minHeight: 40,
+                          borderRadius: 9,
+                          backgroundColor: c.bg,
+                          borderWidth: 1,
+                          borderColor: activeGuildId ? c.accent : c.border,
+                          paddingHorizontal: 10,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        <Feather name="server" size={14} color={activeGuildId ? c.accent : c.muted} />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            s.text,
+                            { flex: 1, color: activeGuildId ? c.text : c.muted },
+                          ]}
+                        >
+                          {selectedServerLabel}
+                        </Text>
+                        <Feather name="chevron-down" size={14} color={c.muted} />
+                      </Pressable>
+
+                      {/* Channel + Thread Row */}
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Pressable
+                          disabled={!!editing}
+                          onPress={() => setPickerModal('channel')}
+                          style={{
+                            flex: 1.25,
+                            minHeight: 40,
+                            borderRadius: 9,
+                            backgroundColor: c.bg,
+                            borderWidth: 1,
+                            borderColor: channel ? c.accent : c.border,
+                            paddingHorizontal: 10,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <Feather name="hash" size={14} color={channel ? c.accent : c.muted} />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              s.text,
+                              { flex: 1, color: channel ? c.text : c.muted },
+                            ]}
+                          >
+                            {selectedChannelLabel}
+                          </Text>
+                          <Feather name="chevron-down" size={14} color={c.muted} />
+                        </Pressable>
+
+                        <Pressable
+                          disabled={!!editing}
+                          onPress={() => setPickerModal('thread')}
+                          style={{
+                            flex: 0.95,
+                            minHeight: 40,
+                            borderRadius: 9,
+                            backgroundColor: c.bg,
+                            borderWidth: 1,
+                            borderColor:
+                              f.threadId || (f.threadName || '').trim() ? c.accent : c.border,
+                            paddingHorizontal: 10,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                          }}
+                        >
+                          <Feather
+                            name="corner-down-right"
+                            size={14}
+                            color={
+                              f.threadId || (f.threadName || '').trim() ? c.accent : c.muted
+                            }
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              s.smallMedium,
+                              {
+                                flex: 1,
+                                color:
+                                  f.threadId || (f.threadName || '').trim()
+                                    ? c.text
+                                    : c.muted,
+                              },
+                            ]}
+                          >
+                            {selectedThreadLabel}
+                          </Text>
+                          <Feather name="chevron-down" size={14} color={c.muted} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
+                </View>
+
+                {/* 3. Message Card + Docked 1-Row Swipeable Tool Strip (Plain & Embed modes) */}
+                {type !== 'Components' ? (
+                  <View
+                    style={{
+                      backgroundColor: c.card,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      marginBottom: 10,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        paddingHorizontal: 12,
+                        paddingTop: 10,
+                        paddingBottom: 4,
+                      }}
+                    >
+                      <Text style={[s.smallMedium, { color: c.muted }]}>
+                        {type === 'Embed' ? 'Message above embed' : 'Message'}
+                      </Text>
+                      <Text
+                        style={[
+                          s.smallMedium,
+                          { color: overCharLimit ? '#FF9E9E' : c.muted },
+                        ]}
+                      >
+                        {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
+                        {splitting
+                          ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
+                          : ''}
+                      </Text>
+                    </View>
+
+                    <SuggestTextInput
+                      inputRef={msgInputRef}
+                      allowTime
+                      value={mainText}
+                      onChangeText={setMainText}
+                      onSelectionChange={(e) => {
+                        const sel = e?.nativeEvent?.selection;
+                        if (sel) selectionRef.current = sel;
+                      }}
+                      multiline
+                      textAlignVertical="top"
+                      placeholder="Write a message..."
+                      placeholderTextColor={c.muted}
+                      style={{
+                        fontFamily: FONT.regular,
+                        fontSize: SIZE.body,
+                        color: c.text,
+                        paddingHorizontal: 12,
+                        paddingTop: 4,
+                        paddingBottom: 10,
+                        minHeight: 112,
+                      }}
+                    />
+
+                    {/* 1-Row Swipeable Formatting & Insert Toolbar */}
+                    <View
+                      style={{
+                        borderTopWidth: 1,
+                        borderColor: c.border,
+                        backgroundColor: c.bg,
+                        paddingVertical: 6,
+                      }}
+                    >
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        keyboardShouldPersistTaps="always"
+                        contentContainerStyle={{
+                          paddingHorizontal: 8,
+                          gap: 4,
+                          alignItems: 'center',
+                        }}
+                      >
+                        {toolbarItems.map((tool) =>
+                          tool.divider ? (
+                            <View
+                              key={tool.key}
+                              style={{
+                                width: 1,
+                                height: 18,
+                                backgroundColor: c.border,
+                                marginHorizontal: 4,
+                              }}
+                            />
+                          ) : (
+                            <Pressable
+                              key={tool.key}
+                              onPress={tool.onPress}
+                              style={({ pressed }) => ({
+                                minWidth: 34,
+                                height: 32,
+                                paddingHorizontal: 8,
+                                borderRadius: 8,
+                                backgroundColor: pressed ? '#19292D' : c.card,
+                                borderWidth: 1,
+                                borderColor: pressed ? c.accent : c.border,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              })}
+                            >
+                              {tool.icon ? (
+                                <Feather name={tool.icon} size={15} color={c.text} />
+                              ) : (
+                                <Text
+                                  style={{
+                                    fontFamily: tool.bold ? FONT.medium : FONT.regular,
+                                    fontWeight: tool.bold ? '700' : '400',
+                                    fontStyle: tool.italic ? 'italic' : 'normal',
+                                    textDecorationLine: tool.underline ? 'underline' : 'none',
+                                    fontSize: 13,
+                                    color: c.text,
+                                  }}
+                                >
+                                  {tool.label}
+                                </Text>
+                              )}
+                            </Pressable>
+                          )
+                        )}
+                      </ScrollView>
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* 4. 3 Modular Action Pills: + Embed | + Components | + Attach */}
+                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={embedLocked}
+                    onPress={() => selectComposeType(type === 'Embed' ? 'Plain' : 'Embed')}
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 42,
+                        paddingHorizontal: 10,
+                        justifyContent: 'center',
+                        gap: 6,
+                      },
+                      type === 'Embed' && s.tileActive,
+                      embedLocked && s.tileDisabled,
+                    ]}
+                  >
+                    <Feather
+                      name={type === 'Embed' ? 'check' : 'plus'}
+                      size={14}
+                      color={type === 'Embed' ? c.accent : c.muted}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: type === 'Embed' ? c.accent : c.text },
+                      ]}
+                    >
+                      Embed
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={componentsLocked}
+                    onPress={() =>
+                      selectComposeType(type === 'Components' ? 'Plain' : 'Components')
+                    }
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 42,
+                        paddingHorizontal: 10,
+                        justifyContent: 'center',
+                        gap: 6,
+                      },
+                      type === 'Components' && s.tileActive,
+                      componentsLocked && s.tileDisabled,
+                    ]}
+                  >
+                    <Feather
+                      name={type === 'Components' ? 'check' : 'plus'}
+                      size={14}
+                      color={type === 'Components' ? c.accent : c.muted}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: type === 'Components' ? c.accent : c.text },
+                      ]}
+                    >
+                      Components
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    onPress={() => {
+                      if (files.length === 0) {
+                        setAttachSheetOpen(true);
+                      } else {
+                        easeLayout();
+                        setAttachmentsOpen((v) => !v);
+                      }
+                    }}
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 42,
+                        paddingHorizontal: 10,
+                        justifyContent: 'center',
+                        gap: 6,
+                      },
+                      files.length > 0 && s.tileActive,
+                    ]}
+                  >
+                    <Feather
+                      name="paperclip"
+                      size={14}
+                      color={files.length > 0 ? c.accent : c.muted}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: files.length > 0 ? c.accent : c.text },
+                      ]}
+                    >
+                      {files.length > 0 ? `Attach (${files.length})` : 'Attach'}
+                    </Text>
+                  </PressScale>
+                </View>
+
+                {/* 5A. Modular Attachments Card (visible when files attached or opened) */}
+                {showAttachmentsCard ? (
+                  <View style={[s.card, { marginBottom: 10 }]}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Text style={s.medium}>Attachments ({files.length}/10)</Text>
+                      <View style={{ flexDirection: 'row', gap: 6 }}>
+                        <Button
+                          compact
+                          quiet
+                          icon="image"
+                          title="Photos"
+                          disabled={files.length >= 10}
+                          onPress={pickPhotos}
+                          style={{ paddingHorizontal: 10 }}
+                        />
+                        <Button
+                          compact
+                          quiet
+                          icon="file"
+                          title="Files"
+                          disabled={files.length >= 10}
+                          onPress={pickFiles}
+                          style={{ paddingHorizontal: 10 }}
+                        />
+                      </View>
+                    </View>
+
+                    {files.length === 0 ? (
+                      <Text style={[s.muted, { marginBottom: 0 }]}>
+                        No files attached yet.
+                      </Text>
+                    ) : (
+                      files.map((file) => (
+                        <View
+                          key={file.id}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            paddingVertical: 7,
+                            borderTopWidth: 1,
+                            borderColor: c.border,
+                          }}
+                        >
+                          <Feather
+                            name={file.isImage ? 'image' : 'file'}
+                            size={15}
+                            color={file.spoiler ? c.accent : c.muted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[s.text, { flex: 1 }]}
+                          >
+                            {file.name}
+                          </Text>
+                          {file.isImage ? (
+                            <Pressable
+                              onPress={() => toggleFileSpoiler(file.id)}
+                              style={{
+                                paddingHorizontal: 8,
+                                paddingVertical: 4,
+                                borderRadius: 7,
+                                backgroundColor: file.spoiler ? '#19292D' : c.bg,
+                                borderWidth: 1,
+                                borderColor: file.spoiler ? c.accent : c.border,
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  s.smallMedium,
+                                  { color: file.spoiler ? c.accent : c.muted },
+                                ]}
+                              >
+                                Spoiler
+                              </Text>
+                            </Pressable>
+                          ) : null}
+                          <Pressable
+                            onPress={() => removeFile(file.id)}
+                            hitSlop={8}
+                            style={{ padding: 4 }}
+                          >
+                            <Feather name="x" size={16} color={c.danger} />
+                          </Pressable>
+                        </View>
+                      ))
+                    )}
+                  </View>
+                ) : null}
+
+                {/* 5B. Inline Embeds Editor (when Embed mode active) */}
+                {type === 'Embed' ? (
+                  <View style={{ marginBottom: 10 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Text style={s.medium}>Embeds</Text>
+                      <Pressable
+                        onPress={() => selectComposeType('Plain')}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 8,
+                          paddingVertical: 4,
+                          borderRadius: 7,
+                          backgroundColor: c.dangerBg,
+                        }}
+                      >
+                        <Feather name="x" size={13} color="#FF9E9E" />
+                        <Text style={[s.smallMedium, { color: '#FF9E9E' }]}>Remove</Text>
+                      </Pressable>
+                    </View>
+                    <Embeds
+                      embeds={f.embeds || []}
+                      onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
+                      files={effectiveFiles}
+                      autoSplit={splitting}
+                    />
+                  </View>
+                ) : null}
+
+                {/* 5C. Inline Components V2 Editor (when Components mode active) */}
+                {type === 'Components' ? (
+                  <View style={{ marginBottom: 10 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <Text style={s.medium}>Components V2</Text>
+                      {!componentsLocked && !isEditingV2 ? (
+                        <Pressable
+                          onPress={() => selectComposeType('Plain')}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            paddingHorizontal: 8,
+                            paddingVertical: 4,
+                            borderRadius: 7,
+                            backgroundColor: c.dangerBg,
+                          }}
+                        >
+                          <Feather name="x" size={13} color="#FF9E9E" />
+                          <Text style={[s.smallMedium, { color: '#FF9E9E' }]}>Remove</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    <Blocks
+                      blocks={f.blocks || []}
+                      onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
+                      files={effectiveFiles}
+                      autoSplit={splitting}
+                    />
+                  </View>
+                ) : null}
+
+                {/* 6. 1-Row Delivery Flags Strip */}
+                <View style={{ flexDirection: 'row', gap: 6, marginBottom: 8 }}>
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    onPress={() => setMentions((v) => !v)}
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 38,
+                        paddingHorizontal: 6,
+                        justifyContent: 'center',
+                      },
+                      mentions && s.tileActive,
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: mentions ? c.accent : c.muted },
+                      ]}
+                    >
+                      Mentions
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={splitLocked}
+                    onPress={() => setSplitEnabled((v) => !v)}
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 38,
+                        paddingHorizontal: 6,
+                        justifyContent: 'center',
+                      },
+                      splitting && s.tileActive,
+                      splitLocked && s.tileDisabled,
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: splitting ? c.accent : c.muted },
+                      ]}
+                    >
+                      Auto-Split
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={silentLocked}
+                    onPress={() => setF((old) => ({ ...old, silent: !old.silent }))}
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 38,
+                        paddingHorizontal: 6,
+                        justifyContent: 'center',
+                      },
+                      f.silent && s.tileActive,
+                      silentLocked && s.tileDisabled,
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: f.silent ? c.accent : c.muted },
+                      ]}
+                    >
+                      Silent
+                    </Text>
+                  </PressScale>
+
+                  <PressScale
+                    containerStyle={{ flex: 1 }}
+                    disabled={noPreviewLocked}
+                    onPress={() => setF((old) => ({ ...old, noPreview: !old.noPreview }))}
+                    style={[
+                      s.tile,
+                      {
+                        minHeight: 38,
+                        paddingHorizontal: 6,
+                        justifyContent: 'center',
+                      },
+                      !noPreviewLocked && f.noPreview && s.tileActive,
+                      noPreviewLocked && s.tileDisabled,
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.smallMedium,
+                        { color: !noPreviewLocked && f.noPreview ? c.accent : c.muted },
+                      ]}
+                    >
+                      No Preview
+                    </Text>
+                  </PressScale>
+                </View>
+              </View>
             ) : null}
           </SlideView>
         </ComposeScrollArea>
 
-        <ComposeBottomBar mode={mode} />
+        <ComposeBottomBar />
         <SuggestionsPopup />
       </View>
     </SuggestionsProvider>
@@ -2146,15 +2855,17 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
     return init;
   });
 
+  const [botNickname, setBotNickname] = useState('');
+  const [botTokenDraft, setBotTokenDraft] = useState('');
+  const [addingBot, setAddingBot] = useState(false);
+  const [syncingBotId, setSyncingBotId] = useState('');
+  const [botCacheStats, setBotCacheStats] = useState({});
+
   const [hookName, setHookName] = useState('');
   const [hookUrl, setHookUrl] = useState('');
   const [addingHook, setAddingHook] = useState(false);
 
-  const [refreshingCache, setRefreshingCache] = useState(false);
-  const [cacheStats, setCacheStats] = useState(null);
-
   const isDirty = useMemo(() => JSON.stringify(d) !== initialJsonRef.current, [d]);
-  const bot = (d.token || '').trim().split('.')[0];
 
   useEffect(() => {
     onDirtyChange?.(isDirty);
@@ -2197,60 +2908,137 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
   };
 
   useEffect(() => {
-    if (!bot) {
-      setCacheStats(null);
-      return;
-    }
-    Cache.getItem('channels')
-      .then((v) => {
-        const saved = v && JSON.parse(v);
-        if (saved && saved.bot === bot) {
-          setCacheStats({
-            channels: (saved.list || []).length,
-            roles: (saved.roles || []).length,
-            emojis: (saved.emojis || []).length,
-            members: (saved.members || []).length,
-            time: saved.time || null,
-          });
-        } else {
-          setCacheStats(null);
-        }
-      })
-      .catch(() => {});
-  }, [bot]);
+    let cancelled = false;
+    (async () => {
+      const nextStats = {};
+      for (const b of d.bots || []) {
+        const prefix = botPrefix(b.token);
+        if (!prefix) continue;
+        try {
+          let raw = await Cache.getItem(botCacheKey(b.token));
+          if (!raw) {
+            const legacy = await Cache.getItem('channels');
+            if (legacy) {
+              const p = JSON.parse(legacy);
+              if (p?.bot === prefix) raw = legacy;
+            }
+          }
+          if (raw) {
+            const saved = JSON.parse(raw);
+            const guildIds = new Set((saved.list || []).map((x) => x.guildId).filter(Boolean));
+            nextStats[b.id] = {
+              servers: guildIds.size,
+              channels: (saved.list || []).length,
+            };
+          }
+        } catch {}
+      }
+      if (!cancelled) setBotCacheStats(nextStats);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [d.bots]);
 
-  const refreshAllCache = async () => {
-    if (!(d.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Enter your bot token first.');
+  const addBot = async () => {
+    const cleanToken = botTokenDraft.trim();
+    if (!cleanToken) {
+      Alert.alert('Bot token needed', 'Paste a Discord bot token first.');
       return;
     }
-    setRefreshingCache(true);
+    if ((d.bots || []).some((b) => (b.token || '').trim() === cleanToken)) {
+      Alert.alert('Already added', 'This bot token is already in your list.');
+      return;
+    }
+    setAddingBot(true);
     try {
-      const res = await fetchServerData(d.token);
+      const info = await verifyBotToken(cleanToken);
+      const discordName = info?.username || '';
+      const resolvedName =
+        botNickname.trim() || info?.global_name || discordName || 'Discord Bot';
+      const avatarUrl = botAvatarUrl(info);
+      const newId = info?.id ? `${info.id}-${Date.now()}` : `${Date.now()}`;
+      const newBot = {
+        id: newId,
+        name: resolvedName,
+        discordName,
+        avatarUrl,
+        token: cleanToken,
+      };
+      easeLayout();
+      const nextBots = [...(d.bots || []), newBot];
+      const nextDefault = d.defaultSender || { kind: 'bot', id: newId };
+      setD({
+        ...d,
+        bots: nextBots,
+        token: nextBots[0]?.token || '',
+        defaultSender: nextDefault,
+      });
+      setBotNickname('');
+      setBotTokenDraft('');
+    } catch (e) {
+      Alert.alert('Invalid bot token', e.message);
+    } finally {
+      setAddingBot(false);
+    }
+  };
+
+  const removeBot = (id) => {
+    easeLayout();
+    const nextBots = (d.bots || []).filter((b) => b.id !== id);
+    let nextDefault = d.defaultSender;
+    if (nextDefault?.kind === 'bot' && nextDefault.id === id) {
+      nextDefault = nextBots[0]
+        ? { kind: 'bot', id: nextBots[0].id }
+        : (d.webhooks || [])[0]
+        ? { kind: 'webhook', id: d.webhooks[0].id }
+        : null;
+    }
+    setD({
+      ...d,
+      bots: nextBots,
+      token: nextBots[0]?.token || '',
+      defaultSender: nextDefault,
+    });
+  };
+
+  const syncBotCache = async (botItem) => {
+    if (!botItem?.token) return;
+    setSyncingBotId(botItem.id);
+    try {
+      const res = await fetchServerData(botItem.token);
+      const prefix = botPrefix(botItem.token);
       const payload = {
-        bot,
+        bot: prefix,
         list: res.list,
         roles: res.roles,
         members: res.members,
         emojis: res.emojis,
         time: Date.now(),
       };
-      await Cache.setItem('channels', JSON.stringify(payload));
-      setCacheStats({
-        channels: res.list.length,
-        roles: res.roles.length,
-        emojis: res.emojis.length,
-        members: res.members.length,
-        time: payload.time,
-      });
+      await Cache.setItem(botCacheKey(botItem.token), JSON.stringify(payload));
+      if (
+        (d.defaultSender?.kind === 'bot' && d.defaultSender.id === botItem.id) ||
+        d.bots?.[0]?.id === botItem.id
+      ) {
+        await Cache.setItem('channels', JSON.stringify(payload));
+      }
+      const guildIds = new Set((res.list || []).map((x) => x.guildId).filter(Boolean));
+      setBotCacheStats((prev) => ({
+        ...prev,
+        [botItem.id]: {
+          servers: guildIds.size,
+          channels: res.list.length,
+        },
+      }));
       Alert.alert(
         'Server Data Synced',
-        `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.emojis.length} emojis, and ${res.members.length} members.`
+        `Synced ${guildIds.size} ${guildIds.size === 1 ? 'server' : 'servers'} (${res.list.length} channels/threads, ${res.roles.length} roles, ${res.emojis.length} emojis).`
       );
     } catch (e) {
       Alert.alert('Sync Failed', e.message);
     } finally {
-      setRefreshingCache(false);
+      setSyncingBotId('');
     }
   };
 
@@ -2276,10 +3064,11 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
       discordName = info?.name || '';
     } catch {}
     easeLayout();
+    const newId = `${Date.now()}`;
     const nextHooks = [
       ...(d.webhooks || []),
       {
-        id: `${Date.now()}`,
+        id: newId,
         name: label,
         url: cleanUrl,
         channelId,
@@ -2287,7 +3076,13 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
         discordName,
       },
     ];
-    setD({ ...d, webhooks: nextHooks, webhook: nextHooks[0]?.url || '' });
+    const nextDefault = d.defaultSender || { kind: 'webhook', id: newId };
+    setD({
+      ...d,
+      webhooks: nextHooks,
+      webhook: nextHooks[0]?.url || '',
+      defaultSender: nextDefault,
+    });
     setHookName('');
     setHookUrl('');
     setAddingHook(false);
@@ -2296,7 +3091,20 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
   const removeWebhook = (id) => {
     easeLayout();
     const nextHooks = (d.webhooks || []).filter((h) => h.id !== id);
-    setD({ ...d, webhooks: nextHooks, webhook: nextHooks[0]?.url || '' });
+    let nextDefault = d.defaultSender;
+    if (nextDefault?.kind === 'webhook' && nextDefault.id === id) {
+      nextDefault = (d.bots || [])[0]
+        ? { kind: 'bot', id: d.bots[0].id }
+        : nextHooks[0]
+        ? { kind: 'webhook', id: nextHooks[0].id }
+        : null;
+    }
+    setD({
+      ...d,
+      webhooks: nextHooks,
+      webhook: nextHooks[0]?.url || '',
+      defaultSender: nextDefault,
+    });
   };
 
   const handleSave = async () => {
@@ -2342,28 +3150,133 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        <Field
-          label="Bot token"
-          value={d.token || ''}
-          onChangeText={(v) => setD({ ...d, token: v.trim() })}
-          secureTextEntry
-          placeholder="Paste Discord bot token"
-        />
-        <Button
-          quiet
-          icon="refresh-cw"
-          title={refreshingCache ? 'Syncing…' : 'Sync server data'}
-          disabled={refreshingCache || !(d.token || '').trim()}
-          onPress={refreshAllCache}
-        />
-        {cacheStats ? (
-          <Text style={[s.muted, { marginTop: 8, marginBottom: 0 }]}>
-            {cacheStats.channels} channels · {cacheStats.roles} roles · {cacheStats.emojis} emojis ·{' '}
-            {cacheStats.members} members
-          </Text>
-        ) : null}
+        {/* Bots Section */}
+        <Text style={[s.medium, { marginBottom: 8 }]}>Discord Bots</Text>
+        <View style={s.card}>
+          <Field
+            label="Bot token"
+            value={botTokenDraft}
+            onChangeText={setBotTokenDraft}
+            secureTextEntry
+            placeholder="Paste Discord bot token"
+          />
+          <Field
+            label="Nickname (optional)"
+            value={botNickname}
+            onChangeText={setBotNickname}
+            placeholder="Auto-fills from Discord if blank"
+          />
+          <Button
+            quiet
+            icon="plus"
+            title={addingBot ? 'Verifying bot…' : 'Add bot'}
+            disabled={addingBot}
+            onPress={addBot}
+          />
 
-        <View style={{ marginTop: 20 }}>
+          {(d.bots || []).map((b) => {
+            const isDef = d.defaultSender?.kind === 'bot' && d.defaultSender.id === b.id;
+            const stats = botCacheStats[b.id];
+            const isSyncing = syncingBotId === b.id;
+            return (
+              <View
+                key={b.id}
+                style={{
+                  marginTop: 10,
+                  paddingTop: 10,
+                  borderTopWidth: 1,
+                  borderColor: c.border,
+                  gap: 8,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <AvatarBadge
+                    uri={b.avatarUrl}
+                    fallback={b.name}
+                    icon="cpu"
+                    size={34}
+                    accent={isDef}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text numberOfLines={1} style={s.medium}>
+                      {b.name}
+                    </Text>
+                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                      {[
+                        b.discordName ? `@${b.discordName}` : null,
+                        stats ? `${stats.servers} srv · ${stats.channels} ch` : 'Not synced yet',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => removeBot(b.id)}
+                    hitSlop={8}
+                    style={{ padding: 6 }}
+                  >
+                    <Feather name="trash-2" size={16} color={c.danger} />
+                  </Pressable>
+                </View>
+
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    onPress={() =>
+                      setD({ ...d, defaultSender: { kind: 'bot', id: b.id }, token: b.token })
+                    }
+                    style={{
+                      flex: 1,
+                      height: 34,
+                      borderRadius: 8,
+                      backgroundColor: isDef ? '#19292D' : c.bg,
+                      borderWidth: 1,
+                      borderColor: isDef ? c.accent : c.border,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Feather
+                      name={isDef ? 'check-circle' : 'circle'}
+                      size={13}
+                      color={isDef ? c.accent : c.muted}
+                    />
+                    <Text style={[s.smallMedium, { color: isDef ? c.accent : c.text }]}>
+                      {isDef ? 'Default' : 'Set default'}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    disabled={isSyncing}
+                    onPress={() => syncBotCache(b)}
+                    style={{
+                      flex: 1,
+                      height: 34,
+                      borderRadius: 8,
+                      backgroundColor: c.bg,
+                      borderWidth: 1,
+                      borderColor: c.border,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <Feather name="refresh-cw" size={13} color={c.accent} />
+                    <Text style={s.smallMedium}>
+                      {isSyncing ? 'Syncing…' : 'Sync servers'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+
+        {/* Webhooks Section */}
+        <Text style={[s.medium, { marginBottom: 8 }]}>Webhooks</Text>
+        <View style={s.card}>
           <Field
             label="Webhook name"
             value={hookName}
@@ -2383,18 +3296,73 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
             disabled={addingHook}
             onPress={addWebhook}
           />
-          {(d.webhooks || []).map((h) => (
-            <View key={h.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
-              <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>{h.name}</Text>
-              <Pressable onPress={() => removeWebhook(h.id)} hitSlop={8} style={{ padding: 6 }}>
-                <Feather name="trash-2" size={16} color={c.danger} />
-              </Pressable>
-            </View>
-          ))}
+          {(d.webhooks || []).map((h) => {
+            const isDef = d.defaultSender?.kind === 'webhook' && d.defaultSender.id === h.id;
+            return (
+              <View
+                key={h.id}
+                style={{
+                  marginTop: 10,
+                  paddingTop: 10,
+                  borderTopWidth: 1,
+                  borderColor: c.border,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                }}
+              >
+                <AvatarBadge
+                  uri={h.avatarUrl}
+                  fallback={h.name}
+                  icon="link"
+                  size={32}
+                  accent={isDef}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={s.medium}>
+                    {h.name}
+                  </Text>
+                  {h.discordName && h.discordName !== h.name ? (
+                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                      {h.discordName}
+                    </Text>
+                  ) : null}
+                </View>
+                <Pressable
+                  onPress={() => setD({ ...d, defaultSender: { kind: 'webhook', id: h.id } })}
+                  style={{
+                    height: 30,
+                    paddingHorizontal: 10,
+                    borderRadius: 8,
+                    backgroundColor: isDef ? '#19292D' : c.bg,
+                    borderWidth: 1,
+                    borderColor: isDef ? c.accent : c.border,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={[s.smallMedium, { color: isDef ? c.accent : c.text }]}>
+                    {isDef ? 'Default' : 'Set default'}
+                  </Text>
+                </Pressable>
+                <Pressable onPress={() => removeWebhook(h.id)} hitSlop={8} style={{ padding: 6 }}>
+                  <Feather name="trash-2" size={16} color={c.danger} />
+                </Pressable>
+              </View>
+            );
+          })}
         </View>
 
-        <View style={{ marginTop: 12, marginBottom: 16 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
+        {/* Preferences Section */}
+        <View style={{ marginTop: 4, marginBottom: 16 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingVertical: 8,
+            }}
+          >
             <Text style={s.text}>Typing suggestions</Text>
             <Switch
               value={d.suggestionsEnabled !== false}
@@ -2402,7 +3370,14 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
               trackColor={{ true: c.accent }}
             />
           </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingVertical: 8,
+            }}
+          >
             <Text style={s.text}>Compress photos</Text>
             <Switch
               value={d.compressPhotos !== false}

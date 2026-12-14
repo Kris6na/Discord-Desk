@@ -420,6 +420,14 @@ function useSuggestFieldBindings({
     });
   };
 
+  useEffect(() => {
+    if (!focusedRef.current) return;
+    if (cursorRef.current > shown.length) {
+      cursorRef.current = shown.length;
+    }
+    sync(shown, cursorRef.current);
+  }, [shown]);
+
   // Styled pieces of the text, rendered as the TextInput's children
   const parts = [];
   let at = 0;
@@ -485,6 +493,7 @@ export function SuggestTextInput({
   onBlur,
   onSelectionChange,
   allowTime = false,
+  inputRef: externalRef,
   ...rest
 }) {
   const inputRef = useRef(null);
@@ -500,7 +509,11 @@ export function SuggestTextInput({
 
   return (
     <TextInput
-      ref={inputRef}
+      ref={(node) => {
+        inputRef.current = node;
+        if (typeof externalRef === 'function') externalRef(node);
+        else if (externalRef && typeof externalRef === 'object') externalRef.current = node;
+      }}
       onChangeText={bindings.onChangeText}
       onFocus={(e) => {
         focusScroll?.registerFocus(inputRef.current);

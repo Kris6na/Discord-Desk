@@ -1,8 +1,27 @@
 import { useState } from 'react';
-import { View, Text, Pressable, ScrollView, TextInput } from 'react-native';
+import { View, Text, Pressable, ScrollView, TextInput, Image } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, CenterModal, FocusScrollView, s, c, BTN_HEIGHT } from './ui';
+import { Button, CenterModal, FocusScrollView, s, c, FONT, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
+
+export function getBots(cfg) {
+  if (!cfg) return [];
+  if (Array.isArray(cfg.bots) && cfg.bots.length) {
+    return cfg.bots.filter((b) => b && (b.token || '').trim());
+  }
+  if ((cfg.token || '').trim()) {
+    return [
+      {
+        id: 'legacy-bot-1',
+        name: 'Default Bot',
+        discordName: '',
+        avatarUrl: '',
+        token: cfg.token.trim(),
+      },
+    ];
+  }
+  return [];
+}
 
 export function getWebhooks(cfg) {
   if (!cfg) return [];
@@ -13,6 +32,24 @@ export function getWebhooks(cfg) {
     return [{ id: 'legacy-1', name: 'Default Webhook', url: cfg.webhook, channelId: '' }];
   }
   return [];
+}
+
+export function getDefaultSender(cfg) {
+  const bots = getBots(cfg);
+  const hooks = getWebhooks(cfg);
+  const pref = cfg?.defaultSender;
+  if (pref && pref.kind === 'bot' && bots.some((b) => b.id === pref.id)) {
+    return { kind: 'bot', id: pref.id };
+  }
+  if (pref && pref.kind === 'webhook' && hooks.some((h) => h.id === pref.id)) {
+    return { kind: 'webhook', id: pref.id };
+  }
+  if (cfg?.defaultUseWebhook && hooks.length) {
+    return { kind: 'webhook', id: hooks[0].id };
+  }
+  if (bots.length) return { kind: 'bot', id: bots[0].id };
+  if (hooks.length) return { kind: 'webhook', id: hooks[0].id };
+  return null;
 }
 
 export function channelDisplay(list, id) {
@@ -43,10 +80,14 @@ export function SearchablePickerModal({
         (it) =>
           (it.name || '').toLowerCase().includes(q) ||
           (it.label || '').toLowerCase().includes(q) ||
-          (it.guild || '').toLowerCase().includes(q)
+          (it.guild || '').toLowerCase().includes(q) ||
+          (it.subtitle || '').toLowerCase().includes(q) ||
+          (it.group || '').toLowerCase().includes(q)
       )
     : items || [];
   const noneActive = !selectedId && !actionActive;
+
+  let lastGroup = null;
 
   return (
     <CenterModal visible={visible} onClose={onClose} padding={18}>
@@ -153,41 +194,103 @@ export function SearchablePickerModal({
           ) : (
             filtered.map((item) => {
               const active = item.id === selectedId;
+              const showGroup = item.group && item.group !== lastGroup;
+              if (item.group) lastGroup = item.group;
+              const validAvatar =
+                typeof item.avatarUrl === 'string' && /^https?:\/\/\S+$/.test(item.avatarUrl);
               return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => {
-                    setQuery('');
-                    onSelect(item.id);
-                    onClose();
-                  }}
-                  style={{
-                    minHeight: BTN_HEIGHT,
-                    borderRadius: 10,
-                    paddingHorizontal: 12,
-                    paddingVertical: 8,
-                    marginBottom: 6,
-                    backgroundColor: active ? '#19292D' : c.bg,
-                    borderWidth: 1,
-                    borderColor: active ? c.accent : c.border,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={s.medium}>
-                      {item.name}
+                <View key={item.id}>
+                  {showGroup ? (
+                    <Text
+                      style={[
+                        s.smallMedium,
+                        {
+                          color: c.muted,
+                          textTransform: 'uppercase',
+                          letterSpacing: 0.6,
+                          marginTop: 6,
+                          marginBottom: 6,
+                        },
+                      ]}
+                    >
+                      {item.group}
                     </Text>
-                    {item.subtitle ? (
-                      <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
-                        {item.subtitle}
-                      </Text>
+                  ) : null}
+                  <Pressable
+                    onPress={() => {
+                      setQuery('');
+                      onSelect(item.id);
+                      onClose();
+                    }}
+                    style={{
+                      minHeight: BTN_HEIGHT,
+                      borderRadius: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      marginBottom: 6,
+                      backgroundColor: active ? '#19292D' : c.bg,
+                      borderWidth: 1,
+                      borderColor: active ? c.accent : c.border,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    {validAvatar ? (
+                      <Image
+                        source={{ uri: item.avatarUrl }}
+                        style={{ width: 28, height: 28, borderRadius: 14 }}
+                      />
+                    ) : item.icon ? (
+                      <View
+                        style={{
+                          width: 28,
+                          height: 28,
+                          borderRadius: 14,
+                          backgroundColor: active ? '#1F3A40' : c.cardAlt,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Feather
+                          name={item.icon}
+                          size={14}
+                          color={active ? c.accent : c.muted}
+                        />
+                      </View>
                     ) : null}
-                  </View>
-                  {active ? <Feather name="check" size={16} color={c.accent} /> : null}
-                </Pressable>
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text numberOfLines={1} style={[s.medium, { flexShrink: 1 }]}>
+                          {item.name}
+                        </Text>
+                        {item.badge ? (
+                          <View
+                            style={{
+                              paddingHorizontal: 6,
+                              paddingVertical: 1,
+                              borderRadius: 5,
+                              backgroundColor: '#19292D',
+                              borderWidth: 1,
+                              borderColor: c.accent,
+                            }}
+                          >
+                            <Text style={{ fontFamily: FONT.medium, fontSize: 10, color: c.accent }}>
+                              {item.badge}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      {item.subtitle ? (
+                        <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                          {item.subtitle}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {active ? <Feather name="check" size={16} color={c.accent} /> : null}
+                  </Pressable>
+                </View>
               );
             })
           )}
@@ -365,9 +468,24 @@ export function EditHistoryWindow({ history, loadingId, onPick, onDelete, onClea
         ) : (
           history.map((item) => (
             <View key={item.id} style={s.card}>
-              <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
-                {item.channelName || 'Discord Channel'}
-              </Text>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginBottom: 2,
+                }}
+              >
+                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                  {item.channelName || 'Discord Channel'}
+                </Text>
+                {item.senderName ? (
+                  <Text numberOfLines={1} style={[s.smallMedium, { color: c.accent }]}>
+                    {item.senderName}
+                  </Text>
+                ) : null}
+              </View>
               <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
                 {item.snippet || '(Attachment / Embed / Components)'}
               </Text>

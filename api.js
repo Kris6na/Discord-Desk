@@ -16,9 +16,11 @@ export const HARD_LIMITS = {
 
 export const DEFAULT_CFG = {
   token: '',
+  bots: [],
   channel: '',
   webhooks: [],
   webhook: '',
+  defaultSender: null,
   defaultUseWebhook: false,
   defaultType: 'Plain',
   defaultWebhookName: '',
@@ -148,6 +150,18 @@ export async function createThread(
     },
     'POST'
   );
+}
+
+export const botPrefix = (token) => String(token || '').trim().split('.')[0];
+
+export function botAvatarUrl(info) {
+  if (!info || !info.avatar) return '';
+  const av = String(info.avatar).trim();
+  if (!av) return '';
+  if (/^https?:\/\//i.test(av)) return av;
+  if (!info.id) return '';
+  const ext = av.startsWith('a_') ? 'gif' : 'png';
+  return `https://cdn.discordapp.com/avatars/${info.id}/${av}.${ext}?size=128`;
 }
 
 export async function verifyBotToken(token) {

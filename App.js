@@ -16,9 +16,9 @@ import Cache from '@react-native-async-storage/async-storage';
 import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Feather } from '@expo/vector-icons';
-import { ComposeProvider, Compose, LayoutEditor, Settings } from './screens';
+import { ComposeProvider, Compose, Settings } from './screens';
 import { useUpdater } from './updates';
-import { SavedMessagesWindow, EditHistoryWindow } from './windows';
+import { SavedMessagesWindow, EditHistoryWindow, getBots } from './windows';
 import { fromMessage } from './load';
 import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
 import { c, s, BTN_HEIGHT, PressScale } from './ui';
@@ -43,13 +43,55 @@ const navTheme = {
 };
 
 function mergeCfg(secretsObj, prefsObj) {
+  const sec = secretsObj || {};
+  const prefs = prefsObj || {};
+  const botTokens = sec.botTokens && typeof sec.botTokens === 'object' ? sec.botTokens : {};
+  let bots = Array.isArray(prefs.bots)
+    ? prefs.bots
+        .map((b) => ({
+          ...b,
+          token: (botTokens[b.id] || b.token || '').trim(),
+        }))
+        .filter((b) => b.token)
+    : [];
+
+  if (!bots.length && (sec.token || '').trim()) {
+    bots = [
+      {
+        id: 'legacy-bot-1',
+        name: 'Default Bot',
+        discordName: '',
+        avatarUrl: '',
+        token: sec.token.trim(),
+      },
+    ];
+  }
+
+  const primaryToken =
+    (prefs.defaultSender?.kind === 'bot'
+      ? bots.find((b) => b.id === prefs.defaultSender.id)?.token
+      : '') ||
+    bots[0]?.token ||
+    (sec.token || '').trim() ||
+    '';
+
   const merged = {
     ...DEFAULT_CFG,
-    ...(prefsObj || {}),
-    ...(secretsObj || {}),
+    ...prefs,
+    bots,
+    token: primaryToken,
   };
-  merged.split = { ...DEFAULT_SPLIT, ...(prefsObj?.split || {}) };
+  merged.split = { ...DEFAULT_SPLIT, ...(prefs.split || {}) };
   return merged;
+}
+
+function resolveTokenForItem(cfg, item) {
+  const bots = getBots(cfg);
+  if (item?.botId) {
+    const hit = bots.find((b) => b.id === item.botId);
+    if (hit?.token) return hit.token;
+  }
+  return bots[0]?.token || (cfg?.token || '').trim();
 }
 
 export default function App() {
@@ -97,18 +139,43 @@ export default function App() {
     refreshLists();
   }, [refreshLists]);
 
-  const saveCfg = async (nextCfg) => {
-    // gemini* are pulled out only to drop values left by older versions
-    const { token, geminiKey, geminiPrimary, geminiFallback, ...prefs } = nextCfg;
+  const saveCfg = async (nextCfg, { silent = false } = {}) => {
+    const { token, bots = [], geminiKey, geminiPrimary, geminiFallback, ...restPrefs } = nextCfg;
+    const cleanBots = (Array.isArray(bots) ? bots : []).filter((b) => b && (b.token || '').trim());
+    const botTokens = {};
+    const sanitizedBots = cleanBots.map(({ token: bTok, ...meta }) => {
+      botTokens[meta.id] = bTok.trim();
+      return meta;
+    });
+    const primaryToken =
+      (restPrefs.defaultSender?.kind === 'bot'
+        ? botTokens[restPrefs.defaultSender.id]
+        : '') ||
+      cleanBots[0]?.token?.trim() ||
+      (token || '').trim() ||
+      '';
+
+    const prefsToStore = {
+      ...restPrefs,
+      bots: sanitizedBots,
+    };
+
     await Promise.all([
       Store.setItemAsync(
         'discord_desk_secrets',
-        JSON.stringify({ token: token || '' })
+        JSON.stringify({ token: primaryToken, botTokens })
       ),
-      Cache.setItem('discord_desk_prefs', JSON.stringify(prefs)),
+      Cache.setItem('discord_desk_prefs', JSON.stringify(prefsToStore)),
     ]);
-    setCfg(nextCfg);
-    Alert.alert('Saved', 'Settings saved.');
+
+    setCfg({
+      ...nextCfg,
+      bots: cleanBots,
+      token: primaryToken,
+    });
+    if (!silent) {
+      Alert.alert('Saved', 'Settings saved.');
+    }
   };
 
   const handleLoadSaved = (item, navigation) => {
@@ -129,8 +196,9 @@ export default function App() {
       Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
       return;
     }
-    if (!item.hook && !(cfg?.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Add your bot token in Settings first.');
+    const botToken = resolveTokenForItem(cfg, item);
+    if (!item.hook && !botToken) {
+      Alert.alert('Bot token needed', 'Add a bot token in Settings first.');
       return;
     }
     setLoadingHistoryId(item.id);
@@ -141,7 +209,7 @@ export default function App() {
             method: 'GET',
             threadId: item.threadId || undefined,
           })
-        : await discord(cfg.token, `/channels/${item.channel}/messages/${item.id}`);
+        : await discord(botToken, `/channels/${item.channel}/messages/${item.id}`);
       const parsed = fromMessage(msg);
       navigation.replace('Compose', {
         loadKey: Date.now(),
@@ -151,10 +219,20 @@ export default function App() {
           meta: {
             id: item.id,
             channel: item.channel,
+            channelName: item.channelName || '',
+            guildId: item.guildId || '',
+            senderKind: item.hook ? 'webhook' : 'bot',
+            botId: item.botId || '',
+            senderName: item.senderName || '',
             hook: !!item.hook,
             hookId: item.hookId || '',
             hookUrl: item.hookUrl || '',
             threadId: item.threadId || '',
+            username: item.username || msg?.author?.username || '',
+            avatar: item.avatar || '',
+            mentions: typeof item.mentions === 'boolean' ? item.mentions : false,
+            silent: !!(msg?.flags & 4096),
+            noPreview: !!(msg?.flags & 4),
           },
         },
       });
@@ -180,8 +258,9 @@ export default function App() {
           threadId: item.threadId || undefined,
         });
       } else {
+        const botToken = resolveTokenForItem(cfg, item);
         await discord(
-          cfg.token,
+          botToken,
           `/channels/${item.channel}/messages/${item.id}`,
           undefined,
           'DELETE'
@@ -205,8 +284,9 @@ export default function App() {
       Alert.alert('Webhook missing', 'This message no longer has a saved webhook URL.');
       return;
     }
-    if (!item.hook && !(cfg?.token || '').trim()) {
-      Alert.alert('Bot token needed', 'Add your bot token in Settings first.');
+    const botToken = resolveTokenForItem(cfg, item);
+    if (!item.hook && !botToken) {
+      Alert.alert('Bot token needed', 'Add a bot token in Settings first.');
       return;
     }
     Alert.alert(
@@ -259,7 +339,7 @@ export default function App() {
     {
       id: 'Settings',
       title: 'Settings',
-      subtitle: 'Bot token, webhooks & preferences',
+      subtitle: 'Bots, webhooks & preferences',
       icon: 'sliders',
     },
     {
@@ -376,8 +456,6 @@ export default function App() {
                 </Stack.Screen>
 
                 <Stack.Screen name="Compose" component={Compose} />
-
-                <Stack.Screen name="LayoutEditor" component={LayoutEditor} />
 
                 <Stack.Screen name="Saved">
                   {({ navigation }) => (
