@@ -35,6 +35,7 @@ import {
   SuggestTextInput,
   SuggestionsPopup,
 } from './suggestions';
+import { UpdatesSection } from './updates';
 import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
 import {
@@ -1967,6 +1968,8 @@ export function Settings({ cfg, save, onBackHome, onDirtyChange }) {
         </Section>
 
         <Button title="Save Configuration" icon="save" onPress={handleSave} />
+
+        <UpdatesSection />
       </FocusScrollView>
     </View>
   );

@@ -16,6 +16,7 @@ import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Feather } from '@expo/vector-icons';
 import { Compose, Settings } from './screens';
+import { cleanupUpdates } from './updates';
 import { SavedMessagesWindow, EditHistoryWindow } from './windows';
 import { fromMessage } from './load';
 import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
@@ -55,6 +56,10 @@ export default function App() {
   const navigate = useCallback((nextPage, dir = 1) => {
     setNavDir(dir);
     setPage(nextPage);
+  }, []);
+
+  useEffect(() => {
+    cleanupUpdates();
   }, []);
 
   useEffect(() => {
