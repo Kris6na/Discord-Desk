@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, TextInput, Image, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, CenterModal, FocusScrollView, easeLayout, s, c, FONT, BTN_HEIGHT } from './ui';
+import {
+  Button,
+  CenterModal,
+  FocusScrollView,
+  ScreenHeader,
+  useTheme,
+  RADIUS,
+  easeLayout,
+  FONT,
+  SIZE,
+  BTN_HEIGHT,
+} from './ui';
 import { Embeds, Blocks } from './editors';
 import {
   DEFAULT_CFG,
@@ -61,7 +72,6 @@ export function getDefaultSender(cfg) {
   return null;
 }
 
-
 export function buildSettingsState(src) {
   const bots = getBots(src).map((b) => {
     const srvs = Array.isArray(b.servers) ? b.servers : [];
@@ -80,6 +90,8 @@ export function buildSettingsState(src) {
   return {
     ...DEFAULT_CFG,
     ...src,
+    themeMode:
+      src.themeMode === 'light' || src.themeMode === 'dark' ? src.themeMode : 'system',
     bots,
     token: bots[0]?.token || src.token || '',
     webhooks: hooks,
@@ -119,6 +131,7 @@ function PickerOptionList({
   maxHeight = 360,
   cardMode = false,
 }) {
+  const { colors, styles } = useTheme();
   const listItems = items || [];
   const noneActive = !selectedId && !actionActive;
 
@@ -134,10 +147,14 @@ function PickerOptionList({
           paddingHorizontal: 14,
           paddingVertical: 10,
           marginBottom: 8,
-          borderRadius: 12,
+          borderRadius: RADIUS.field,
           borderWidth: 1,
-          borderColor: active ? c.accent : c.border,
-          backgroundColor: active ? '#132927' : pressed ? '#252E38' : c.cardAlt,
+          borderColor: active ? colors.accentBorder : colors.border,
+          backgroundColor: active
+            ? colors.accentSoft
+            : pressed
+            ? colors.hoverFill
+            : colors.cardAlt,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -148,8 +165,12 @@ function PickerOptionList({
           paddingHorizontal: 14,
           paddingVertical: 10,
           borderTopWidth: isFirst ? 0 : 1,
-          borderColor: c.border,
-          backgroundColor: active ? '#132927' : pressed ? c.cardAlt : 'transparent',
+          borderColor: colors.border,
+          backgroundColor: active
+            ? colors.accentSoft
+            : pressed
+            ? colors.cardAlt
+            : 'transparent',
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
@@ -170,8 +191,10 @@ function PickerOptionList({
           }}
           style={({ pressed }) => rowStyle(noneActive, pressed, rowIndex++ === 0)}
         >
-          <Text style={[s.medium, { color: noneActive ? c.accent : c.muted }]}>None</Text>
-          {noneActive ? <Feather name="check" size={16} color={c.accent} /> : null}
+          <Text style={[styles.medium, { color: noneActive ? colors.accent : colors.muted }]}>
+            None
+          </Text>
+          {noneActive ? <Feather name="check" size={16} color={colors.accent} /> : null}
         </Pressable>
       ) : null}
 
@@ -183,21 +206,21 @@ function PickerOptionList({
           style={({ pressed }) => rowStyle(actionActive, pressed, rowIndex++ === 0)}
         >
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
+            <Text numberOfLines={1} style={[styles.medium, { color: colors.accent }]}>
               + {actionLabel}
             </Text>
             {actionSubtitle ? (
-              <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+              <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                 {actionSubtitle}
               </Text>
             ) : null}
           </View>
-          {actionActive ? <Feather name="check" size={16} color={c.accent} /> : null}
+          {actionActive ? <Feather name="check" size={16} color={colors.accent} /> : null}
         </Pressable>
       ) : null}
 
       {listItems.length === 0 ? (
-        <Text style={[s.muted, { paddingVertical: 20, textAlign: 'center', marginBottom: 0 }]}>
+        <Text style={[styles.muted, { paddingVertical: 20, textAlign: 'center', marginBottom: 0 }]}>
           {emptyText}
         </Text>
       ) : (
@@ -224,16 +247,16 @@ function PickerOptionList({
                           paddingTop: isFirstRow ? 8 : 12,
                           paddingBottom: 6,
                           borderTopWidth: isFirstRow ? 0 : 1,
-                          borderColor: c.border,
-                          backgroundColor: c.bg,
+                          borderColor: colors.border,
+                          backgroundColor: colors.bg,
                         }
                   }
                 >
                   <Text
                     style={[
-                      s.smallMedium,
+                      styles.smallMedium,
                       {
-                        color: c.muted,
+                        color: colors.muted,
                         textTransform: 'uppercase',
                         letterSpacing: 0.6,
                       },
@@ -258,33 +281,39 @@ function PickerOptionList({
                 ) : null}
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text numberOfLines={1} style={[s.medium, { flexShrink: 1 }]}>
+                    <Text numberOfLines={1} style={[styles.medium, { flexShrink: 1 }]}>
                       {item.name}
                     </Text>
                     {item.badge ? (
                       <View
                         style={{
-                          paddingHorizontal: 6,
-                          paddingVertical: 1,
-                          borderRadius: 5,
-                          backgroundColor: '#132927',
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: colors.accentSoft,
                           borderWidth: 1,
-                          borderColor: c.accent,
+                          borderColor: colors.accentBorder,
                         }}
                       >
-                        <Text style={{ fontFamily: FONT.medium, fontSize: 10, color: c.accent }}>
+                        <Text
+                          style={{
+                            fontFamily: FONT.medium,
+                            fontSize: SIZE.small,
+                            color: colors.accent,
+                          }}
+                        >
                           {item.badge}
                         </Text>
                       </View>
                     ) : null}
                   </View>
                   {item.subtitle ? (
-                    <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                    <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                       {item.subtitle}
                     </Text>
                   ) : null}
                 </View>
-                {active ? <Feather name="check" size={16} color={c.accent} /> : null}
+                {active ? <Feather name="check" size={16} color={colors.accent} /> : null}
               </Pressable>
             </View>
           );
@@ -308,14 +337,15 @@ export function SearchablePickerModal({
   onSelect,
   onClose,
 }) {
+  const { colors, styles } = useTheme();
   return (
     <CenterModal visible={visible} onClose={onClose} padding={16}>
       <View
         style={{
-          backgroundColor: c.card,
-          borderRadius: 18,
+          backgroundColor: colors.card,
+          borderRadius: RADIUS.card,
           borderWidth: 1,
-          borderColor: c.border,
+          borderColor: colors.border,
           padding: 16,
           minHeight: MODAL_MIN_HEIGHT,
           maxHeight: Math.round(Dimensions.get('window').height * 0.84),
@@ -329,9 +359,9 @@ export function SearchablePickerModal({
             marginBottom: 12,
           }}
         >
-          <Text style={s.title}>{title}</Text>
+          <Text style={styles.title}>{title}</Text>
           <Pressable onPress={onClose} style={{ padding: 6 }}>
-            <Feather name="x" size={20} color={c.muted} />
+            <Feather name="x" size={20} color={colors.muted} />
           </Pressable>
         </View>
 
@@ -375,6 +405,7 @@ export function DestinationThreePanelModal({
   onCreateThread,
   onClose,
 }) {
+  const { colors, styles } = useTheme();
   const defaultSection =
     servers.length > 1 && !selectedServerId ? 'server' : 'channel';
   const [openSection, setOpenSection] = useState(defaultSection);
@@ -475,10 +506,10 @@ export function DestinationThreePanelModal({
     <CenterModal visible={visible} onClose={onClose} padding={16}>
       <View
         style={{
-          backgroundColor: c.card,
-          borderRadius: 18,
+          backgroundColor: colors.card,
+          borderRadius: RADIUS.card,
           borderWidth: 1,
-          borderColor: c.border,
+          borderColor: colors.border,
           padding: 16,
           maxHeight: Math.round(Dimensions.get('window').height * 0.84),
         }}
@@ -491,9 +522,9 @@ export function DestinationThreePanelModal({
             marginBottom: 12,
           }}
         >
-          <Text style={s.title}>Destination</Text>
+          <Text style={styles.title}>Destination</Text>
           <Pressable onPress={onClose} style={{ padding: 6 }}>
-            <Feather name="x" size={20} color={c.muted} />
+            <Feather name="x" size={20} color={colors.muted} />
           </Pressable>
         </View>
 
@@ -504,10 +535,10 @@ export function DestinationThreePanelModal({
               <View
                 key={sec.key}
                 style={{
-                  backgroundColor: c.cardAlt,
-                  borderRadius: 12,
+                  backgroundColor: colors.cardAlt,
+                  borderRadius: RADIUS.field,
                   borderWidth: 1,
-                  borderColor: isOpen ? c.accent : c.border,
+                  borderColor: isOpen ? colors.accentBorder : colors.border,
                   marginBottom: idx === sections.length - 1 ? 0 : 10,
                   overflow: 'hidden',
                 }}
@@ -518,7 +549,7 @@ export function DestinationThreePanelModal({
                     minHeight: BTN_HEIGHT,
                     paddingHorizontal: 14,
                     paddingVertical: 10,
-                    backgroundColor: pressed ? '#252E38' : 'transparent',
+                    backgroundColor: pressed ? colors.hoverFill : 'transparent',
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -526,16 +557,16 @@ export function DestinationThreePanelModal({
                   })}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text numberOfLines={1} style={s.medium}>
+                    <Text numberOfLines={1} style={styles.medium}>
                       {sec.title}
                     </Text>
                     {sec.value ? (
                       <Text
                         numberOfLines={1}
                         style={[
-                          s.small,
+                          styles.small,
                           {
-                            color: sec.value === 'None' ? c.muted : c.accent,
+                            color: sec.value === 'None' ? colors.muted : colors.accent,
                             marginTop: 2,
                           },
                         ]}
@@ -547,14 +578,14 @@ export function DestinationThreePanelModal({
                   <Feather
                     name={isOpen ? 'minus' : 'plus'}
                     size={16}
-                    color={isOpen ? c.accent : c.muted}
+                    color={isOpen ? colors.accent : colors.muted}
                   />
                 </Pressable>
 
                 {isOpen ? (
                   <View>
-                    <View style={s.divider} />
-                    <View style={{ backgroundColor: c.bg }}>{sec.render()}</View>
+                    <View style={styles.divider} />
+                    <View style={{ backgroundColor: colors.bg }}>{sec.render()}</View>
                   </View>
                 ) : null}
               </View>
@@ -594,6 +625,7 @@ export function LayoutEditorWindow({ mode, f, setF, files, autoSplit }) {
 }
 
 export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
+  const { colors, styles } = useTheme();
   const [search, setSearch] = useState('');
   const q = search.trim().toLowerCase();
   const filtered = q
@@ -606,32 +638,7 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: 18,
-          paddingTop: 18,
-          paddingBottom: 12,
-        }}
-      >
-        <Pressable
-          onPress={onBack}
-          style={{
-            height: BTN_HEIGHT,
-            paddingRight: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Feather name="arrow-left" size={16} color={c.accent} />
-          <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-        </Pressable>
-        <Text style={s.title}>Saved Messages</Text>
-        <View style={{ width: 72 }} />
-      </View>
+      <ScreenHeader title="Saved Messages" onBack={onBack} />
 
       <FocusScrollView
         style={{ flex: 1 }}
@@ -641,29 +648,29 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
           value={search}
           onChangeText={setSearch}
           placeholder="Search saved messages..."
-          placeholderTextColor={c.muted}
-          style={s.input}
+          placeholderTextColor={colors.muted}
+          style={styles.input}
         />
 
         {filtered.length === 0 ? (
-          <View style={s.card}>
-            <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
+          <View style={styles.card}>
+            <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 16, marginBottom: 0 }]}>
               No saved messages yet. Tap Save inside New Message to store reusable drafts or
               templates.
             </Text>
           </View>
         ) : (
           filtered.map((item) => (
-            <View key={item.id} style={s.card}>
+            <View key={item.id} style={styles.card}>
               <View
                 style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}
               >
-                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
                   {item.title || 'Untitled Message'}
                 </Text>
-                <Text style={[s.smallMedium, { color: c.accent }]}>{item.type || 'Plain'}</Text>
+                <Text style={[styles.smallMedium, { color: colors.accent }]}>{item.type || 'Plain'}</Text>
               </View>
-              <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
+              <Text numberOfLines={2} style={[styles.muted, { marginBottom: 10 }]}>
                 {item.snippet || '(No text content)'}
               </Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -688,48 +695,24 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
 }
 
 export function EditHistoryWindow({ history, loadingId, onPick, onDelete, onClear, onBack }) {
+  const { colors, styles } = useTheme();
   return (
     <View style={{ flex: 1 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: 18,
-          paddingTop: 18,
-          paddingBottom: 12,
-        }}
-      >
-        <Pressable
-          onPress={onBack}
-          style={{
-            height: BTN_HEIGHT,
-            paddingRight: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Feather name="arrow-left" size={16} color={c.accent} />
-          <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-        </Pressable>
-        <Text style={s.title}>Sent Messages</Text>
-        <View style={{ width: 72 }} />
-      </View>
+      <ScreenHeader title="Sent Messages" onBack={onBack} />
 
       <FocusScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
         {history.length === 0 ? (
-          <View style={s.card}>
-            <Text style={[s.muted, { textAlign: 'center', paddingVertical: 16 }]}>
+          <View style={styles.card}>
+            <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 16, marginBottom: 0 }]}>
               No recently sent messages on this device yet.
             </Text>
           </View>
         ) : (
           history.map((item) => (
-            <View key={item.id} style={s.card}>
+            <View key={item.id} style={styles.card}>
               <View
                 style={{
                   flexDirection: 'row',
@@ -739,16 +722,16 @@ export function EditHistoryWindow({ history, loadingId, onPick, onDelete, onClea
                   marginBottom: 2,
                 }}
               >
-                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
                   {item.channelName || 'Discord Channel'}
                 </Text>
                 {item.senderName ? (
-                  <Text numberOfLines={1} style={[s.smallMedium, { color: c.accent }]}>
+                  <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.accent }]}>
                     {item.senderName}
                   </Text>
                 ) : null}
               </View>
-              <Text numberOfLines={2} style={[s.muted, { marginBottom: 10 }]}>
+              <Text numberOfLines={2} style={[styles.muted, { marginBottom: 10 }]}>
                 {item.snippet || '(Attachment / Embed / Components)'}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>

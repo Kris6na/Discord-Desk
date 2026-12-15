@@ -15,8 +15,8 @@ import {
   CenterModal,
   SegmentedTabs,
   SlideView,
-  s,
-  c,
+  useTheme,
+  RADIUS,
   FONT,
   SIZE,
   BTN_SMALL,
@@ -83,6 +83,7 @@ const PRESET_GROUPS = [
 ];
 
 function ColorSwatch({ hex, selected, onPress }) {
+  const { colors } = useTheme();
   const pop = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
@@ -107,7 +108,7 @@ function ColorSwatch({ hex, selected, onPress }) {
           borderRadius: 17,
           backgroundColor: '#' + hex,
           borderWidth: selected ? 3 : 1,
-          borderColor: selected ? c.text : '#FFFFFF22',
+          borderColor: selected ? colors.text : colors.border,
           alignItems: 'center',
           justifyContent: 'center',
         }}
@@ -118,7 +119,7 @@ function ColorSwatch({ hex, selected, onPress }) {
               width: 8,
               height: 8,
               borderRadius: 4,
-              backgroundColor: hex === 'FFFFFF' ? '#0D1418' : '#FFFFFF',
+              backgroundColor: hex === 'FFFFFF' || hex === 'FEF08A' ? '#0D1418' : '#FFFFFF',
             }}
           />
         ) : null}
@@ -128,6 +129,7 @@ function ColorSwatch({ hex, selected, onPress }) {
 }
 
 function GradientSlider({ label, valueLabel, value, min, max, stops, onChange }) {
+  const { colors, styles } = useTheme();
   const trackWidthRef = useRef(1);
   const trackXRef = useRef(0);
   const trackRef = useRef(null);
@@ -182,8 +184,8 @@ function GradientSlider({ label, valueLabel, value, min, max, stops, onChange })
           marginBottom: 6,
         }}
       >
-        <Text style={[s.muted, { marginBottom: 0 }]}>{label}</Text>
-        <Text style={[s.muted, { marginBottom: 0 }]}>{valueLabel}</Text>
+        <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text>
+        <Text style={[styles.muted, { marginBottom: 0 }]}>{valueLabel}</Text>
       </View>
 
       <View
@@ -212,7 +214,7 @@ function GradientSlider({ label, valueLabel, value, min, max, stops, onChange })
             overflow: 'hidden',
             flexDirection: 'row',
             borderWidth: 1,
-            borderColor: c.border,
+            borderColor: colors.border,
           }}
         >
           {stops.map((col, idx) => (
@@ -229,9 +231,9 @@ function GradientSlider({ label, valueLabel, value, min, max, stops, onChange })
             width: 22,
             height: 22,
             borderRadius: 11,
-            backgroundColor: c.bg,
+            backgroundColor: colors.card,
             borderWidth: 3,
-            borderColor: c.text,
+            borderColor: colors.text,
           }}
         />
       </View>
@@ -242,6 +244,7 @@ function GradientSlider({ label, valueLabel, value, min, max, stops, onChange })
 const HUE_STOPS = Array.from({ length: 36 }, (_, i) => '#' + hslToHex(i * 10, 90, 52));
 
 export default function ColorField({ value, onChange }) {
+  const { colors, styles } = useTheme();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('Presets');
   const [draft, setDraft] = useState('');
@@ -284,15 +287,15 @@ export default function ColorField({ value, onChange }) {
   );
 
   const hasValid = validHex(draft);
-  const previewHex = hasValid ? '#' + draft : c.border;
+  const previewHex = hasValid ? '#' + draft : colors.border;
 
   return (
     <View style={{ marginBottom: 4 }}>
-      <Text style={s.muted}>Color</Text>
+      <Text style={styles.muted}>Color</Text>
       <Pressable
         onPress={show}
         style={[
-          s.input,
+          styles.input,
           { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
         ]}
       >
@@ -304,204 +307,201 @@ export default function ColorField({ value, onChange }) {
               borderRadius: 6,
               backgroundColor: validHex(value) ? '#' + value : 'transparent',
               borderWidth: 1,
-              borderColor: validHex(value) ? c.border : c.muted,
+              borderColor: validHex(value) ? colors.border : colors.muted,
             }}
           />
-          <Text style={value ? s.text : [s.text, { color: c.muted }]}>
+          <Text style={value ? styles.text : [styles.text, { color: colors.muted }]}>
             {value ? '#' + value : 'Pick a color'}
           </Text>
         </View>
-        <Feather name="chevron-right" size={16} color={c.muted} />
+        <Feather name="chevron-right" size={16} color={colors.muted} />
       </Pressable>
 
       <CenterModal visible={open} onClose={() => setOpen(false)} padding={16}>
         <View
           style={{
-            backgroundColor: c.card,
-            borderRadius: 18,
+            backgroundColor: colors.card,
+            borderRadius: RADIUS.card,
             borderWidth: 1,
-            borderColor: c.border,
+            borderColor: colors.border,
             padding: 16,
             maxHeight: Math.round(Dimensions.get('window').height * 0.86),
           }}
         >
-        {/* Header */}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
-          }}
-        >
-          <Text style={s.title}>Choose Color</Text>
-          <Pressable onPress={() => setOpen(false)} style={{ padding: 4 }}>
-            <Feather name="x" size={20} color={c.muted} />
-          </Pressable>
-        </View>
-
-        {/* Live mini embed preview + Hex input + Clear */}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-            backgroundColor: c.cardAlt,
-            borderLeftWidth: 5,
-            borderLeftColor: previewHex,
-            borderRadius: 12,
-            padding: 10,
-            marginBottom: 14,
-          }}
-        >
           <View
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: 8,
-              backgroundColor: hasValid ? '#' + draft : 'transparent',
-              borderWidth: 1,
-              borderColor: c.border,
-            }}
-          />
-          <View
-            style={{
-              flex: 1,
               flexDirection: 'row',
               alignItems: 'center',
-              backgroundColor: c.card,
-              borderWidth: draft && !hasValid ? 1 : 0,
-              borderColor: c.danger,
-              borderRadius: 10,
-              paddingHorizontal: 10,
-              height: BTN_SMALL,
+              justifyContent: 'space-between',
+              marginBottom: 12,
             }}
           >
-            <Text style={[s.text, { color: c.muted, marginRight: 2 }]}>#</Text>
-            <TextInput
-              value={draft}
-              onChangeText={(v) => selectHex(v.replace(/[^0-9a-f]/gi, '').slice(0, 6))}
-              placeholder="4FB6A8"
-              placeholderTextColor={c.muted}
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={6}
+            <Text style={styles.title}>Choose Color</Text>
+            <Pressable onPress={() => setOpen(false)} style={{ padding: 4 }}>
+              <Feather name="x" size={20} color={colors.muted} />
+            </Pressable>
+          </View>
+
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              backgroundColor: colors.cardAlt,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderLeftWidth: 5,
+              borderLeftColor: previewHex,
+              borderRadius: RADIUS.field,
+              padding: 10,
+              marginBottom: 14,
+            }}
+          >
+            <View
               style={{
-                flex: 1,
-                fontFamily: FONT.regular,
-                fontSize: SIZE.body,
-                color: c.text,
-                paddingVertical: 0,
+                width: 32,
+                height: 32,
+                borderRadius: 8,
+                backgroundColor: hasValid ? '#' + draft : 'transparent',
+                borderWidth: 1,
+                borderColor: colors.border,
               }}
             />
+            <View
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: colors.card,
+                borderWidth: 1,
+                borderColor: draft && !hasValid ? colors.dangerBorder : colors.inputBorder,
+                borderRadius: RADIUS.field,
+                paddingHorizontal: 10,
+                height: BTN_SMALL,
+              }}
+            >
+              <Text style={[styles.text, { color: colors.muted, marginRight: 2 }]}>#</Text>
+              <TextInput
+                value={draft}
+                onChangeText={(v) => selectHex(v.replace(/[^0-9a-f]/gi, '').slice(0, 6))}
+                placeholder="4FB6A8"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={6}
+                style={{
+                  flex: 1,
+                  fontFamily: FONT.regular,
+                  fontSize: SIZE.body,
+                  color: colors.text,
+                  paddingVertical: 0,
+                }}
+              />
+            </View>
+            <Pressable
+              onPress={() => done('')}
+              style={{
+                height: BTN_SMALL,
+                paddingHorizontal: 12,
+                borderRadius: RADIUS.pill,
+                backgroundColor: colors.card,
+                borderWidth: 1,
+                borderColor: colors.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <Feather name="x-circle" size={14} color={colors.muted} />
+              <Text style={[styles.smallMedium, { color: colors.text }]}>Clear</Text>
+            </Pressable>
           </View>
-          <Pressable
-            onPress={() => done('')}
-            style={{
-              height: BTN_SMALL,
-              paddingHorizontal: 10,
-              borderRadius: 999,
-              backgroundColor: c.cardAlt,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-            }}
+
+          <SegmentedTabs
+            options={['Presets', 'Custom']}
+            value={tab}
+            onChange={setTab}
+            height={36}
+            fontSize={SIZE.body}
+            style={{ marginBottom: 14 }}
+          />
+
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            style={{ maxHeight: 280 }}
           >
-            <Feather name="x-circle" size={14} color={c.muted} />
-            <Text style={[s.small, { color: c.text }]}>Clear</Text>
-          </Pressable>
-        </View>
-
-        {/* Sliding Segmented Tab Switcher: Presets | Custom */}
-        <SegmentedTabs
-          options={['Presets', 'Custom']}
-          value={tab}
-          onChange={setTab}
-          height={34}
-          bg={c.bg}
-          radius={10}
-          innerRadius={8}
-          fontSize={SIZE.body}
-          style={{ marginBottom: 14 }}
-        />
-
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          style={{ maxHeight: 280 }}
-        >
-          <SlideView transitionKey={tab} direction={0} duration={MOTION.open}>
-            {tab === 'Presets' ? (
-              <View>
-                {PRESET_GROUPS.map((group) => (
-                  <View key={group.label} style={{ marginBottom: 14 }}>
-                    <Text style={[s.muted, { marginBottom: 8 }]}>{group.label}</Text>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                      }}
-                    >
-                      {group.colors.map((hex) => (
-                        <ColorSwatch
-                          key={hex}
-                          hex={hex}
-                          selected={draft === hex}
-                          onPress={() => selectHex(hex)}
-                        />
-                      ))}
+            <SlideView transitionKey={tab} direction={0} duration={MOTION.open}>
+              {tab === 'Presets' ? (
+                <View>
+                  {PRESET_GROUPS.map((group) => (
+                    <View key={group.label} style={{ marginBottom: 14 }}>
+                      <Text style={[styles.muted, { marginBottom: 8 }]}>{group.label}</Text>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        {group.colors.map((hex) => (
+                          <ColorSwatch
+                            key={hex}
+                            hex={hex}
+                            selected={draft === hex}
+                            onPress={() => selectHex(hex)}
+                          />
+                        ))}
+                      </View>
                     </View>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <View style={{ paddingTop: 4 }}>
-                <GradientSlider
-                  label="Hue"
-                  valueLabel={`${hsl.h}°`}
-                  value={hsl.h}
-                  min={0}
-                  max={360}
-                  stops={HUE_STOPS}
-                  onChange={(h) => updateHsl({ h })}
-                />
-                <GradientSlider
-                  label="Saturation"
-                  valueLabel={`${hsl.s}%`}
-                  value={hsl.s}
-                  min={0}
-                  max={100}
-                  stops={satStops}
-                  onChange={(sat) => updateHsl({ s: sat })}
-                />
-                <GradientSlider
-                  label="Lightness"
-                  valueLabel={`${hsl.l}%`}
-                  value={hsl.l}
-                  min={0}
-                  max={100}
-                  stops={lightStops}
-                  onChange={(l) => updateHsl({ l })}
-                />
-              </View>
-            )}
-          </SlideView>
-        </ScrollView>
+                  ))}
+                </View>
+              ) : (
+                <View style={{ paddingTop: 4 }}>
+                  <GradientSlider
+                    label="Hue"
+                    valueLabel={`${hsl.h}°`}
+                    value={hsl.h}
+                    min={0}
+                    max={360}
+                    stops={HUE_STOPS}
+                    onChange={(h) => updateHsl({ h })}
+                  />
+                  <GradientSlider
+                    label="Saturation"
+                    valueLabel={`${hsl.s}%`}
+                    value={hsl.s}
+                    min={0}
+                    max={100}
+                    stops={satStops}
+                    onChange={(sat) => updateHsl({ s: sat })}
+                  />
+                  <GradientSlider
+                    label="Lightness"
+                    valueLabel={`${hsl.l}%`}
+                    value={hsl.l}
+                    min={0}
+                    max={100}
+                    stops={lightStops}
+                    onChange={(l) => updateHsl({ l })}
+                  />
+                </View>
+              )}
+            </SlideView>
+          </ScrollView>
 
-        {/* Action buttons */}
-        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Button quiet title="Cancel" onPress={() => setOpen(false)} />
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Button quiet title="Cancel" onPress={() => setOpen(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Apply Color"
+                disabled={!hasValid}
+                onPress={() => done(draft)}
+              />
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Button
-              title="Apply Color"
-              disabled={!hasValid}
-              onPress={() => done(draft)}
-            />
-          </View>
-        </View>
         </View>
       </CenterModal>
     </View>

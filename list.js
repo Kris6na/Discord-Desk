@@ -1,7 +1,15 @@
 import { useState, useRef, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, Animated, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, CenterModal, PressScale, easeLayout, MOTION, motionDuration, s, c } from './ui';
+import {
+  Button,
+  CenterModal,
+  useTheme,
+  RADIUS,
+  easeLayout,
+  MOTION,
+  motionDuration,
+} from './ui';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
@@ -27,6 +35,7 @@ const KIND_ICONS = {
 };
 
 function Card({ item, title, iconName, actions, children }) {
+  const { colors, styles } = useTheme();
   const [open, setOpen] = useState(true);
   const rot = useRef(new Animated.Value(1)).current;
 
@@ -52,10 +61,10 @@ function Card({ item, title, iconName, actions, children }) {
   return (
     <View
       style={{
-        backgroundColor: c.card,
+        backgroundColor: colors.card,
         borderWidth: 1,
-        borderColor: c.border,
-        borderRadius: 14,
+        borderColor: colors.border,
+        borderRadius: RADIUS.field,
         padding: 12,
         marginTop: 8,
       }}
@@ -82,22 +91,21 @@ function Card({ item, title, iconName, actions, children }) {
             <Feather
               name="chevron-right"
               size={15}
-              color={open ? c.accent : c.muted}
+              color={open ? colors.accent : colors.muted}
             />
           </Animated.View>
           {iconName ? (
             <Feather
               name={iconName}
               size={14}
-              color={open ? c.accent : c.muted}
+              color={open ? colors.accent : colors.muted}
             />
           ) : null}
-          <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+          <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
             {title}
           </Text>
         </Pressable>
 
-        {/* Compact header icons */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
           {actions.map(([actIcon, label, go, off]) => (
             <Pressable
@@ -107,14 +115,14 @@ function Card({ item, title, iconName, actions, children }) {
               disabled={off}
               style={{
                 padding: 6,
-                borderRadius: 6,
+                borderRadius: 8,
                 opacity: off ? 0.28 : 1,
               }}
             >
               <Feather
                 name={actIcon}
                 size={15}
-                color={actIcon === 'trash-2' ? c.danger : c.text}
+                color={actIcon === 'trash-2' ? colors.danger : colors.text}
               />
             </Pressable>
           ))}
@@ -138,6 +146,7 @@ export default function List({
   addButtonIcon = 'plus',
   hideAdd = false,
 }) {
+  const { colors, styles } = useTheme();
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const add = (from, skipAnim = false) => {
@@ -234,10 +243,10 @@ export default function List({
         >
           <View
             style={{
-              backgroundColor: c.card,
-              borderRadius: 18,
+              backgroundColor: colors.card,
+              borderRadius: RADIUS.card,
               borderWidth: 1,
-              borderColor: c.border,
+              borderColor: colors.border,
               padding: 16,
               maxHeight: Math.round(Dimensions.get('window').height * 0.82),
             }}
@@ -250,9 +259,9 @@ export default function List({
                 marginBottom: 12,
               }}
             >
-              <Text style={s.title}>{addMenuTitle || `Add ${name}`}</Text>
+              <Text style={styles.title}>{addMenuTitle || `Add ${name}`}</Text>
               <Pressable onPress={() => setSheetOpen(false)} style={{ padding: 6 }}>
-                <Feather name="x" size={20} color={c.muted} />
+                <Feather name="x" size={20} color={colors.muted} />
               </Pressable>
             </View>
 
@@ -269,10 +278,10 @@ export default function List({
                     alignItems: 'center',
                     gap: 12,
                     padding: 12,
-                    borderRadius: 12,
+                    borderRadius: RADIUS.field,
                     borderWidth: 1,
-                    borderColor: c.border,
-                    backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                    borderColor: colors.border,
+                    backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
                     marginBottom: idx === adds.length - 1 ? 0 : 8,
                   })}
                 >
@@ -280,23 +289,23 @@ export default function List({
                     style={{
                       width: 38,
                       height: 38,
-                      borderRadius: 10,
-                      backgroundColor: '#132927',
+                      borderRadius: RADIUS.field,
+                      backgroundColor: colors.accentSoft,
                       borderWidth: 1,
-                      borderColor: c.accentDark,
+                      borderColor: colors.accentBorder,
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    <Feather name={meta.icon || 'plus'} size={18} color={c.accent} />
+                    <Feather name={meta.icon || 'plus'} size={18} color={colors.accent} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={s.medium}>{title}</Text>
+                    <Text style={styles.medium}>{title}</Text>
                     {meta.desc ? (
-                      <Text style={[s.muted, { marginBottom: 0 }]}>{meta.desc}</Text>
+                      <Text style={[styles.muted, { marginBottom: 0 }]}>{meta.desc}</Text>
                     ) : null}
                   </View>
-                  <Feather name="plus" size={16} color={c.muted} />
+                  <Feather name="plus" size={16} color={colors.muted} />
                 </Pressable>
               ))}
             </ScrollView>

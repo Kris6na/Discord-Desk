@@ -9,10 +9,11 @@ import {
   SegmentedTabs,
   FocusScrollView,
   AvatarBadge,
+  ScreenHeader,
+  useTheme,
+  RADIUS,
+  BTN_SMALL,
   easeLayout,
-  s,
-  c,
-  BTN_HEIGHT,
   showAlert,
 } from './ui';
 import { SearchablePickerModal, buildSettingsState } from './windows';
@@ -29,6 +30,7 @@ import {
 const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
 export function Credentials({ cfg, save, navigation }) {
+  const { colors, styles } = useTheme();
   const [tab, setTab] = useState('Bots');
   const [d, setD] = useState(() => buildSettingsState(cfg));
   const dRef = useRef(d);
@@ -52,7 +54,6 @@ export function Credentials({ cfg, save, navigation }) {
   const [hookUrl, setHookUrl] = useState('');
   const [addingHook, setAddingHook] = useState(false);
 
-  // Load cached counts for each bot's added servers
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -192,7 +193,6 @@ export function Credentials({ cfg, save, navigation }) {
     );
   };
 
-  // Fetch accessible servers on demand when tapping Add Server
   const openSelectServer = async (botItem) => {
     if (!botItem?.token) return;
     setLoadingGuildsBotId(botItem.id);
@@ -409,60 +409,40 @@ export function Credentials({ cfg, save, navigation }) {
     setEditMode((v) => !v);
   };
 
+  const editHeaderButton = (
+    <PressScale
+      onPress={toggleEditMode}
+      style={({ pressed }) => ({
+        height: BTN_SMALL,
+        paddingHorizontal: 14,
+        borderRadius: RADIUS.pill,
+        backgroundColor: editMode ? colors.accentSoft : colors.cardAlt,
+        borderWidth: 1,
+        borderColor: editMode ? colors.accentBorder : colors.border,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        opacity: pressed ? 0.85 : 1,
+      })}
+    >
+      <Feather
+        name={editMode ? 'check' : 'edit-2'}
+        size={14}
+        color={editMode ? colors.accent : colors.text}
+      />
+      <Text style={[styles.smallMedium, { color: editMode ? colors.accent : colors.text }]}>
+        {editMode ? 'Done' : 'Edit'}
+      </Text>
+    </PressScale>
+  );
+
   return (
     <View style={{ flex: 1 }}>
-      {/* Top Header with Edit / Done Toggle */}
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: 18,
-          paddingTop: 18,
-          paddingBottom: 8,
-        }}
-      >
-        <Pressable
-          onPress={() => navigation?.goBack()}
-          style={{
-            height: BTN_HEIGHT,
-            paddingRight: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Feather name="chevron-left" size={20} color={c.accent} />
-          <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-        </Pressable>
-
-        <Text style={s.title}>Credentials</Text>
-
-        <PressScale
-          onPress={toggleEditMode}
-          style={({ pressed }) => ({
-            height: 36,
-            paddingHorizontal: 14,
-            borderRadius: 999,
-            backgroundColor: editMode ? '#132927' : c.cardAlt,
-            borderWidth: 1,
-            borderColor: editMode ? 'rgba(46, 160, 141, 0.45)' : c.border,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 5,
-            opacity: pressed ? 0.85 : 1,
-          })}
-        >
-          <Feather
-            name={editMode ? 'check' : 'edit-2'}
-            size={14}
-            color={editMode ? c.accent : c.text}
-          />
-          <Text style={[s.smallMedium, { color: editMode ? c.accent : c.text }]}>
-            {editMode ? 'Done' : 'Edit'}
-          </Text>
-        </PressScale>
-      </View>
+      <ScreenHeader
+        title="Credentials"
+        onBack={() => navigation?.goBack()}
+        right={editHeaderButton}
+      />
 
       <View style={{ paddingHorizontal: 18, marginBottom: 14 }}>
         <SegmentedTabs
@@ -483,8 +463,8 @@ export function Credentials({ cfg, save, navigation }) {
         {tab === 'Bots' ? (
           <View>
             {(d.bots || []).length === 0 ? (
-              <View style={s.card}>
-                <Text style={[s.muted, { textAlign: 'center', marginBottom: 0 }]}>
+              <View style={styles.card}>
+                <Text style={[styles.muted, { textAlign: 'center', marginBottom: 0 }]}>
                   No bots added yet. Tap + Add below to store a bot token securely.
                 </Text>
               </View>
@@ -502,8 +482,7 @@ export function Credentials({ cfg, save, navigation }) {
                 const isLoadingGuilds = loadingGuildsBotId === b.id;
 
                 return (
-                  <View key={b.id} style={[s.card, { padding: 14, marginBottom: 12 }]}>
-                    {/* Bot Header with Default Pill + Edit-Mode Remove Button */}
+                  <View key={b.id} style={styles.card}>
                     <View
                       style={{
                         flexDirection: 'row',
@@ -519,10 +498,10 @@ export function Credentials({ cfg, save, navigation }) {
                         accent={isDef}
                       />
                       <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
+                        <Text numberOfLines={1} style={[styles.medium, { marginBottom: 2 }]}>
                           {b.name}
                         </Text>
-                        <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                        <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                           {[
                             b.discordName ? `@${b.discordName}` : null,
                             `${botServers.length} ${
@@ -537,20 +516,20 @@ export function Credentials({ cfg, save, navigation }) {
                       <Pressable
                         onPress={() => persistBotsAndDefault(d.bots || [], { kind: 'bot', id: b.id })}
                         style={{
-                          height: 30,
+                          height: BTN_SMALL,
                           paddingHorizontal: 12,
-                          borderRadius: 999,
-                          backgroundColor: isDef ? '#132927' : c.cardAlt,
-                          borderWidth: isDef ? 1 : 0,
-                          borderColor: 'rgba(46, 160, 141, 0.45)',
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: isDef ? colors.accentSoft : colors.cardAlt,
+                          borderWidth: 1,
+                          borderColor: isDef ? colors.accentBorder : colors.border,
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
                       >
                         <Text
                           style={[
-                            s.smallMedium,
-                            { color: isDef ? c.accent : c.muted },
+                            styles.smallMedium,
+                            { color: isDef ? colors.accent : colors.muted },
                           ]}
                         >
                           {isDef ? 'Default' : 'Set default'}
@@ -563,29 +542,30 @@ export function Credentials({ cfg, save, navigation }) {
                           onPress={() => removeBot(b)}
                           hitSlop={8}
                           style={{
-                            width: 30,
-                            height: 30,
-                            borderRadius: 15,
-                            backgroundColor: c.dangerBg,
+                            width: BTN_SMALL,
+                            height: BTN_SMALL,
+                            borderRadius: RADIUS.pill,
+                            backgroundColor: colors.dangerBg,
+                            borderWidth: 1,
+                            borderColor: colors.dangerBorder,
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}
                         >
-                          <Feather name="x" size={15} color={c.danger} />
+                          <Feather name="x" size={15} color={colors.dangerText} />
                         </Pressable>
                       ) : null}
                     </View>
 
-                    {/* Always-Open Servers Section + Add Server Below */}
                     <View
                       style={{
                         marginTop: 12,
                         borderTopWidth: 1,
-                        borderColor: c.border,
+                        borderColor: colors.border,
                       }}
                     >
                       {botServers.length === 0 ? (
-                        <Text style={[s.muted, { marginBottom: 10, paddingTop: 10 }]}>
+                        <Text style={[styles.muted, { marginBottom: 10, paddingTop: 10 }]}>
                           No servers added yet. Tap Add Server below to add one.
                         </Text>
                       ) : (
@@ -602,7 +582,7 @@ export function Credentials({ cfg, save, navigation }) {
                                 paddingTop: 10,
                                 paddingBottom: 10,
                                 borderBottomWidth: sIdx === botServers.length - 1 ? 0 : 1,
-                                borderColor: c.border,
+                                borderColor: colors.border,
                               }}
                             >
                               <View
@@ -614,10 +594,10 @@ export function Credentials({ cfg, save, navigation }) {
                                 }}
                               >
                                 <View style={{ flex: 1 }}>
-                                  <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
+                                  <Text numberOfLines={1} style={[styles.medium, { marginBottom: 2 }]}>
                                     {srv.name}
                                   </Text>
-                                  <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                                  <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                                     {typeof cachedCount === 'number'
                                       ? `${cachedCount} synced`
                                       : 'Not synced'}
@@ -627,20 +607,20 @@ export function Credentials({ cfg, save, navigation }) {
                                 <Pressable
                                   onPress={() => setDefaultServerForBot(b, srv.id)}
                                   style={{
-                                    height: 30,
-                                    paddingHorizontal: 11,
-                                    borderRadius: 999,
-                                    backgroundColor: isSrvDef ? '#132927' : c.cardAlt,
-                                    borderWidth: isSrvDef ? 1 : 0,
-                                    borderColor: 'rgba(46, 160, 141, 0.45)',
+                                    height: BTN_SMALL,
+                                    paddingHorizontal: 12,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor: isSrvDef ? colors.accentSoft : colors.cardAlt,
+                                    borderWidth: 1,
+                                    borderColor: isSrvDef ? colors.accentBorder : colors.border,
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                   }}
                                 >
                                   <Text
                                     style={[
-                                      s.smallMedium,
-                                      { color: isSrvDef ? c.accent : c.muted },
+                                      styles.smallMedium,
+                                      { color: isSrvDef ? colors.accent : colors.muted },
                                     ]}
                                   >
                                     {isSrvDef ? 'Default' : 'Set default'}
@@ -651,17 +631,19 @@ export function Credentials({ cfg, save, navigation }) {
                                   disabled={!!fetchingKey}
                                   onPress={() => confirmFetchGuild(b, srv)}
                                   style={{
-                                    height: 30,
-                                    paddingHorizontal: 11,
-                                    borderRadius: 999,
-                                    backgroundColor: c.cardAlt,
+                                    height: BTN_SMALL,
+                                    paddingHorizontal: 12,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor: colors.cardAlt,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
                                     flexDirection: 'row',
                                     alignItems: 'center',
                                     gap: 5,
                                   }}
                                 >
-                                  <Feather name="download" size={13} color={c.accent} />
-                                  <Text style={s.smallMedium}>
+                                  <Feather name="download" size={13} color={colors.accent} />
+                                  <Text style={styles.smallMedium}>
                                     {isFetching ? 'Syncing…' : 'Sync'}
                                   </Text>
                                 </Pressable>
@@ -672,21 +654,23 @@ export function Credentials({ cfg, save, navigation }) {
                                     onPress={() => confirmRemoveGuild(b, srv)}
                                     hitSlop={8}
                                     style={{
-                                      width: 28,
-                                      height: 28,
-                                      borderRadius: 14,
-                                      backgroundColor: c.dangerBg,
+                                      width: BTN_SMALL,
+                                      height: BTN_SMALL,
+                                      borderRadius: RADIUS.pill,
+                                      backgroundColor: colors.dangerBg,
+                                      borderWidth: 1,
+                                      borderColor: colors.dangerBorder,
                                       alignItems: 'center',
                                       justifyContent: 'center',
                                     }}
                                   >
-                                    <Feather name="x" size={14} color={c.danger} />
+                                    <Feather name="x" size={14} color={colors.dangerText} />
                                   </Pressable>
                                 ) : null}
                               </View>
 
                               {typeof cachedCount === 'number' && cachedMembers === 0 ? (
-                                <Text style={[s.muted, { marginTop: 6, marginBottom: 0 }]}>
+                                <Text style={[styles.muted, { marginTop: 6, marginBottom: 0 }]}>
                                   0 members synced · Enable Server Members Intent in Discord Developer Portal for @member autocomplete
                                 </Text>
                               ) : null}
@@ -712,7 +696,7 @@ export function Credentials({ cfg, save, navigation }) {
             )}
 
             {addBotOpen ? (
-              <View style={s.card}>
+              <View style={styles.card}>
                 <View
                   style={{
                     flexDirection: 'row',
@@ -721,7 +705,7 @@ export function Credentials({ cfg, save, navigation }) {
                     marginBottom: 10,
                   }}
                 >
-                  <Text style={s.medium}>Add Bot</Text>
+                  <Text style={styles.medium}>Add Bot</Text>
                   <Pressable
                     onPress={() => {
                       easeLayout();
@@ -729,7 +713,7 @@ export function Credentials({ cfg, save, navigation }) {
                     }}
                     style={{ padding: 4 }}
                   >
-                    <Feather name="x" size={16} color={c.muted} />
+                    <Feather name="x" size={16} color={colors.muted} />
                   </Pressable>
                 </View>
                 <Field
@@ -768,8 +752,8 @@ export function Credentials({ cfg, save, navigation }) {
         ) : (
           <View>
             {(d.webhooks || []).length === 0 ? (
-              <View style={s.card}>
-                <Text style={[s.muted, { textAlign: 'center', marginBottom: 0 }]}>
+              <View style={styles.card}>
+                <Text style={[styles.muted, { textAlign: 'center', marginBottom: 0 }]}>
                   No webhooks added yet. Tap + Add below to save a webhook URL.
                 </Text>
               </View>
@@ -785,10 +769,8 @@ export function Credentials({ cfg, save, navigation }) {
                   <View
                     key={h.id}
                     style={[
-                      s.card,
+                      styles.card,
                       {
-                        padding: 14,
-                        marginBottom: 12,
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 10,
@@ -803,10 +785,10 @@ export function Credentials({ cfg, save, navigation }) {
                       accent={isDef}
                     />
                     <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={[s.medium, { marginBottom: 2 }]}>
+                      <Text numberOfLines={1} style={[styles.medium, { marginBottom: 2 }]}>
                         {h.name}
                       </Text>
-                      <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
+                      <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                         {destHint}
                       </Text>
                     </View>
@@ -815,20 +797,20 @@ export function Credentials({ cfg, save, navigation }) {
                         persistHooksAndDefault(d.webhooks || [], { kind: 'webhook', id: h.id })
                       }
                       style={{
-                        height: 30,
+                        height: BTN_SMALL,
                         paddingHorizontal: 12,
-                        borderRadius: 999,
-                        backgroundColor: isDef ? '#132927' : c.cardAlt,
-                        borderWidth: isDef ? 1 : 0,
-                        borderColor: 'rgba(46, 160, 141, 0.45)',
+                        borderRadius: RADIUS.pill,
+                        backgroundColor: isDef ? colors.accentSoft : colors.cardAlt,
+                        borderWidth: 1,
+                        borderColor: isDef ? colors.accentBorder : colors.border,
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                     >
                       <Text
                         style={[
-                          s.smallMedium,
-                          { color: isDef ? c.accent : c.muted },
+                          styles.smallMedium,
+                          { color: isDef ? colors.accent : colors.muted },
                         ]}
                       >
                         {isDef ? 'Default' : 'Set default'}
@@ -840,15 +822,17 @@ export function Credentials({ cfg, save, navigation }) {
                         onPress={() => removeWebhook(h)}
                         hitSlop={8}
                         style={{
-                          width: 30,
-                          height: 30,
-                          borderRadius: 15,
-                          backgroundColor: c.dangerBg,
+                          width: BTN_SMALL,
+                          height: BTN_SMALL,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: colors.dangerBg,
+                          borderWidth: 1,
+                          borderColor: colors.dangerBorder,
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
                       >
-                        <Feather name="x" size={15} color={c.danger} />
+                        <Feather name="x" size={15} color={colors.dangerText} />
                       </Pressable>
                     ) : null}
                   </View>
@@ -857,7 +841,7 @@ export function Credentials({ cfg, save, navigation }) {
             )}
 
             {addHookOpen ? (
-              <View style={s.card}>
+              <View style={styles.card}>
                 <View
                   style={{
                     flexDirection: 'row',
@@ -866,7 +850,7 @@ export function Credentials({ cfg, save, navigation }) {
                     marginBottom: 10,
                   }}
                 >
-                  <Text style={s.medium}>Add Webhook</Text>
+                  <Text style={styles.medium}>Add Webhook</Text>
                   <Pressable
                     onPress={() => {
                       easeLayout();
@@ -874,7 +858,7 @@ export function Credentials({ cfg, save, navigation }) {
                     }}
                     style={{ padding: 4 }}
                   >
-                    <Feather name="x" size={16} color={c.muted} />
+                    <Feather name="x" size={16} color={colors.muted} />
                   </Pressable>
                 </View>
                 <Field
@@ -912,7 +896,6 @@ export function Credentials({ cfg, save, navigation }) {
         )}
       </FocusScrollView>
 
-      {/* Server Picker Modal for Adding a Server Under a Bot */}
       <SearchablePickerModal
         visible={!!guildPickerBot}
         title={guildPickerBot ? `Add Server (${guildPickerBot.name})` : 'Add Server'}
