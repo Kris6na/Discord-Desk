@@ -7,11 +7,12 @@ import {
   TextInput,
   PanResponder,
   Animated,
+  Dimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Button,
-  BottomSheet,
+  CenterModal,
   SegmentedTabs,
   SlideView,
   s,
@@ -311,7 +312,17 @@ export default function ColorField({ value, onChange }) {
         <Feather name="chevron-right" size={16} color={c.muted} />
       </Pressable>
 
-      <BottomSheet visible={open} onClose={() => setOpen(false)} maxHeight="86%">
+      <CenterModal visible={open} onClose={() => setOpen(false)} padding={16}>
+        <View
+          style={{
+            backgroundColor: c.card,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: c.border,
+            padding: 16,
+            maxHeight: Math.round(Dimensions.get('window').height * 0.86),
+          }}
+        >
         {/* Header */}
         <View
           style={{
@@ -489,7 +500,8 @@ export default function ColorField({ value, onChange }) {
             />
           </View>
         </View>
-      </BottomSheet>
+        </View>
+      </CenterModal>
     </View>
   );
 }

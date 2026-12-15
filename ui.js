@@ -558,12 +558,14 @@ export function SlideView({
 
 export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
   const [mounted, setMounted] = useState(visible);
-  const backdrop = useRef(new Animated.Value(0)).current;
-  const slide = useRef(new Animated.Value(0)).current;
+  const mountedRef = useRef(visible);
+  const backdrop = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const slide = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const { keyboardHeight } = useKeyboardHeight();
 
   useEffect(() => {
     if (visible) {
+      mountedRef.current = true;
       setMounted(true);
       backdrop.setValue(0);
       slide.setValue(0);
@@ -581,7 +583,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
           useNativeDriver: true,
         }),
       ]).start();
-    } else if (mounted) {
+    } else if (mountedRef.current) {
       Animated.parallel([
         Animated.timing(backdrop, {
           toValue: 0,
@@ -596,10 +598,13 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
           useNativeDriver: true,
         }),
       ]).start(({ finished }) => {
-        if (finished) setMounted(false);
+        if (finished) {
+          mountedRef.current = false;
+          setMounted(false);
+        }
       });
     }
-  }, [visible, mounted, backdrop, slide]);
+  }, [visible, backdrop, slide]);
 
   if (!mounted) return null;
 
@@ -664,30 +669,35 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
 
 export function CenterModal({ visible, onClose, padding = 18, children }) {
   const [mounted, setMounted] = useState(visible);
-  const anim = useRef(new Animated.Value(0)).current;
+  const mountedRef = useRef(visible);
+  const anim = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const { keyboardHeight } = useKeyboardHeight();
 
   useEffect(() => {
     if (visible) {
+      mountedRef.current = true;
       setMounted(true);
       anim.setValue(0);
       Animated.timing(anim, {
         toValue: 1,
-        duration: MOTION.fast + 20,
+        duration: MOTION.fast,
         easing: MOTION.easeOut,
         useNativeDriver: true,
       }).start();
-    } else if (mounted) {
+    } else if (mountedRef.current) {
       Animated.timing(anim, {
         toValue: 0,
-        duration: MOTION.fast - 10,
+        duration: 130,
         easing: MOTION.easeInOut,
         useNativeDriver: true,
       }).start(({ finished }) => {
-        if (finished) setMounted(false);
+        if (finished) {
+          mountedRef.current = false;
+          setMounted(false);
+        }
       });
     }
-  }, [visible, mounted, anim]);
+  }, [visible, anim]);
 
   if (!mounted) return null;
 
@@ -934,30 +944,100 @@ export function Section({ title, children, start, action }) {
 }
 
 let dialogListener = null;
+let toastListener = null;
+
+function inferToastTone(title = '', message = '') {
+  const txt = `${title} ${message}`.toLowerCase();
+  if (
+    /(fail|invalid|error|missing|needed|cannot|can't|could not|limit|no image|check message|permission|already)/.test(
+      txt
+    )
+  ) {
+    return 'error';
+  }
+  if (/(saved|sent|updated|applied|fetched|success|copied)/.test(txt)) {
+    return 'success';
+  }
+  return 'info';
+}
+
+export function showToast(title, message = '', tone = 'auto') {
+  if (!toastListener) return;
+  const resolvedTone = tone === 'auto' ? inferToastTone(title, message) : tone;
+  const textLen = (title || '').length + (message || '').length;
+  const duration =
+    resolvedTone === 'error' || textLen > 65 ? 3800 : 2800;
+  toastListener({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: title || '',
+    message: message || '',
+    tone: resolvedTone,
+    duration,
+  });
+}
 
 export function showAlert(title, message = '', buttons = null) {
-  const normalizedButtons =
-    Array.isArray(buttons) && buttons.length
-      ? buttons
-      : [{ text: 'OK' }];
+  const hasDecisions = Array.isArray(buttons) && buttons.length > 0;
+  if (!hasDecisions) {
+    showToast(title, message, 'auto');
+    return;
+  }
   if (dialogListener) {
     dialogListener({
       title: title || '',
       message: message || '',
-      buttons: normalizedButtons,
+      buttons,
     });
   }
 }
 
 export function AppDialogHost() {
   const [dialog, setDialog] = useState(null);
+  const [toast, setToast] = useState(null);
+  const toastAnim = useRef(new Animated.Value(0)).current;
+  const toastTimerRef = useRef(null);
+
+  const hideToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    Animated.timing(toastAnim, {
+      toValue: 0,
+      duration: 180,
+      easing: MOTION.easeInOut,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (finished) setToast(null);
+    });
+  }, [toastAnim]);
 
   useEffect(() => {
     dialogListener = (next) => setDialog(next);
+    toastListener = (next) => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setToast(next);
+      toastAnim.stopAnimation();
+      toastAnim.setValue(0);
+      Animated.timing(toastAnim, {
+        toValue: 1,
+        duration: 200,
+        easing: MOTION.easeOut,
+        useNativeDriver: true,
+      }).start();
+      toastTimerRef.current = setTimeout(() => {
+        hideToast();
+      }, next.duration || 3000);
+    };
     return () => {
       if (dialogListener) dialogListener = null;
+      if (toastListener) toastListener = null;
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, []);
+  }, [toastAnim, hideToast]);
 
   const dismiss = () => {
     const cancelBtn = dialog?.buttons?.find((b) => b.style === 'cancel');
@@ -974,62 +1054,167 @@ export function AppDialogHost() {
 
   const btns = dialog?.buttons || [];
 
+  const toastTone = toast?.tone || 'info';
+  const toastBorder =
+    toastTone === 'error'
+      ? c.danger
+      : toastTone === 'success'
+      ? c.accent
+      : c.border;
+  const toastIconName =
+    toastTone === 'error'
+      ? 'alert-circle'
+      : toastTone === 'success'
+      ? 'check-circle'
+      : 'info';
+  const toastIconColor =
+    toastTone === 'error'
+      ? '#FF9E9E'
+      : toastTone === 'success'
+      ? c.accent
+      : c.muted;
+
+  const toastTranslateY = toastAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-18, 0],
+  });
+  const toastScale = toastAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.96, 1],
+  });
+
   return (
-    <CenterModal visible={!!dialog} onClose={dismiss} padding={22}>
-      {dialog ? (
+    <>
+      {toast ? (
         <View
+          pointerEvents="box-none"
           style={{
-            backgroundColor: c.card,
-            borderRadius: 18,
-            borderWidth: 1,
-            borderColor: c.border,
-            overflow: 'hidden',
+            position: 'absolute',
+            top: 14,
+            left: 16,
+            right: 16,
+            zIndex: 9999,
+            elevation: 16,
+            alignItems: 'center',
           }}
         >
-          <View style={{ padding: 18 }}>
-            {dialog.title ? (
-              <Text style={[s.title, { marginBottom: dialog.message ? 8 : 0 }]}>
-                {dialog.title}
-              </Text>
-            ) : null}
-            {dialog.message ? (
-              <Text style={[s.text, { color: c.muted, lineHeight: 20 }]}>
-                {dialog.message}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={s.divider} />
-
-          <View
+          <Animated.View
             style={{
-              flexDirection: btns.length > 2 ? 'column' : 'row',
-              padding: 12,
-              gap: 8,
+              width: '100%',
+              maxWidth: 420,
+              opacity: toastAnim,
+              transform: [{ translateY: toastTranslateY }, { scale: toastScale }],
             }}
           >
-            {btns.map((btn, idx) => {
-              const isCancel = btn.style === 'cancel';
-              const isDestructive = btn.style === 'destructive';
-              const isPrimary =
-                !isCancel &&
-                !isDestructive &&
-                (btns.length === 1 || idx === btns.length - 1);
-              return (
-                <View key={`${btn.text || 'btn'}-${idx}`} style={btns.length <= 2 ? { flex: 1 } : null}>
-                  <Button
-                    compact
-                    quiet={!isPrimary && !isDestructive}
-                    danger={isDestructive}
-                    title={btn.text || 'OK'}
-                    onPress={() => handlePress(btn)}
-                  />
-                </View>
-              );
-            })}
-          </View>
+            <Pressable
+              onPress={hideToast}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                backgroundColor: '#1B222C',
+                borderWidth: 1,
+                borderColor: toastBorder,
+                borderRadius: 14,
+                paddingHorizontal: 14,
+                paddingVertical: 11,
+                shadowColor: '#000',
+                shadowOpacity: 0.4,
+                shadowRadius: 12,
+                shadowOffset: { width: 0, height: 6 },
+                elevation: 10,
+              }}
+            >
+              <Feather name={toastIconName} size={17} color={toastIconColor} />
+              <View style={{ flex: 1 }}>
+                {toast.title ? (
+                  <Text
+                    style={[
+                      s.medium,
+                      {
+                        color: toastTone === 'error' ? '#FFB4B4' : c.text,
+                      },
+                    ]}
+                  >
+                    {toast.title}
+                  </Text>
+                ) : null}
+                {toast.message ? (
+                  <Text
+                    style={[
+                      s.small,
+                      {
+                        color: c.muted,
+                        marginTop: toast.title ? 2 : 0,
+                        lineHeight: 17,
+                      },
+                    ]}
+                  >
+                    {toast.message}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          </Animated.View>
         </View>
       ) : null}
-    </CenterModal>
+
+      <CenterModal visible={!!dialog} onClose={dismiss} padding={22}>
+        {dialog ? (
+          <View
+            style={{
+              backgroundColor: c.card,
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: c.border,
+              overflow: 'hidden',
+            }}
+          >
+            <View style={{ padding: 18 }}>
+              {dialog.title ? (
+                <Text style={[s.title, { marginBottom: dialog.message ? 8 : 0 }]}>
+                  {dialog.title}
+                </Text>
+              ) : null}
+              {dialog.message ? (
+                <Text style={[s.text, { color: c.muted, lineHeight: 20 }]}>
+                  {dialog.message}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={s.divider} />
+
+            <View
+              style={{
+                flexDirection: btns.length > 2 ? 'column' : 'row',
+                padding: 12,
+                gap: 8,
+              }}
+            >
+              {btns.map((btn, idx) => {
+                const isCancel = btn.style === 'cancel';
+                const isDestructive = btn.style === 'destructive';
+                const isPrimary =
+                  !isCancel &&
+                  !isDestructive &&
+                  (btns.length === 1 || idx === btns.length - 1);
+                return (
+                  <View key={`${btn.text || 'btn'}-${idx}`} style={btns.length <= 2 ? { flex: 1 } : null}>
+                    <Button
+                      compact
+                      quiet={!isPrimary && !isDestructive}
+                      danger={isDestructive}
+                      title={btn.text || 'OK'}
+                      onPress={() => handlePress(btn)}
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+      </CenterModal>
+    </>
   );
 }

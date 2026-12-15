@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, Text, Switch, TextInput, Pressable, ScrollView } from 'react-native';
+import { View, Text, Switch, TextInput, Pressable, ScrollView, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Field, Button, Section, SegmentedTabs, CenterModal, easeLayout, s, c, FONT, SIZE, BTN_HEIGHT } from './ui';
+import { Field, Button, Section, SegmentedTabs, CenterModal, easeLayout, showToast, s, c, FONT, SIZE, BTN_HEIGHT } from './ui';
 import { SuggestTextInput } from './suggestions';
 import List from './list';
 import ColorField from './color';
@@ -92,6 +92,7 @@ function serializeButtonRows(rows) {
 
 function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
   const [rows, setRows] = useState(() => parseButtonRows(value, max));
+  const [focusedEmojiId, setFocusedEmojiId] = useState(null);
   const lastEmittedRef = useRef(value || '');
 
   useEffect(() => {
@@ -163,27 +164,54 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 }}
               />
 
-              <TextInput
-                value={row.emoji}
-                onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
-                placeholder="😁"
-                placeholderTextColor={c.muted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                accessibilityLabel="Button emoji"
+              <View
                 style={{
                   width: 68,
+                  minHeight: 44,
                   backgroundColor: c.cardAlt,
                   borderRadius: 12,
-                  paddingHorizontal: 8,
-                  paddingVertical: 10,
-                  minHeight: 44,
-                  textAlign: 'center',
-                  fontFamily: FONT.regular,
-                  fontSize: SIZE.body,
-                  color: c.text,
+                  justifyContent: 'center',
                 }}
-              />
+              >
+                {!row.emoji && focusedEmojiId !== row.id ? (
+                  <Text
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      textAlign: 'center',
+                      fontFamily: FONT.regular,
+                      fontSize: SIZE.small,
+                      color: c.muted,
+                    }}
+                  >
+                    Emoji
+                  </Text>
+                ) : null}
+                <TextInput
+                  value={row.emoji}
+                  onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
+                  onFocus={() => setFocusedEmojiId(row.id)}
+                  onBlur={() =>
+                    setFocusedEmojiId((cur) => (cur === row.id ? null : cur))
+                  }
+                  placeholder=""
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="Button emoji"
+                  style={{
+                    width: '100%',
+                    minHeight: 44,
+                    paddingHorizontal: 8,
+                    paddingVertical: 10,
+                    textAlign: 'center',
+                    fontFamily: FONT.regular,
+                    fontSize: SIZE.body,
+                    color: c.text,
+                  }}
+                />
+              </View>
 
               {max > 1 && rows.length > 1 ? (
                 <Pressable
@@ -250,6 +278,15 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
 
 function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false }) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  const hasAttachments = imageFiles.length > 0;
+
+  const handleSelectPress = () => {
+    if (!hasAttachments) {
+      showToast('Add an attachment first', '', 'info');
+      return;
+    }
+    setPickerOpen(true);
+  };
 
   return (
     <View>
@@ -258,30 +295,31 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          marginBottom: 4,
+          marginBottom: 6,
           gap: 8,
         }}
       >
         <Text style={[s.muted, { marginBottom: 0 }]}>{label}</Text>
-        {imageFiles.length > 0 ? (
-          <Pressable
-            onPress={() => setPickerOpen(true)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 5,
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: 999,
-              backgroundColor: c.cardAlt,
-              borderWidth: 1,
-              borderColor: c.border,
-            }}
+        <Pressable
+          onPress={handleSelectPress}
+          style={({ pressed }) => ({
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            borderRadius: 8,
+            backgroundColor: pressed ? '#252E38' : c.cardAlt,
+            borderWidth: 1,
+            borderColor: hasAttachments ? c.accent : c.border,
+          })}
+        >
+          <Text
+            style={[
+              s.smallMedium,
+              { color: hasAttachments ? c.accent : c.muted },
+            ]}
           >
-            <Feather name="paperclip" size={12} color={c.accent} />
-            <Text style={[s.smallMedium, { color: c.accent }]}>Attached</Text>
-          </Pressable>
-        ) : null}
+            Select
+          </Text>
+        </Pressable>
       </View>
 
       <Field
@@ -299,7 +337,7 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
             borderColor: c.border,
             padding: 16,
             minHeight: 180,
-            maxHeight: '80%',
+            maxHeight: Math.round(Dimensions.get('window').height * 0.78),
           }}
         >
           <View

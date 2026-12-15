@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
-import { View, Text, Pressable, ScrollView, Animated } from 'react-native';
+import { View, Text, Pressable, ScrollView, Animated, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, BottomSheet, PressScale, easeLayout, MOTION, s, c } from './ui';
+import { Button, CenterModal, PressScale, easeLayout, MOTION, s, c } from './ui';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
@@ -140,8 +140,8 @@ export default function List({
 }) {
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const add = (from) => {
-    easeLayout();
+  const add = (from, skipAnim = false) => {
+    if (!skipAnim) easeLayout();
     onChange([...items, cloneItem(from)]);
   };
   const duplicate = (i) => {
@@ -227,69 +227,81 @@ export default function List({
       ) : null}
 
       {useSheet ? (
-        <BottomSheet
+        <CenterModal
           visible={sheetOpen}
           onClose={() => setSheetOpen(false)}
-          maxHeight="78%"
+          padding={16}
         >
           <View
             style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
+              backgroundColor: c.card,
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: c.border,
+              padding: 16,
+              maxHeight: Math.round(Dimensions.get('window').height * 0.82),
             }}
           >
-            <Text style={s.title}>{addMenuTitle || `Add ${name}`}</Text>
-            <Pressable onPress={() => setSheetOpen(false)} style={{ padding: 4 }}>
-              <Feather name="x" size={20} color={c.muted} />
-            </Pressable>
-          </View>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: 12,
+              }}
+            >
+              <Text style={s.title}>{addMenuTitle || `Add ${name}`}</Text>
+              <Pressable onPress={() => setSheetOpen(false)} style={{ padding: 6 }}>
+                <Feather name="x" size={20} color={c.muted} />
+              </Pressable>
+            </View>
 
-          <ScrollView keyboardShouldPersistTaps="handled">
-            {adds.map(([title, from, meta = {}]) => (
-              <PressScale
-                key={title}
-                onPress={() => {
-                  add(from);
-                  setSheetOpen(false);
-                }}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: 12,
-                  borderRadius: 12,
-                  backgroundColor: c.cardAlt,
-                  marginBottom: 8,
-                  opacity: pressed ? 0.85 : 1,
-                })}
-              >
-                <View
-                  style={{
-                    width: 38,
-                    height: 38,
-                    borderRadius: 10,
-                    backgroundColor: '#132927',
-                    borderWidth: 1,
-                    borderColor: c.accentDark,
-                    alignItems: 'center',
-                    justifyContent: 'center',
+            <ScrollView keyboardShouldPersistTaps="handled">
+              {adds.map(([title, from, meta = {}], idx) => (
+                <Pressable
+                  key={title}
+                  onPress={() => {
+                    setSheetOpen(false);
+                    add(from, true);
                   }}
+                  style={({ pressed }) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: 12,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: c.border,
+                    backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                    marginBottom: idx === adds.length - 1 ? 0 : 8,
+                  })}
                 >
-                  <Feather name={meta.icon || 'plus'} size={18} color={c.accent} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.medium}>{title}</Text>
-                  {meta.desc ? (
-                    <Text style={[s.muted, { marginBottom: 0 }]}>{meta.desc}</Text>
-                  ) : null}
-                </View>
-                <Feather name="plus" size={16} color={c.muted} />
-              </PressScale>
-            ))}
-          </ScrollView>
-        </BottomSheet>
+                  <View
+                    style={{
+                      width: 38,
+                      height: 38,
+                      borderRadius: 10,
+                      backgroundColor: '#132927',
+                      borderWidth: 1,
+                      borderColor: c.accentDark,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Feather name={meta.icon || 'plus'} size={18} color={c.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.medium}>{title}</Text>
+                    {meta.desc ? (
+                      <Text style={[s.muted, { marginBottom: 0 }]}>{meta.desc}</Text>
+                    ) : null}
+                  </View>
+                  <Feather name="plus" size={16} color={c.muted} />
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        </CenterModal>
       ) : null}
     </View>
   );

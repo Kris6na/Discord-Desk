@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, Pressable, ScrollView, TextInput, Image } from 'react-native';
+import { View, Text, Pressable, ScrollView, TextInput, Image, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Button, CenterModal, FocusScrollView, easeLayout, s, c, FONT, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
@@ -275,7 +275,7 @@ export function SearchablePickerModal({
           borderColor: c.border,
           padding: 16,
           minHeight: MODAL_MIN_HEIGHT,
-          maxHeight: '88%',
+          maxHeight: Math.round(Dimensions.get('window').height * 0.84),
         }}
       >
         <View
@@ -437,7 +437,7 @@ export function DestinationThreePanelModal({
           borderWidth: 1,
           borderColor: c.border,
           padding: 16,
-          maxHeight: '88%',
+          maxHeight: Math.round(Dimensions.get('window').height * 0.84),
         }}
       >
         <View
@@ -454,7 +454,7 @@ export function DestinationThreePanelModal({
           </Pressable>
         </View>
 
-        <ScrollView keyboardShouldPersistTaps="handled">
+        <View>
           {sections.map((sec, idx) => {
             const isOpen = openSection === sec.key;
             return (
@@ -517,7 +517,7 @@ export function DestinationThreePanelModal({
               </View>
             );
           })}
-        </ScrollView>
+        </View>
 
         <View style={{ marginTop: 14 }}>
           <Button compact title="Done" onPress={onClose} />
