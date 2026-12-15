@@ -5,7 +5,7 @@
 <h1 align="center">Discord Desk</h1>
 
 <p align="center">
-  A dark-themed mobile studio for composing, previewing, and sending Discord messages via bots or webhooks.
+  A discord studio for composing, previewing, and sending Discord messages via bots or webhooks.
 </p>
 
 ---
