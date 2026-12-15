@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'LICENSE', 'README.md', .gitignore']
+    paths-ignore: ['**.md', 'LICENSE', 'README.md', '.gitignore']
   workflow_dispatch:
     inputs:
       publish_release:
