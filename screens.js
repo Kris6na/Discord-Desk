@@ -142,7 +142,6 @@ function buildSettingsState(src) {
     toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(src.toolbarButtons || {}) },
     deliveryOptionsEnabled: src.deliveryOptionsEnabled !== false,
     deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS, ...(src.deliveryOptions || {}) },
-    attachmentImagePickerEnabled: src.attachmentImagePickerEnabled !== false,
     compressPhotos: src.compressPhotos !== false,
     split: { ...DEFAULT_SPLIT, ...(src.split || {}), maxParts: MAX_SPLIT_PARTS },
   };
@@ -303,7 +302,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     () => ({ ...DEFAULT_DELIVERY_OPTIONS, ...(cfg.deliveryOptions || {}) }),
     [cfg.deliveryOptions]
   );
-  const attachmentImagePickerEnabled = cfg.attachmentImagePickerEnabled !== false;
 
   const activeBot = useMemo(
     () =>
@@ -1466,7 +1464,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     toolbarButtons,
     deliveryOptionsEnabled,
     deliveryOptions,
-    attachmentImagePickerEnabled,
     isDirty,
     resetSession,
     splitting,
@@ -1936,7 +1933,6 @@ export function Compose({ navigation, route }) {
     toolbarButtons,
     deliveryOptionsEnabled,
     deliveryOptions,
-    attachmentImagePickerEnabled,
     isDirty,
     resetSession,
     splitting,
@@ -2912,7 +2908,6 @@ export function Compose({ navigation, route }) {
                       onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
                       files={effectiveFiles}
                       autoSplit={splitting}
-                      showImagePicker={attachmentImagePickerEnabled}
                     />
                   </View>
                 ) : null}
@@ -2952,7 +2947,6 @@ export function Compose({ navigation, route }) {
                       onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
                       files={effectiveFiles}
                       autoSplit={splitting}
-                      showImagePicker={attachmentImagePickerEnabled}
                     />
                   </View>
                 ) : null}
@@ -3883,6 +3877,25 @@ const PART_INDICATOR_OPTIONS = [
   { value: 'short', label: '1/3' },
 ];
 
+const TOOLBAR_FORMAT_OPTIONS = [
+  { key: 'bold', label: 'Bold' },
+  { key: 'italic', label: 'Italic' },
+  { key: 'underline', label: 'Underline' },
+  { key: 'strikethrough', label: 'Strikethrough' },
+  { key: 'spoiler', label: 'Spoiler' },
+  { key: 'code', label: 'Code' },
+  { key: 'quote', label: 'Quote' },
+  { key: 'heading', label: 'Heading' },
+  { key: 'link', label: 'Link' },
+  { key: 'timestamp', label: 'Timestamp' },
+];
+
+const TOOLBAR_DELIVERY_OPTIONS = [
+  { key: 'mentions', label: 'Mentions' },
+  { key: 'silent', label: 'Silent' },
+  { key: 'suppressEmbeds', label: 'Suppress Embeds' },
+];
+
 export function Settings({ cfg, save, navigation, onBackHome }) {
   const [d, setD] = useState(() => buildSettingsState(cfg));
 
@@ -4015,14 +4028,73 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
             <Switch
               value={toolbarOptionsEnabled}
               onValueChange={(v) =>
-                persistUpdate({
-                  toolbarEnabled: v,
-                  deliveryOptionsEnabled: v,
-                })
+                persistUpdate(
+                  {
+                    toolbarEnabled: v,
+                    deliveryOptionsEnabled: v,
+                  },
+                  true
+                )
               }
               trackColor={{ false: c.border, true: c.accent }}
             />
           </View>
+          {toolbarOptionsEnabled ? (
+            <View>
+              <View style={s.divider} />
+              <View style={{ paddingVertical: 10, gap: 12 }}>
+                <View>
+                  <Text style={[s.muted, { marginBottom: 8 }]}>Formatting</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {TOOLBAR_FORMAT_OPTIONS.map((opt) => {
+                      const active = d.toolbarButtons?.[opt.key] !== false;
+                      return (
+                        <SettingChip
+                          key={opt.key}
+                          label={opt.label}
+                          active={active}
+                          onPress={() =>
+                            persistUpdate((prev) => ({
+                              ...prev,
+                              toolbarButtons: {
+                                ...prev.toolbarButtons,
+                                [opt.key]: !active,
+                              },
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View>
+                  <Text style={[s.muted, { marginBottom: 8 }]}>Delivery</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {TOOLBAR_DELIVERY_OPTIONS.map((opt) => {
+                      const active = d.deliveryOptions?.[opt.key] !== false;
+                      return (
+                        <SettingChip
+                          key={opt.key}
+                          label={opt.label}
+                          active={active}
+                          onPress={() =>
+                            persistUpdate((prev) => ({
+                              ...prev,
+                              deliveryOptions: {
+                                ...prev.deliveryOptions,
+                                [opt.key]: !active,
+                              },
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : null}
         </View>
 
         {/* 3. Auto-Split Long Messages */}
@@ -4085,17 +4157,8 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
           ) : null}
         </View>
 
-        {/* 4. Attachment Image Picker & Image Compression */}
+        {/* 4. Image Compression */}
         <View style={cardStyle}>
-          <View style={rowStyle}>
-            <Text style={s.medium}>Attachment Image Picker</Text>
-            <Switch
-              value={d.attachmentImagePickerEnabled !== false}
-              onValueChange={(v) => persistUpdate({ attachmentImagePickerEnabled: v })}
-              trackColor={{ false: c.border, true: c.accent }}
-            />
-          </View>
-          <View style={s.divider} />
           <View style={rowStyle}>
             <Text style={s.medium}>Image Compression</Text>
             <Switch

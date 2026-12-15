@@ -606,7 +606,7 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
   );
 }
 
-export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, showImagePicker = true }) => {
+export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -628,7 +628,6 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, showIma
                 value={e.authorIcon || ''}
                 onChangeText={(v) => set('authorIcon', v)}
                 imageFiles={imageFiles}
-                showSelect={showImagePicker}
                 onPickAttachment={(ref) => set('authorIcon', ref)}
               />
             </Section>
@@ -675,7 +674,6 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, showIma
                 onChangeText={(v) => set('images', v)}
                 multiline
                 imageFiles={imageFiles}
-                showSelect={showImagePicker}
                 onPickAttachment={(ref) =>
                   set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)
                 }
@@ -685,7 +683,6 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, showIma
                 value={e.thumb || ''}
                 onChangeText={(v) => set('thumb', v)}
                 imageFiles={imageFiles}
-                showSelect={showImagePicker}
                 onPickAttachment={(ref) => set('thumb', ref)}
               />
             </Section>
@@ -696,7 +693,6 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, showIma
                 value={e.footerIcon || ''}
                 onChangeText={(v) => set('footerIcon', v)}
                 imageFiles={imageFiles}
-                showSelect={showImagePicker}
                 onPickAttachment={(ref) => set('footerIcon', ref)}
               />
               {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
@@ -746,7 +742,7 @@ const sides = [
   { value: 'button', label: 'Link Button' },
 ];
 
-export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true, showImagePicker = true }) => {
+export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -784,7 +780,6 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true,
                   nested
                   files={files}
                   autoSplit={autoSplit}
-                  showImagePicker={showImagePicker}
                   onChange={(v) => put('blocks', v)}
                 />
               </View>
@@ -797,7 +792,6 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true,
               value={x.images || ''}
               onChange={(v) => put('images', v)}
               imageFiles={imageFiles}
-              showSelect={showImagePicker}
               max={10}
             />
           );
@@ -853,7 +847,6 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true,
                 value={x.thumb || ''}
                 onChangeText={(v) => put('thumb', v)}
                 imageFiles={imageFiles}
-                showSelect={showImagePicker}
                 onPickAttachment={(ref) => put('thumb', ref)}
               />
             )}

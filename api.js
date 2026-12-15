@@ -69,7 +69,6 @@ export const DEFAULT_CFG = {
   toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS },
   deliveryOptionsEnabled: true,
   deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS },
-  attachmentImagePickerEnabled: true,
   split: { ...DEFAULT_SPLIT },
 };
 
