@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { Text, View, Switch, Pressable, Keyboard } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { FocusScrollView, easeLayout, s, c, BTN_HEIGHT } from './ui';
+import {
+  FocusScrollView,
+  ScreenHeader,
+  useTheme,
+  RADIUS,
+  easeLayout,
+} from './ui';
 import { buildSettingsState } from './windows';
 import {
   DEFAULT_SPLIT,
@@ -11,23 +17,38 @@ import {
   MAX_SPLIT_PARTS,
 } from './api';
 
-function SettingChip({ label, active, onPress }) {
+function SettingChip({ label, active, onPress, icon = null }) {
+  const { colors, styles } = useTheme();
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => ({
-        paddingHorizontal: 11,
-        paddingVertical: 7,
-        borderRadius: 10,
-        backgroundColor: active ? '#132927' : pressed ? '#252E38' : c.cardAlt,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        borderRadius: RADIUS.chip,
+        backgroundColor: active
+          ? colors.accentSoft
+          : pressed
+          ? colors.hoverFill
+          : colors.cardAlt,
         borderWidth: 1,
-        borderColor: active ? c.accent : c.border,
+        borderColor: active ? colors.accentBorder : colors.border,
       })}
     >
+      {icon ? (
+        <Feather
+          name={icon}
+          size={13}
+          color={active ? colors.accent : colors.muted}
+        />
+      ) : null}
       <Text
         style={[
-          s.smallMedium,
-          { color: active ? c.accent : c.muted },
+          styles.smallMedium,
+          { color: active ? colors.accent : colors.muted },
         ]}
       >
         {label}
@@ -35,6 +56,12 @@ function SettingChip({ label, active, onPress }) {
     </Pressable>
   );
 }
+
+const APPEARANCE_OPTIONS = [
+  { value: 'system', label: 'System', icon: 'smartphone' },
+  { value: 'light', label: 'Light', icon: 'sun' },
+  { value: 'dark', label: 'Dark', icon: 'moon' },
+];
 
 const SUGGESTION_TYPE_OPTIONS = [
   { key: 'mentions', label: 'Mentions (@)' },
@@ -74,6 +101,7 @@ const TOOLBAR_DELIVERY_OPTIONS = [
 ];
 
 export function Settings({ cfg, save, navigation, onBackHome }) {
+  const { colors, styles } = useTheme();
   const [d, setD] = useState(() => buildSettingsState(cfg));
 
   const persistUpdate = (updater, animate = false) => {
@@ -82,6 +110,10 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
       const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
       const cleaned = {
         ...rawNext,
+        themeMode:
+          rawNext.themeMode === 'light' || rawNext.themeMode === 'dark'
+            ? rawNext.themeMode
+            : 'system',
         split: { ...DEFAULT_SPLIT, ...(rawNext.split || {}), maxParts: MAX_SPLIT_PARTS },
         suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES, ...(rawNext.suggestionTypes || {}) },
         toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(rawNext.toolbarButtons || {}) },
@@ -102,10 +134,8 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
   };
 
   const cardStyle = [
-    s.card,
+    styles.card,
     {
-      borderWidth: 1,
-      borderColor: c.border,
       paddingVertical: 4,
       marginBottom: 12,
     },
@@ -119,6 +149,8 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
     gap: 12,
   };
 
+  const activeThemeMode =
+    d.themeMode === 'light' || d.themeMode === 'dark' ? d.themeMode : 'system';
   const sugEnabled = d.suggestionsEnabled !== false;
   const toolbarOptionsEnabled =
     d.toolbarEnabled !== false && d.deliveryOptionsEnabled !== false;
@@ -126,52 +158,45 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: 18,
-          paddingTop: 18,
-          paddingBottom: 12,
-        }}
-      >
-        <Pressable
-          onPress={handleBack}
-          style={{
-            height: BTN_HEIGHT,
-            paddingRight: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Feather name="chevron-left" size={20} color={c.accent} />
-          <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-        </Pressable>
-        <Text style={s.title}>Settings</Text>
-        <View style={{ width: 64 }} />
-      </View>
+      <ScreenHeader title="Settings" onBack={handleBack} />
 
       <FocusScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
+        {/* 0. Appearance */}
+        <View style={cardStyle}>
+          <View style={{ paddingVertical: 10 }}>
+            <Text style={[styles.medium, { marginBottom: 8 }]}>Appearance</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {APPEARANCE_OPTIONS.map((opt) => (
+                <SettingChip
+                  key={opt.value}
+                  icon={opt.icon}
+                  label={opt.label}
+                  active={activeThemeMode === opt.value}
+                  onPress={() => persistUpdate({ themeMode: opt.value })}
+                />
+              ))}
+            </View>
+          </View>
+        </View>
+
         {/* 1. Autocomplete */}
         <View style={cardStyle}>
           <View style={rowStyle}>
-            <Text style={s.medium}>Autocomplete</Text>
+            <Text style={styles.medium}>Autocomplete</Text>
             <Switch
               value={sugEnabled}
               onValueChange={(v) => persistUpdate({ suggestionsEnabled: v }, true)}
-              trackColor={{ false: c.border, true: c.accent }}
+              trackColor={{ false: colors.border, true: colors.accent }}
             />
           </View>
           {sugEnabled ? (
             <View>
-              <View style={s.divider} />
+              <View style={styles.divider} />
               <View style={{ paddingVertical: 10 }}>
-                <Text style={[s.muted, { marginBottom: 8 }]}>Triggers</Text>
+                <Text style={[styles.muted, { marginBottom: 8 }]}>Triggers</Text>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                   {SUGGESTION_TYPE_OPTIONS.map((opt) => {
                     const active = d.suggestionTypes?.[opt.key] !== false;
@@ -201,7 +226,7 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
         {/* 2. Toolbar Options */}
         <View style={cardStyle}>
           <View style={rowStyle}>
-            <Text style={s.medium}>Toolbar Options</Text>
+            <Text style={styles.medium}>Toolbar Options</Text>
             <Switch
               value={toolbarOptionsEnabled}
               onValueChange={(v) =>
@@ -213,15 +238,15 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
                   true
                 )
               }
-              trackColor={{ false: c.border, true: c.accent }}
+              trackColor={{ false: colors.border, true: colors.accent }}
             />
           </View>
           {toolbarOptionsEnabled ? (
             <View>
-              <View style={s.divider} />
+              <View style={styles.divider} />
               <View style={{ paddingVertical: 10, gap: 12 }}>
                 <View>
-                  <Text style={[s.muted, { marginBottom: 8 }]}>Formatting</Text>
+                  <Text style={[styles.muted, { marginBottom: 8 }]}>Formatting</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {TOOLBAR_FORMAT_OPTIONS.map((opt) => {
                       const active = d.toolbarButtons?.[opt.key] !== false;
@@ -246,7 +271,7 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
                 </View>
 
                 <View>
-                  <Text style={[s.muted, { marginBottom: 8 }]}>Delivery</Text>
+                  <Text style={[styles.muted, { marginBottom: 8 }]}>Delivery</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {TOOLBAR_DELIVERY_OPTIONS.map((opt) => {
                       const active = d.deliveryOptions?.[opt.key] !== false;
@@ -277,24 +302,27 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
         {/* 3. Auto-Split Long Messages */}
         <View style={cardStyle}>
           <View style={rowStyle}>
-            <Text style={s.medium}>Auto-Split Long Messages</Text>
+            <Text style={styles.medium}>Auto-Split Long Messages</Text>
             <Switch
               value={splitOn}
               onValueChange={(v) =>
-                persistUpdate((prev) => ({
-                  ...prev,
-                  split: { ...prev.split, enabled: v },
-                }), true)
+                persistUpdate(
+                  (prev) => ({
+                    ...prev,
+                    split: { ...prev.split, enabled: v },
+                  }),
+                  true
+                )
               }
-              trackColor={{ false: c.border, true: c.accent }}
+              trackColor={{ false: colors.border, true: colors.accent }}
             />
           </View>
           {splitOn ? (
             <View>
-              <View style={s.divider} />
+              <View style={styles.divider} />
               <View style={{ paddingVertical: 10, gap: 12 }}>
                 <View>
-                  <Text style={[s.muted, { marginBottom: 8 }]}>Split By</Text>
+                  <Text style={[styles.muted, { marginBottom: 8 }]}>Split By</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {SPLIT_BOUNDARY_OPTIONS.map((opt) => (
                       <SettingChip
@@ -312,7 +340,7 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
                   </View>
                 </View>
                 <View>
-                  <Text style={[s.muted, { marginBottom: 8 }]}>Part Indicators</Text>
+                  <Text style={[styles.muted, { marginBottom: 8 }]}>Part Indicators</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {PART_INDICATOR_OPTIONS.map((opt) => (
                       <SettingChip
@@ -337,11 +365,11 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
         {/* 4. Image Compression */}
         <View style={cardStyle}>
           <View style={rowStyle}>
-            <Text style={s.medium}>Image Compression</Text>
+            <Text style={styles.medium}>Image Compression</Text>
             <Switch
               value={d.compressPhotos !== false}
               onValueChange={(v) => persistUpdate({ compressPhotos: v })}
-              trackColor={{ false: c.border, true: c.accent }}
+              trackColor={{ false: colors.border, true: colors.accent }}
             />
           </View>
         </View>

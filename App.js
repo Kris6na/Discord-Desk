@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import {
   ScrollView,
   View,
@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
+import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Store from 'expo-secure-store';
 import Cache from '@react-native-async-storage/async-storage';
@@ -30,26 +30,19 @@ import {
   DEFAULT_TOOLBAR_BUTTONS,
   DEFAULT_DELIVERY_OPTIONS,
 } from './api';
-import { c, s, PressScale, showAlert, AppDialogHost } from './ui';
+import {
+  ThemeProvider,
+  useTheme,
+  RADIUS,
+  PressScale,
+  showAlert,
+  AppDialogHost,
+} from './ui';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
 
 const Stack = createNativeStackNavigator();
-
-const navTheme = {
-  ...DefaultTheme,
-  dark: true,
-  colors: {
-    ...DefaultTheme.colors,
-    primary: c.accent,
-    background: c.bg,
-    card: c.bg,
-    text: c.text,
-    border: c.border,
-    notification: c.accent,
-  },
-};
 
 function mergeCfg(secretsObj, prefsObj) {
   const sec = secretsObj || {};
@@ -123,6 +116,8 @@ function mergeCfg(secretsObj, prefsObj) {
   const merged = {
     ...DEFAULT_CFG,
     ...prefs,
+    themeMode:
+      prefs.themeMode === 'light' || prefs.themeMode === 'dark' ? prefs.themeMode : 'system',
     bots,
     token: primaryToken,
     webhooks,
@@ -151,6 +146,309 @@ function resolveWebhookUrlForItem(cfg, item) {
     if (hit?.url) return hit.url;
   }
   return (item?.hookUrl || '').trim();
+}
+
+function AppShell({
+  fontsLoaded,
+  cfg,
+  saveCfg,
+  savedItems,
+  sentHistory,
+  loadingHistoryId,
+  updater,
+  refreshLists,
+  handleLoadSaved,
+  handleDeleteSaved,
+  handlePickSentHistory,
+  handleDeleteSent,
+  handleClearHistoryItem,
+}) {
+  const { colors, styles, isDark } = useTheme();
+
+  const navTheme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      dark: isDark,
+      colors: {
+        ...base.colors,
+        primary: colors.accent,
+        background: colors.bg,
+        card: colors.bg,
+        text: colors.text,
+        border: colors.border,
+        notification: colors.accent,
+      },
+    };
+  }, [isDark, colors]);
+
+  if (!fontsLoaded || !cfg) {
+    return (
+      <SafeAreaView style={[styles.screen, { justifyContent: 'center', alignItems: 'center' }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <Text style={styles.muted}>Loading Discord Desk...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  const navItems = [
+    {
+      id: 'EditHistory',
+      title: 'Sent Messages',
+      subtitle: 'Manage recently sent messages',
+      icon: 'refresh-cw',
+    },
+    {
+      id: 'Saved',
+      title: 'Saved Messages',
+      subtitle: 'Drafts and templates',
+      icon: 'bookmark',
+    },
+    {
+      id: 'Credentials',
+      title: 'Credentials',
+      subtitle: 'Bots, synced servers & webhooks',
+      icon: 'key',
+    },
+    {
+      id: 'Settings',
+      title: 'Settings',
+      subtitle: 'Appearance, autocomplete & preferences',
+      icon: 'sliders',
+    },
+  ];
+
+  return (
+    <SafeAreaView style={styles.screen}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ComposeProvider cfg={cfg} onSaveCfg={saveCfg}>
+          <NavigationContainer
+            theme={navTheme}
+            onStateChange={(state) => {
+              const current = state?.routes?.[state.index]?.name;
+              if (current === 'Home' || current === 'Saved' || current === 'EditHistory') {
+                refreshLists();
+              }
+            }}
+          >
+            <Stack.Navigator
+              initialRouteName="Home"
+              screenOptions={{
+                headerShown: false,
+                animation: 'slide_from_right',
+                contentStyle: { backgroundColor: colors.bg },
+              }}
+            >
+              <Stack.Screen name="Home">
+                {({ navigation }) => (
+                  <ScrollView
+                    contentContainerStyle={{
+                      padding: 18,
+                      paddingBottom: 28,
+                      flexGrow: 1,
+                      justifyContent: 'space-between',
+                    }}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    <View>
+                      <Text style={[styles.title, { marginBottom: 4 }]}>
+                        Discord Desk
+                      </Text>
+                      <Text style={[styles.muted, { marginBottom: 18 }]}>
+                        Bot & webhook studio for Discord
+                      </Text>
+
+                      {/* Hero Card: New Message */}
+                      <PressScale
+                        onPress={() =>
+                          navigation.navigate('Compose', {
+                            loadKey: Date.now(),
+                            initialLoad: null,
+                          })
+                        }
+                        style={({ pressed }) => ({
+                          backgroundColor: colors.accentSoft,
+                          borderRadius: RADIUS.card,
+                          borderWidth: 1,
+                          borderColor: colors.accentBorder,
+                          padding: 16,
+                          marginBottom: 14,
+                          opacity: pressed ? 0.9 : 1,
+                        })}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                          <View
+                            style={{
+                              width: 48,
+                              height: 48,
+                              borderRadius: RADIUS.field,
+                              backgroundColor: colors.card,
+                              borderWidth: 1,
+                              borderColor: colors.accentBorder,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Feather name="edit-3" size={20} color={colors.accent} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.medium, { marginBottom: 2 }]}>
+                              New Message
+                            </Text>
+                            <Text style={[styles.muted, { marginBottom: 0 }]}>
+                              Plain text, embeds & Components V2
+                            </Text>
+                          </View>
+                          <Feather name="chevron-right" size={18} color={colors.muted} />
+                        </View>
+                      </PressScale>
+
+                      {/* Grouped Navigation Card */}
+                      <View
+                        style={{
+                          backgroundColor: colors.card,
+                          borderRadius: RADIUS.card,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                          overflow: 'hidden',
+                          marginBottom: 18,
+                        }}
+                      >
+                        {navItems.map((item, idx) => (
+                          <View key={item.id}>
+                            {idx > 0 ? (
+                              <View style={[styles.divider, { marginLeft: 56 }]} />
+                            ) : null}
+                            <PressScale
+                              scaleTo={0.985}
+                              onPress={() => navigation.navigate(item.id)}
+                              style={({ pressed }) => ({
+                                paddingHorizontal: 16,
+                                paddingVertical: 15,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 14,
+                                backgroundColor: pressed ? colors.cardAlt : 'transparent',
+                              })}
+                            >
+                              <View
+                                style={{
+                                  width: 26,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Feather name={item.icon} size={20} color={colors.muted} />
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.medium, { marginBottom: 2 }]}>
+                                  {item.title}
+                                </Text>
+                                <Text style={[styles.muted, { marginBottom: 0 }]}>
+                                  {item.subtitle}
+                                </Text>
+                              </View>
+                              <Feather name="chevron-right" size={18} color={colors.muted} />
+                            </PressScale>
+                          </View>
+                        ))}
+                      </View>
+                    </View>
+
+                    {/* Bottom Centered Updates Pill */}
+                    <View style={{ alignItems: 'center', paddingTop: 8 }}>
+                      <PressScale
+                        onPress={updater.press}
+                        style={({ pressed }) => ({
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 8,
+                          paddingHorizontal: 16,
+                          paddingVertical: 9,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: colors.card,
+                          borderWidth: 1,
+                          borderColor: updater.dot ? colors.accentBorder : colors.border,
+                          opacity: pressed ? 0.85 : 1,
+                        })}
+                      >
+                        <Feather
+                          name="download"
+                          size={14}
+                          color={updater.dot ? colors.accent : colors.muted}
+                        />
+                        <Text
+                          style={[
+                            styles.small,
+                            { color: updater.dot ? colors.text : colors.muted },
+                          ]}
+                        >
+                          Updates: {updater.subtitle}
+                        </Text>
+                        {updater.dot ? (
+                          <View
+                            style={{
+                              width: 8,
+                              height: 8,
+                              borderRadius: 4,
+                              backgroundColor: colors.accent,
+                            }}
+                          />
+                        ) : null}
+                      </PressScale>
+                    </View>
+                  </ScrollView>
+                )}
+              </Stack.Screen>
+
+              <Stack.Screen name="Compose" component={Compose} />
+
+              <Stack.Screen name="Saved">
+                {({ navigation }) => (
+                  <SavedMessagesWindow
+                    items={savedItems}
+                    onUse={(item) => handleLoadSaved(item, navigation)}
+                    onDelete={handleDeleteSaved}
+                    onBack={() => navigation.goBack()}
+                  />
+                )}
+              </Stack.Screen>
+
+              <Stack.Screen name="EditHistory">
+                {({ navigation }) => (
+                  <EditHistoryWindow
+                    history={sentHistory}
+                    loadingId={loadingHistoryId}
+                    onPick={(item) => handlePickSentHistory(item, navigation)}
+                    onDelete={handleDeleteSent}
+                    onClear={handleClearHistoryItem}
+                    onBack={() => navigation.goBack()}
+                  />
+                )}
+              </Stack.Screen>
+
+              <Stack.Screen name="Credentials">
+                {({ navigation }) => (
+                  <Credentials cfg={cfg} save={saveCfg} navigation={navigation} />
+                )}
+              </Stack.Screen>
+
+              <Stack.Screen name="Settings">
+                {({ navigation }) => (
+                  <Settings cfg={cfg} save={saveCfg} navigation={navigation} />
+                )}
+              </Stack.Screen>
+            </Stack.Navigator>
+          </NavigationContainer>
+        </ComposeProvider>
+      </KeyboardAvoidingView>
+      <AppDialogHost />
+    </SafeAreaView>
+  );
 }
 
 export default function App() {
@@ -434,273 +732,25 @@ ${item.snippet || ''}`,
     await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
   };
 
-  if (!fontsLoaded || !cfg) {
-    return (
-      <SafeAreaProvider>
-        <SafeAreaView style={[s.screen, { justifyContent: 'center', alignItems: 'center' }]}>
-          <StatusBar style="light" />
-          <Text style={s.muted}>Loading Discord Desk...</Text>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    );
-  }
-
-  const navItems = [
-    {
-      id: 'EditHistory',
-      title: 'Sent Messages',
-      subtitle: 'Manage recently sent messages',
-      icon: 'refresh-cw',
-    },
-    {
-      id: 'Saved',
-      title: 'Saved Messages',
-      subtitle: 'Drafts and templates',
-      icon: 'bookmark',
-    },
-    {
-      id: 'Credentials',
-      title: 'Credentials',
-      subtitle: 'Bots, synced servers & webhooks',
-      icon: 'key',
-    },
-    {
-      id: 'Settings',
-      title: 'Settings',
-      subtitle: 'Autocomplete, toolbar & preferences',
-      icon: 'sliders',
-    },
-  ];
-
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={s.screen}>
-        <StatusBar style="light" />
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <ComposeProvider cfg={cfg} onSaveCfg={saveCfg}>
-            <NavigationContainer
-              theme={navTheme}
-              onStateChange={(state) => {
-                const current = state?.routes?.[state.index]?.name;
-                if (current === 'Home' || current === 'Saved' || current === 'EditHistory') {
-                  refreshLists();
-                }
-              }}
-            >
-              <Stack.Navigator
-                initialRouteName="Home"
-                screenOptions={{
-                  headerShown: false,
-                  animation: 'slide_from_right',
-                  contentStyle: { backgroundColor: c.bg },
-                }}
-              >
-                <Stack.Screen name="Home">
-                  {({ navigation }) => (
-                    <ScrollView
-                      contentContainerStyle={{
-                        padding: 18,
-                        paddingBottom: 28,
-                        flexGrow: 1,
-                        justifyContent: 'space-between',
-                      }}
-                      keyboardShouldPersistTaps="handled"
-                    >
-                      <View>
-                        <Text style={[s.title, { fontSize: 22, marginBottom: 4 }]}>
-                          Discord Desk
-                        </Text>
-                        <Text style={[s.muted, { marginBottom: 20 }]}>
-                          Bot & webhook studio for Discord
-                        </Text>
-
-                        {/* Hero Card: New Message */}
-                        <PressScale
-                          onPress={() =>
-                            navigation.navigate('Compose', {
-                              loadKey: Date.now(),
-                              initialLoad: null,
-                            })
-                          }
-                          style={({ pressed }) => ({
-                            backgroundColor: '#132927',
-                            borderRadius: 18,
-                            borderWidth: 1,
-                            borderColor: 'rgba(46, 160, 141, 0.42)',
-                            padding: 16,
-                            marginBottom: 14,
-                            opacity: pressed ? 0.9 : 1,
-                          })}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                            <View
-                              style={{
-                                width: 52,
-                                height: 52,
-                                borderRadius: 14,
-                                backgroundColor: 'rgba(46, 160, 141, 0.16)',
-                                borderWidth: 1,
-                                borderColor: 'rgba(46, 160, 141, 0.35)',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <Feather name="edit-3" size={22} color={c.accent} />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <Text style={[s.medium, { fontSize: 16, marginBottom: 2 }]}>
-                                New Message
-                              </Text>
-                              <Text style={[s.muted, { marginBottom: 0 }]}>
-                                Plain text, embeds & Components V2
-                              </Text>
-                            </View>
-                            <Feather name="chevron-right" size={18} color={c.muted} />
-                          </View>
-                        </PressScale>
-
-                        {/* Grouped Navigation Card */}
-                        <View
-                          style={{
-                            backgroundColor: c.card,
-                            borderRadius: 16,
-                            overflow: 'hidden',
-                            marginBottom: 18,
-                          }}
-                        >
-                          {navItems.map((item, idx) => (
-                            <View key={item.id}>
-                              {idx > 0 ? (
-                                <View style={[s.divider, { marginLeft: 56 }]} />
-                              ) : null}
-                              <PressScale
-                                scaleTo={0.985}
-                                onPress={() => navigation.navigate(item.id)}
-                                style={({ pressed }) => ({
-                                  paddingHorizontal: 16,
-                                  paddingVertical: 15,
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  gap: 14,
-                                  backgroundColor: pressed ? c.cardAlt : 'transparent',
-                                })}
-                              >
-                                <View
-                                  style={{
-                                    width: 26,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  }}
-                                >
-                                  <Feather name={item.icon} size={20} color={c.muted} />
-                                </View>
-                                <View style={{ flex: 1 }}>
-                                  <Text style={[s.medium, { marginBottom: 2 }]}>
-                                    {item.title}
-                                  </Text>
-                                  <Text style={[s.muted, { marginBottom: 0 }]}>
-                                    {item.subtitle}
-                                  </Text>
-                                </View>
-                                <Feather name="chevron-right" size={18} color={c.muted} />
-                              </PressScale>
-                            </View>
-                          ))}
-                        </View>
-                      </View>
-
-                      {/* Bottom Centered Updates Pill */}
-                      <View style={{ alignItems: 'center', paddingTop: 8 }}>
-                        <PressScale
-                          onPress={updater.press}
-                          style={({ pressed }) => ({
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 8,
-                            paddingHorizontal: 16,
-                            paddingVertical: 9,
-                            borderRadius: 999,
-                            backgroundColor: c.card,
-                            borderWidth: 1,
-                            borderColor: updater.dot ? c.accent : c.border,
-                            opacity: pressed ? 0.85 : 1,
-                          })}
-                        >
-                          <Feather
-                            name="download"
-                            size={14}
-                            color={updater.dot ? c.accent : c.muted}
-                          />
-                          <Text
-                            style={[
-                              s.small,
-                              { color: updater.dot ? c.text : c.muted },
-                            ]}
-                          >
-                            Updates: {updater.subtitle}
-                          </Text>
-                          {updater.dot ? (
-                            <View
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: 4,
-                                backgroundColor: c.accent,
-                              }}
-                            />
-                          ) : null}
-                        </PressScale>
-                      </View>
-                    </ScrollView>
-                  )}
-                </Stack.Screen>
-
-                <Stack.Screen name="Compose" component={Compose} />
-
-                <Stack.Screen name="Saved">
-                  {({ navigation }) => (
-                    <SavedMessagesWindow
-                      items={savedItems}
-                      onUse={(item) => handleLoadSaved(item, navigation)}
-                      onDelete={handleDeleteSaved}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </Stack.Screen>
-
-                <Stack.Screen name="EditHistory">
-                  {({ navigation }) => (
-                    <EditHistoryWindow
-                      history={sentHistory}
-                      loadingId={loadingHistoryId}
-                      onPick={(item) => handlePickSentHistory(item, navigation)}
-                      onDelete={handleDeleteSent}
-                      onClear={handleClearHistoryItem}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </Stack.Screen>
-
-                <Stack.Screen name="Credentials">
-                  {({ navigation }) => (
-                    <Credentials cfg={cfg} save={saveCfg} navigation={navigation} />
-                  )}
-                </Stack.Screen>
-
-                <Stack.Screen name="Settings">
-                  {({ navigation }) => (
-                    <Settings cfg={cfg} save={saveCfg} navigation={navigation} />
-                  )}
-                </Stack.Screen>
-              </Stack.Navigator>
-            </NavigationContainer>
-          </ComposeProvider>
-        </KeyboardAvoidingView>
-        <AppDialogHost />
-      </SafeAreaView>
+      <ThemeProvider themeMode={cfg?.themeMode || 'system'}>
+        <AppShell
+          fontsLoaded={fontsLoaded}
+          cfg={cfg}
+          saveCfg={saveCfg}
+          savedItems={savedItems}
+          sentHistory={sentHistory}
+          loadingHistoryId={loadingHistoryId}
+          updater={updater}
+          refreshLists={refreshLists}
+          handleLoadSaved={handleLoadSaved}
+          handleDeleteSaved={handleDeleteSaved}
+          handlePickSentHistory={handlePickSentHistory}
+          handleDeleteSent={handleDeleteSent}
+          handleClearHistoryItem={handleClearHistoryItem}
+        />
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }

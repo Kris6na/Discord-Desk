@@ -25,6 +25,7 @@ import {
   Image,
   Dimensions,
   AccessibilityInfo,
+  useColorScheme,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -37,21 +38,72 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-export const BTN_HEIGHT = 48; // main actions and menu tiles
-export const BTN_SMALL = 38; // buttons inside menus, editors and toolbars
+export const BTN_HEIGHT = 48; // primary actions
+export const BTN_SMALL = 36; // compact buttons, inline pills & toolbar controls
 
-export const c = {
-  bg: '#0E1216',
-  card: '#161B22',
-  cardAlt: '#1E252E',
-  border: '#262E38',
-  text: '#E6ECF3',
-  muted: '#8E9BAE',
-  accent: '#2EA08D',
-  accentDark: '#163834',
-  danger: '#E05A5A',
-  dangerBg: '#3A1F24',
+export const RADIUS = {
+  card: 16,
+  field: 12,
+  chip: 10,
+  pill: 999,
 };
+
+export const DARK_COLORS = {
+  isDark: true,
+  bg: '#0C1014',
+  card: '#151B22',
+  cardAlt: '#1D252F',
+  border: '#27313D',
+  inputBorder: '#2E3947',
+  text: '#F0F4F8',
+  muted: '#9AA6B8',
+  accent: '#33B5A0',
+  accentText: '#061412',
+  accentSoft: '#132D2B',
+  accentBorder: '#2B7A6E',
+  accentDisabledBg: '#193532',
+  accentDisabledBorder: '#244A45',
+  accentDisabledText: '#8BB3AD',
+  danger: '#FF8F8F',
+  dangerBg: '#381B20',
+  dangerBorder: '#B84444',
+  dangerText: '#FF9E9E',
+  overlay: 'rgba(5, 8, 12, 0.72)',
+  toastBg: '#192029',
+  hoverFill: '#242E3A',
+};
+
+export const LIGHT_COLORS = {
+  isDark: false,
+  bg: '#F4F6F9',
+  card: '#FFFFFF',
+  cardAlt: '#EDF1F6',
+  border: '#DCE2EA',
+  inputBorder: '#D5DCE6',
+  text: '#111827',
+  muted: '#526071',
+  accent: '#167C6E',
+  accentText: '#FFFFFF',
+  accentSoft: '#E3F5F2',
+  accentBorder: '#8FD1C7',
+  accentDisabledBg: '#CFE7E3',
+  accentDisabledBorder: '#B3D7D1',
+  accentDisabledText: '#4F7A73',
+  danger: '#C93B3B',
+  dangerBg: '#FDECEC',
+  dangerBorder: '#F2B8B8',
+  dangerText: '#B92B2B',
+  overlay: 'rgba(15, 23, 42, 0.45)',
+  toastBg: '#FFFFFF',
+  hoverFill: '#E4E9F0',
+};
+
+// Mutable active palette so legacy `c` references always stay in sync with current theme
+export const c = { ...DARK_COLORS };
+
+export function applyPalette(palette) {
+  Object.assign(c, palette);
+}
 
 export const FONT = {
   regular: 'Inter_400Regular',
@@ -61,12 +113,185 @@ export const FONT = {
 };
 export const fonts = FONT;
 
-// Strict 3-size typographic scale (Regular & Medium)
+// Strict 3-level typographic scale (Inter Regular & Medium across all UI & fields)
 export const SIZE = {
   title: 18,
   body: 14,
   small: 12,
 };
+
+export function createStyles(palette = c) {
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: palette.bg,
+    },
+    title: {
+      fontFamily: FONT.medium,
+      fontSize: SIZE.title,
+      color: palette.text,
+    },
+    titleRegular: {
+      fontFamily: FONT.regular,
+      fontSize: SIZE.title,
+      color: palette.text,
+    },
+    text: {
+      fontFamily: FONT.regular,
+      fontSize: SIZE.body,
+      color: palette.text,
+    },
+    medium: {
+      fontFamily: FONT.medium,
+      fontSize: SIZE.body,
+      color: palette.text,
+    },
+    muted: {
+      fontFamily: FONT.regular,
+      fontSize: SIZE.small,
+      color: palette.muted,
+      marginBottom: 4,
+    },
+    small: {
+      fontFamily: FONT.regular,
+      fontSize: SIZE.small,
+      color: palette.text,
+    },
+    smallMedium: {
+      fontFamily: FONT.medium,
+      fontSize: SIZE.small,
+      color: palette.text,
+    },
+    mono: {
+      fontFamily: FONT.mono,
+      fontSize: SIZE.small,
+      color: palette.text,
+    },
+    card: {
+      backgroundColor: palette.card,
+      borderRadius: RADIUS.card,
+      borderWidth: 1,
+      borderColor: palette.border,
+      padding: 14,
+      marginBottom: 12,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: palette.border,
+    },
+    input: {
+      fontFamily: FONT.regular,
+      fontSize: SIZE.body,
+      color: palette.text,
+      backgroundColor: palette.cardAlt,
+      borderWidth: 1,
+      borderColor: palette.inputBorder,
+      borderRadius: RADIUS.field,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      marginBottom: 10,
+    },
+    btn: {
+      height: BTN_HEIGHT,
+      borderRadius: RADIUS.pill,
+      paddingHorizontal: 16,
+      backgroundColor: palette.accent,
+      borderWidth: 1,
+      borderColor: palette.accent,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    btnQuiet: {
+      backgroundColor: palette.card,
+      borderColor: palette.border,
+    },
+    btnDanger: {
+      backgroundColor: palette.dangerBg,
+      borderColor: palette.dangerBorder,
+    },
+    btnText: {
+      fontFamily: FONT.medium,
+      fontSize: SIZE.body,
+      color: palette.accentText,
+    },
+    btnQuietText: {
+      color: palette.text,
+    },
+    btnDangerText: {
+      color: palette.dangerText,
+    },
+    tile: {
+      flex: 1,
+      height: BTN_HEIGHT,
+      backgroundColor: palette.card,
+      borderWidth: 1,
+      borderColor: palette.border,
+      borderRadius: RADIUS.pill,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    tileActive: {
+      borderColor: palette.accentBorder,
+      backgroundColor: palette.accentSoft,
+    },
+    tileDisabled: {
+      opacity: 0.42,
+    },
+  });
+}
+
+// Mutable active stylesheet synchronized with current theme
+export const s = createStyles(DARK_COLORS);
+
+export function applyStyles(palette) {
+  const next = createStyles(palette);
+  Object.assign(s, next);
+}
+
+const ThemeContext = createContext({
+  themeMode: 'system',
+  resolvedTheme: 'dark',
+  isDark: true,
+  colors: DARK_COLORS,
+  styles: s,
+});
+
+export function ThemeProvider({ themeMode = 'system', children }) {
+  const systemScheme = useColorScheme();
+  const mode = themeMode === 'light' || themeMode === 'dark' ? themeMode : 'system';
+  const resolvedTheme =
+    mode === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : mode;
+  const isDark = resolvedTheme === 'dark';
+  const colors = isDark ? DARK_COLORS : LIGHT_COLORS;
+
+  applyPalette(colors);
+  const styles = useMemo(() => {
+    const created = createStyles(colors);
+    Object.assign(s, created);
+    return created;
+  }, [colors]);
+
+  const value = useMemo(
+    () => ({
+      themeMode: mode,
+      resolvedTheme,
+      isDark,
+      colors,
+      styles,
+    }),
+    [mode, resolvedTheme, isDark, colors, styles]
+  );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+export function useTheme() {
+  return useContext(ThemeContext);
+}
 
 let reduceMotionEnabled = false;
 AccessibilityInfo.isReduceMotionEnabled?.()
@@ -82,7 +307,6 @@ export function motionDuration(ms) {
   return reduceMotionEnabled ? 0 : ms;
 }
 
-// Unified system UI motion scale (Material 3 / Android system timing)
 export const MOTION = {
   fast: 150,
   open: 250,
@@ -93,7 +317,6 @@ export const MOTION = {
   easeInOut: Easing.bezier(0.2, 0.0, 0.0, 1.0),
 };
 
-// Dedicated toast curves (kept independent from system UI motion)
 const TOAST_EASE_OUT = Easing.out(Easing.cubic);
 const TOAST_EASE_IN_OUT = Easing.inOut(Easing.cubic);
 
@@ -113,6 +336,46 @@ export function easeLayout(duration = MOTION.open) {
       property: LayoutAnimation.Properties.opacity,
     },
   });
+}
+
+export function ScreenHeader({ title, onBack, right = null }) {
+  const { colors, styles } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 18,
+        paddingTop: 14,
+        paddingBottom: 10,
+      }}
+    >
+      <View style={{ width: 84, alignItems: 'flex-start' }}>
+        {onBack ? (
+          <Pressable
+            onPress={onBack}
+            style={{
+              height: BTN_HEIGHT,
+              paddingRight: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <Feather name="chevron-left" size={20} color={colors.accent} />
+            <Text style={[styles.medium, { color: colors.accent }]}>Back</Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      <Text numberOfLines={1} style={[styles.title, { flex: 1, textAlign: 'center' }]}>
+        {title}
+      </Text>
+
+      <View style={{ width: 84, alignItems: 'flex-end' }}>{right}</View>
+    </View>
+  );
 }
 
 export function useKeyboardHeight() {
@@ -183,7 +446,6 @@ export function FocusScrollView({
               : kbH > 0
               ? winH - kbH
               : winH;
-          // Visible bottom edge above both the keyboard and the ScrollView viewport
           const visibleBottom =
             Math.min(scrollBottom, kbTop) - extraBottomSpace - 28;
           const visibleTop = Math.max(scrollTop + 12, 96);
@@ -275,124 +537,6 @@ export function FocusScrollView({
   );
 }
 
-export const s = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: c.bg,
-  },
-  title: {
-    fontFamily: FONT.medium,
-    fontSize: SIZE.title,
-    color: c.text,
-  },
-  titleRegular: {
-    fontFamily: FONT.regular,
-    fontSize: SIZE.title,
-    color: c.text,
-  },
-  text: {
-    fontFamily: FONT.regular,
-    fontSize: SIZE.body,
-    color: c.text,
-  },
-  medium: {
-    fontFamily: FONT.medium,
-    fontSize: SIZE.body,
-    color: c.text,
-  },
-  muted: {
-    fontFamily: FONT.regular,
-    fontSize: SIZE.small,
-    color: c.muted,
-    marginBottom: 4,
-  },
-  small: {
-    fontFamily: FONT.regular,
-    fontSize: SIZE.small,
-    color: c.text,
-  },
-  smallMedium: {
-    fontFamily: FONT.medium,
-    fontSize: SIZE.small,
-    color: c.text,
-  },
-  mono: {
-    fontFamily: FONT.mono,
-    fontSize: SIZE.small,
-    color: c.text,
-  },
-  card: {
-    backgroundColor: c.card,
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 12,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: c.border,
-  },
-  input: {
-    fontFamily: FONT.regular,
-    fontSize: SIZE.body,
-    color: c.text,
-    backgroundColor: c.cardAlt,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    marginBottom: 10,
-  },
-  btn: {
-    height: BTN_HEIGHT,
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    backgroundColor: c.accent,
-    borderWidth: 1,
-    borderColor: c.accent,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  btnQuiet: {
-    backgroundColor: c.card,
-    borderColor: c.border,
-  },
-  btnDanger: {
-    backgroundColor: c.dangerBg,
-    borderColor: c.danger,
-  },
-  btnText: {
-    fontFamily: FONT.medium,
-    fontSize: SIZE.body,
-    color: '#081210',
-  },
-  btnQuietText: {
-    color: c.text,
-  },
-  btnDangerText: {
-    color: '#FF9E9E',
-  },
-  tile: {
-    flex: 1,
-    height: BTN_HEIGHT,
-    backgroundColor: c.card,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  tileActive: {
-    borderColor: c.accent,
-    backgroundColor: '#132927',
-  },
-  tileDisabled: {
-    opacity: 0.38,
-  },
-});
-
 export function PressScale({
   onPress,
   onTouchEnd,
@@ -449,6 +593,7 @@ export function SegmentedTabs({
   fontSize = SIZE.body,
   style,
 }) {
+  const { colors } = useTheme();
   const [width, setWidth] = useState(0);
   const slideX = useRef(new Animated.Value(0)).current;
   const initialized = useRef(false);
@@ -485,7 +630,7 @@ export function SegmentedTabs({
         {
           flexDirection: 'row',
           borderBottomWidth: 1,
-          borderBottomColor: c.border,
+          borderBottomColor: colors.border,
           position: 'relative',
         },
         style,
@@ -503,7 +648,7 @@ export function SegmentedTabs({
               alignItems: 'center',
               justifyContent: 'center',
               borderBottomWidth: tabWidth <= 0 && active ? 2 : 0,
-              borderBottomColor: c.accent,
+              borderBottomColor: colors.accent,
             }}
           >
             <Text
@@ -511,7 +656,7 @@ export function SegmentedTabs({
               style={{
                 fontFamily: FONT.medium,
                 fontSize,
-                color: active ? c.text : c.muted,
+                color: active ? colors.text : colors.muted,
               }}
             >
               {opt.label}
@@ -529,7 +674,7 @@ export function SegmentedTabs({
             width: tabWidth,
             height: 2,
             borderRadius: 1,
-            backgroundColor: c.accent,
+            backgroundColor: colors.accent,
             transform: [{ translateX: slideX }],
           }}
         />
@@ -583,6 +728,7 @@ export function SlideView({
 }
 
 export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
+  const { colors } = useTheme();
   const [mounted, setMounted] = useState(visible);
   const mountedRef = useRef(visible);
   const backdrop = useRef(new Animated.Value(visible ? 1 : 0)).current;
@@ -655,7 +801,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: '#000B',
+            backgroundColor: colors.overlay,
             opacity: backdrop,
           }}
         >
@@ -664,11 +810,11 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
 
         <Animated.View
           style={{
-            backgroundColor: c.card,
-            borderTopLeftRadius: 20,
-            borderTopRightRadius: 20,
+            backgroundColor: colors.card,
+            borderTopLeftRadius: RADIUS.card,
+            borderTopRightRadius: RADIUS.card,
             borderTopWidth: 1,
-            borderColor: c.border,
+            borderColor: colors.border,
             paddingHorizontal: 18,
             paddingTop: 10,
             paddingBottom: 22,
@@ -681,7 +827,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
               width: 40,
               height: 4,
               borderRadius: 2,
-              backgroundColor: c.border,
+              backgroundColor: colors.border,
               alignSelf: 'center',
               marginBottom: 12,
             }}
@@ -694,6 +840,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
 }
 
 export function CenterModal({ visible, onClose, padding = 18, children }) {
+  const { colors } = useTheme();
   const [mounted, setMounted] = useState(visible);
   const mountedRef = useRef(visible);
   const anim = useRef(new Animated.Value(visible ? 1 : 0)).current;
@@ -749,7 +896,7 @@ export function CenterModal({ visible, onClose, padding = 18, children }) {
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: '#000B',
+            backgroundColor: colors.overlay,
             opacity: anim,
           }}
         >
@@ -775,28 +922,29 @@ export function Button({
   textStyle,
   compact,
 }) {
+  const { colors, styles } = useTheme();
   const isPrimaryDisabled = disabled && !quiet && !danger;
   const iconColor = isPrimaryDisabled
-    ? '#8FB5B0'
+    ? colors.accentDisabledText
     : danger
-    ? '#FF9E9E'
+    ? colors.dangerText
     : quiet
-    ? c.text
-    : '#081210';
+    ? colors.text
+    : colors.accentText;
 
   return (
     <PressScale
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
-        s.btn,
+        styles.btn,
         compact && { height: BTN_SMALL, paddingHorizontal: 14 },
-        quiet && s.btnQuiet,
-        danger && s.btnDanger,
+        quiet && styles.btnQuiet,
+        danger && styles.btnDanger,
         isPrimaryDisabled && {
-          backgroundColor: '#1B3A36',
+          backgroundColor: colors.accentDisabledBg,
           borderWidth: 1,
-          borderColor: '#254C47',
+          borderColor: colors.accentDisabledBorder,
         },
         disabled && !isPrimaryDisabled && { opacity: 0.48 },
         pressed && !disabled && { opacity: 0.88 },
@@ -808,10 +956,10 @@ export function Button({
         <Text
           numberOfLines={1}
           style={[
-            s.btnText,
-            quiet && s.btnQuietText,
-            danger && s.btnDangerText,
-            isPrimaryDisabled && { color: '#8FB5B0' },
+            styles.btnText,
+            quiet && styles.btnQuietText,
+            danger && styles.btnDangerText,
+            isPrimaryDisabled && { color: colors.accentDisabledText },
             textStyle,
           ]}
         >
@@ -832,6 +980,7 @@ export function IconButton({
   style,
   compact,
 }) {
+  const { colors } = useTheme();
   const size = compact ? BTN_SMALL : BTN_HEIGHT;
   return (
     <PressScale
@@ -843,10 +992,18 @@ export function IconButton({
         {
           width: size,
           height: size,
-          borderRadius: 999,
-          backgroundColor: danger ? c.dangerBg : active ? '#132927' : c.cardAlt,
-          borderWidth: active || danger ? 1 : 0,
-          borderColor: danger ? c.danger : active ? c.accent : 'transparent',
+          borderRadius: RADIUS.pill,
+          backgroundColor: danger
+            ? colors.dangerBg
+            : active
+            ? colors.accentSoft
+            : colors.cardAlt,
+          borderWidth: 1,
+          borderColor: danger
+            ? colors.dangerBorder
+            : active
+            ? colors.accentBorder
+            : colors.border,
           alignItems: 'center',
           justifyContent: 'center',
           opacity: disabled ? 0.38 : pressed ? 0.86 : 1,
@@ -857,13 +1014,12 @@ export function IconButton({
       <Feather
         name={icon}
         size={17}
-        color={danger ? '#FF9E9E' : active ? c.accent : c.text}
+        color={danger ? colors.dangerText : active ? colors.accent : colors.text}
       />
     </PressScale>
   );
 }
 
-// Optional hook injected by suggestions.js to avoid circular imports
 let suggestHook = null;
 export function registerSuggestHook(fn) {
   suggestHook = fn;
@@ -880,18 +1036,20 @@ export function Field({
   onSelectionChange,
   ...rest
 }) {
+  const { colors, styles } = useTheme();
   const inputRef = useRef(null);
   const focusScroll = useContext(FocusScrollContext);
-  const suggestBindings = suggest && suggestHook
-    ? suggestHook({ value, onChangeText, onFocus, onBlur, onSelectionChange })
-    : null;
+  const suggestBindings =
+    suggest && suggestHook
+      ? suggestHook({ value, onChangeText, onFocus, onBlur, onSelectionChange })
+      : null;
 
   const handleFocus = (e) => {
     focusScroll?.registerFocus(inputRef.current);
     if (suggestBindings) {
       suggestBindings.onFocus(e, {
         node: inputRef.current,
-        style: [s.input, style],
+        style: [styles.input, style],
         multiline: rest.multiline,
       });
     } else {
@@ -901,7 +1059,7 @@ export function Field({
 
   return (
     <View>
-      {label ? <Text style={s.muted}>{label}</Text> : null}
+      {label ? <Text style={styles.muted}>{label}</Text> : null}
       <TextInput
         ref={inputRef}
         value={suggestBindings ? undefined : value}
@@ -911,8 +1069,8 @@ export function Field({
         onSelectionChange={
           suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
         }
-        placeholderTextColor={c.muted}
-        style={[s.input, style]}
+        placeholderTextColor={colors.muted}
+        style={[styles.input, style]}
         {...rest}
       >
         {suggestBindings ? suggestBindings.content : null}
@@ -922,6 +1080,7 @@ export function Field({
 }
 
 export function Section({ title, children, start, action }) {
+  const { colors, styles } = useTheme();
   const [open, setOpen] = useState(!!start);
   const toggle = () => {
     easeLayout();
@@ -937,7 +1096,7 @@ export function Section({ title, children, start, action }) {
     <View
       style={{
         borderTopWidth: 1,
-        borderColor: c.border,
+        borderColor: colors.border,
         paddingVertical: 10,
       }}
     >
@@ -959,8 +1118,12 @@ export function Section({ title, children, start, action }) {
             paddingVertical: 4,
           }}
         >
-          <Text style={s.medium}>{title}</Text>
-          <Feather name={open ? 'minus' : 'plus'} size={16} color={open ? c.accent : c.muted} />
+          <Text style={styles.medium}>{title}</Text>
+          <Feather
+            name={open ? 'minus' : 'plus'}
+            size={16}
+            color={open ? colors.accent : colors.muted}
+          />
         </Pressable>
         {typeof action === 'function' ? action({ open, openSection }) : action || null}
       </View>
@@ -991,8 +1154,7 @@ export function showToast(title, message = '', tone = 'auto') {
   if (!toastListener) return;
   const resolvedTone = tone === 'auto' ? inferToastTone(title, message) : tone;
   const textLen = (title || '').length + (message || '').length;
-  const duration =
-    resolvedTone === 'error' || textLen > 65 ? 3800 : 2800;
+  const duration = resolvedTone === 'error' || textLen > 65 ? 3800 : 2800;
   toastListener({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: title || '',
@@ -1018,6 +1180,7 @@ export function showAlert(title, message = '', buttons = null) {
 }
 
 export function AppDialogHost() {
+  const { colors, styles, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState(null);
@@ -1084,10 +1247,10 @@ export function AppDialogHost() {
   const toastTone = toast?.tone || 'info';
   const toastBorder =
     toastTone === 'error'
-      ? c.danger
+      ? colors.dangerBorder
       : toastTone === 'success'
-      ? c.accent
-      : c.border;
+      ? colors.accentBorder
+      : colors.border;
   const toastIconName =
     toastTone === 'error'
       ? 'alert-circle'
@@ -1096,10 +1259,10 @@ export function AppDialogHost() {
       : 'info';
   const toastIconColor =
     toastTone === 'error'
-      ? '#FF9E9E'
+      ? colors.dangerText
       : toastTone === 'success'
-      ? c.accent
-      : c.muted;
+      ? colors.accent
+      : colors.muted;
 
   const toastTranslateY = toastAnim.interpolate({
     inputRange: [0, 1],
@@ -1139,14 +1302,14 @@ export function AppDialogHost() {
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 10,
-                backgroundColor: '#1B222C',
+                backgroundColor: colors.toastBg,
                 borderWidth: 1,
                 borderColor: toastBorder,
-                borderRadius: 14,
+                borderRadius: RADIUS.card,
                 paddingHorizontal: 14,
                 paddingVertical: 11,
                 shadowColor: '#000',
-                shadowOpacity: 0.4,
+                shadowOpacity: isDark ? 0.4 : 0.12,
                 shadowRadius: 12,
                 shadowOffset: { width: 0, height: 6 },
                 elevation: 10,
@@ -1157,9 +1320,9 @@ export function AppDialogHost() {
                 {toast.title ? (
                   <Text
                     style={[
-                      s.medium,
+                      styles.medium,
                       {
-                        color: toastTone === 'error' ? '#FFB4B4' : c.text,
+                        color: toastTone === 'error' ? colors.dangerText : colors.text,
                       },
                     ]}
                   >
@@ -1169,9 +1332,9 @@ export function AppDialogHost() {
                 {toast.message ? (
                   <Text
                     style={[
-                      s.small,
+                      styles.small,
                       {
-                        color: c.muted,
+                        color: colors.muted,
                         marginTop: toast.title ? 2 : 0,
                         lineHeight: 17,
                       },
@@ -1190,27 +1353,27 @@ export function AppDialogHost() {
         {dialog ? (
           <View
             style={{
-              backgroundColor: c.card,
-              borderRadius: 18,
+              backgroundColor: colors.card,
+              borderRadius: RADIUS.card,
               borderWidth: 1,
-              borderColor: c.border,
+              borderColor: colors.border,
               overflow: 'hidden',
             }}
           >
             <View style={{ padding: 18 }}>
               {dialog.title ? (
-                <Text style={[s.title, { marginBottom: dialog.message ? 8 : 0 }]}>
+                <Text style={[styles.title, { marginBottom: dialog.message ? 8 : 0 }]}>
                   {dialog.title}
                 </Text>
               ) : null}
               {dialog.message ? (
-                <Text style={[s.text, { color: c.muted, lineHeight: 20 }]}>
+                <Text style={[styles.text, { color: colors.muted, lineHeight: 20 }]}>
                   {dialog.message}
                 </Text>
               ) : null}
             </View>
 
-            <View style={s.divider} />
+            <View style={styles.divider} />
 
             <View
               style={{
@@ -1227,7 +1390,10 @@ export function AppDialogHost() {
                   !isDestructive &&
                   (btns.length === 1 || idx === btns.length - 1);
                 return (
-                  <View key={`${btn.text || 'btn'}-${idx}`} style={btns.length <= 2 ? { flex: 1 } : null}>
+                  <View
+                    key={`${btn.text || 'btn'}-${idx}`}
+                    style={btns.length <= 2 ? { flex: 1 } : null}
+                  >
                     <Button
                       compact
                       quiet={!isPrimary && !isDestructive}
@@ -1247,6 +1413,7 @@ export function AppDialogHost() {
 }
 
 export function AvatarBadge({ uri, fallback, icon, size = 28, accent = false }) {
+  const { colors } = useTheme();
   const valid = typeof uri === 'string' && /^https?:\/\/\S+$/.test(uri.trim());
   if (valid) {
     return (
@@ -1262,19 +1429,25 @@ export function AvatarBadge({ uri, fallback, icon, size = 28, accent = false }) 
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: accent ? '#132927' : c.cardAlt,
+        backgroundColor: accent ? colors.accentSoft : colors.cardAlt,
+        borderWidth: 1,
+        borderColor: accent ? colors.accentBorder : colors.border,
         alignItems: 'center',
         justifyContent: 'center',
       }}
     >
       {icon ? (
-        <Feather name={icon} size={Math.round(size * 0.5)} color={accent ? c.accent : c.muted} />
+        <Feather
+          name={icon}
+          size={Math.round(size * 0.5)}
+          color={accent ? colors.accent : colors.muted}
+        />
       ) : (
         <Text
           style={{
             fontFamily: FONT.medium,
-            fontSize: Math.round(size * 0.46),
-            color: accent ? c.accent : c.text,
+            fontSize: SIZE.small,
+            color: accent ? colors.accent : colors.text,
           }}
         >
           {(fallback || '?')[0].toUpperCase()}

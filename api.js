@@ -48,6 +48,7 @@ export const DEFAULT_DELIVERY_OPTIONS = {
 };
 
 export const DEFAULT_CFG = {
+  themeMode: 'system',
   token: '',
   bots: [],
   channel: '',
