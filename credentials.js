@@ -465,7 +465,7 @@ export function Credentials({ cfg, save, navigation }) {
             {(d.bots || []).length === 0 ? (
               <View style={styles.card}>
                 <Text style={[styles.muted, { textAlign: 'center', marginBottom: 0 }]}>
-                  No bots added yet. Tap + Add below to store a bot token securely.
+                  No bot tokens added yet
                 </Text>
               </View>
             ) : (
@@ -705,7 +705,7 @@ export function Credentials({ cfg, save, navigation }) {
                     marginBottom: 10,
                   }}
                 >
-                  <Text style={styles.medium}>Add Bot</Text>
+                  <Text style={styles.medium}>Add Bot Token</Text>
                   <Pressable
                     onPress={() => {
                       easeLayout();
@@ -731,17 +731,17 @@ export function Credentials({ cfg, save, navigation }) {
                 />
                 <Button
                   icon="check"
-                  title={addingBot ? 'Verifying…' : 'Save Bot'}
+                  title={addingBot ? 'Verifying…' : 'Save Bot Token'}
                   disabled={addingBot}
                   onPress={addBot}
                 />
               </View>
             ) : (
               <Button
-                compact
+                medium
                 quiet
                 icon="plus"
-                title="Add"
+                title="Add Bot Token"
                 onPress={() => {
                   easeLayout();
                   setAddBotOpen(true);
@@ -754,7 +754,7 @@ export function Credentials({ cfg, save, navigation }) {
             {(d.webhooks || []).length === 0 ? (
               <View style={styles.card}>
                 <Text style={[styles.muted, { textAlign: 'center', marginBottom: 0 }]}>
-                  No webhooks added yet. Tap + Add below to save a webhook URL.
+                  No webhook URLs added yet
                 </Text>
               </View>
             ) : (
@@ -850,7 +850,7 @@ export function Credentials({ cfg, save, navigation }) {
                     marginBottom: 10,
                   }}
                 >
-                  <Text style={styles.medium}>Add Webhook</Text>
+                  <Text style={styles.medium}>Add Webhook URL</Text>
                   <Pressable
                     onPress={() => {
                       easeLayout();
@@ -875,17 +875,17 @@ export function Credentials({ cfg, save, navigation }) {
                 />
                 <Button
                   icon="check"
-                  title={addingHook ? 'Adding…' : 'Save Webhook'}
+                  title={addingHook ? 'Adding…' : 'Save Webhook URL'}
                   disabled={addingHook}
                   onPress={addWebhook}
                 />
               </View>
             ) : (
               <Button
-                compact
+                medium
                 quiet
                 icon="plus"
-                title="Add"
+                title="Add Webhook URL"
                 onPress={() => {
                   easeLayout();
                   setAddHookOpen(true);

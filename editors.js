@@ -302,7 +302,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
 
       {max > 1 && rows.length < max ? (
         <Button
-          compact
+          medium
           quiet
           icon="plus"
           title="Add Button"
@@ -466,7 +466,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
 
       {rows.length < max ? (
         <Button
-          compact
+          medium
           quiet
           icon="plus"
           title="Add Image"

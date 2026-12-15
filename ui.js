@@ -348,8 +348,8 @@ export function ScreenHeader({ title, onBack, right = null }) {
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 18,
-        paddingTop: 14,
-        paddingBottom: 10,
+        paddingTop: 4,
+        paddingBottom: 6,
       }}
     >
       <View style={{ width: 84, alignItems: 'flex-start' }}>
@@ -357,7 +357,7 @@ export function ScreenHeader({ title, onBack, right = null }) {
           <Pressable
             onPress={onBack}
             style={{
-              height: BTN_HEIGHT,
+              height: BTN_MEDIUM,
               paddingRight: 10,
               flexDirection: 'row',
               alignItems: 'center',
@@ -1433,7 +1433,6 @@ export function AppDialogHost() {
                     style={btns.length <= 2 ? { flex: 1 } : null}
                   >
                     <Button
-                      compact
                       quiet={!isPrimary && !isDestructive}
                       danger={isDestructive}
                       title={btn.text || 'OK'}

@@ -202,7 +202,7 @@ export default function List({
         useSheet ? (
           <View style={{ marginTop: items.length ? 10 : 0 }}>
             <Button
-              compact
+              medium
               quiet
               icon={addButtonIcon}
               title={addButtonLabel || `Add ${name}`}
@@ -212,7 +212,7 @@ export default function List({
         ) : adds.length === 1 ? (
           <View style={{ marginTop: items.length ? 10 : 0 }}>
             <Button
-              compact
+              medium
               quiet
               icon={addButtonIcon}
               title={addButtonLabel || `Add ${adds[0][0]}`}
@@ -224,7 +224,7 @@ export default function List({
             {adds.map(([title, from]) => (
               <Button
                 key={title}
-                compact
+                medium
                 quiet
                 icon={addButtonIcon}
                 title={`Add ${title}`}

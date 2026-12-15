@@ -2249,7 +2249,7 @@ export function Compose({ navigation, route }) {
             onChange={handleModeChange}
             height={40}
             fontSize={SIZE.body}
-            style={{ marginBottom: 14 }}
+            style={{ marginBottom: 10 }}
           />
         </View>
 
