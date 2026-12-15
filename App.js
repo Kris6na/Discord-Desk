@@ -51,6 +51,7 @@ function mergeCfg(secretsObj, prefsObj) {
         .map((b) => ({
           ...b,
           servers: Array.isArray(b.servers) ? b.servers : [],
+          defaultServerId: typeof b.defaultServerId === 'string' ? b.defaultServerId : '',
           token: (botTokens[b.id] || b.token || '').trim(),
         }))
         .filter((b) => b.token)
@@ -64,6 +65,7 @@ function mergeCfg(secretsObj, prefsObj) {
         discordName: '',
         avatarUrl: '',
         servers: [],
+        defaultServerId: '',
         token: sec.token.trim(),
       },
     ];
@@ -153,6 +155,7 @@ export default function App() {
       return {
         ...meta,
         servers: Array.isArray(meta.servers) ? meta.servers : [],
+        defaultServerId: typeof meta.defaultServerId === 'string' ? meta.defaultServerId : '',
       };
     });
     const primaryToken =

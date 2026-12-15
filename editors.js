@@ -276,6 +276,222 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
   );
 }
 
+function parseGalleryRows(raw, max = 10) {
+  const lines = String(raw || '')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .slice(0, max);
+  if (!lines.length) {
+    return [{ id: uid(), url: '' }];
+  }
+  return lines.map((url) => ({ id: uid(), url }));
+}
+
+function serializeGalleryRows(rows) {
+  return rows
+    .map((r) => r.url.trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, max = 10 }) {
+  const [rows, setRows] = useState(() => parseGalleryRows(value, max));
+  const [pickerRowId, setPickerRowId] = useState(null);
+  const lastEmittedRef = useRef(value || '');
+  const hasAttachments = imageFiles.length > 0;
+
+  useEffect(() => {
+    const incoming = value || '';
+    if (incoming !== lastEmittedRef.current) {
+      lastEmittedRef.current = incoming;
+      setRows(parseGalleryRows(incoming, max));
+    }
+  }, [value, max]);
+
+  const commit = (nextRows) => {
+    setRows(nextRows);
+    const serialized = serializeGalleryRows(nextRows);
+    lastEmittedRef.current = serialized;
+    onChange(serialized);
+  };
+
+  const updateRow = (id, url) => {
+    commit(rows.map((r) => (r.id === id ? { ...r, url } : r)));
+  };
+
+  const addRow = () => {
+    if (rows.length >= max) return;
+    easeLayout();
+    setRows([...rows, { id: uid(), url: '' }]);
+  };
+
+  const removeRow = (id) => {
+    easeLayout();
+    const filtered = rows.filter((r) => r.id !== id);
+    commit(filtered.length ? filtered : [{ id: uid(), url: '' }]);
+  };
+
+  const handleSelectPress = (rowId) => {
+    if (!hasAttachments) {
+      showToast('Add an attachment first', '', 'info');
+      return;
+    }
+    setPickerRowId(rowId);
+  };
+
+  return (
+    <View style={{ marginBottom: 4 }}>
+      <Text style={s.muted}>Images</Text>
+
+      {rows.map((row, idx) => (
+        <View
+          key={row.id}
+          style={{
+            marginBottom: 10,
+            paddingTop: idx === 0 ? 0 : 10,
+            borderTopWidth: idx === 0 ? 0 : 1,
+            borderColor: c.border,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TextInput
+              value={row.url}
+              onChangeText={(v) => updateRow(row.id, v)}
+              placeholder={`Image ${idx + 1} URL or attachment://`}
+              placeholderTextColor={c.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={{
+                flex: 1,
+                backgroundColor: c.cardAlt,
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                minHeight: 44,
+                fontFamily: FONT.regular,
+                fontSize: SIZE.body,
+                color: c.text,
+              }}
+            />
+
+            {showSelect ? (
+              <Pressable
+                onPress={() => handleSelectPress(row.id)}
+                style={({ pressed }) => ({
+                  height: 44,
+                  paddingHorizontal: 12,
+                  borderRadius: 12,
+                  backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                  borderWidth: 1,
+                  borderColor: hasAttachments ? c.accent : c.border,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                })}
+              >
+                <Text
+                  style={[
+                    s.smallMedium,
+                    { color: hasAttachments ? c.accent : c.muted },
+                  ]}
+                >
+                  Select
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {rows.length > 1 ? (
+              <Pressable
+                accessibilityLabel="Remove image"
+                onPress={() => removeRow(row.id)}
+                style={{
+                  width: 36,
+                  height: 44,
+                  borderRadius: 12,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: c.cardAlt,
+                }}
+              >
+                <Feather name="x" size={16} color={c.danger} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ))}
+
+      {rows.length < max ? (
+        <Button
+          compact
+          quiet
+          icon="plus"
+          title="Add Image"
+          onPress={addRow}
+          style={{ marginTop: 2 }}
+        />
+      ) : null}
+
+      <CenterModal visible={!!pickerRowId} onClose={() => setPickerRowId(null)} padding={16}>
+        <View
+          style={{
+            backgroundColor: c.card,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: c.border,
+            padding: 16,
+            minHeight: 180,
+            maxHeight: Math.round(Dimensions.get('window').height * 0.78),
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 12,
+            }}
+          >
+            <Text style={s.title}>Select Attachment</Text>
+            <Pressable onPress={() => setPickerRowId(null)} style={{ padding: 6 }}>
+              <Feather name="x" size={20} color={c.muted} />
+            </Pressable>
+          </View>
+
+          <ScrollView keyboardShouldPersistTaps="handled">
+            {imageFiles.map((file) => (
+              <Pressable
+                key={file.id}
+                onPress={() => {
+                  if (pickerRowId) updateRow(pickerRowId, `attachment://${file.name}`);
+                  setPickerRowId(null);
+                }}
+                style={({ pressed }) => ({
+                  minHeight: BTN_HEIGHT,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  marginBottom: 8,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: c.border,
+                  backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                })}
+              >
+                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                  {file.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      </CenterModal>
+    </View>
+  );
+}
+
 function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false, showSelect = true }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const hasAttachments = imageFiles.length > 0;
@@ -577,19 +793,13 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true,
         }
         if (x.kind === 'Gallery') {
           return (
-            <View>
-              <ImageUrlField
-                label="Image URLs"
-                value={x.images || ''}
-                onChangeText={(v) => put('images', v)}
-                multiline
-                imageFiles={imageFiles}
-                showSelect={showImagePicker}
-                onPickAttachment={(ref) =>
-                  put('images', x.images ? `${x.images.trim()}\n${ref}` : ref)
-                }
-              />
-            </View>
+            <GalleryEditor
+              value={x.images || ''}
+              onChange={(v) => put('images', v)}
+              imageFiles={imageFiles}
+              showSelect={showImagePicker}
+              max={10}
+            />
           );
         }
         if (x.kind === 'Buttons') {
