@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View, Text, Image } from 'react-native';
+import { View, Text, Image, Pressable } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import { s, c, FONT } from './ui';
 import { formatDiscordTimestamp } from './mentions';
 
@@ -15,6 +16,58 @@ const link = { color: '#00A8FC' };
 
 const TOKEN =
   /(`[^`]+`|\|\|.+?\|\||\*\*\*.+?\*\*\*|\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
+
+function isRenderableUri(uri) {
+  return (
+    typeof uri === 'string' &&
+    /^(https?:|file:|content:|data:|ph:|assets-library:)/i.test(uri.trim())
+  );
+}
+
+function classifyAttachment(file) {
+  const name = String(file?.name || '').toLowerCase();
+  const mime = String(file?.type || file?.mimeType || '').toLowerCase();
+
+  if (
+    file?.isImage ||
+    mime.startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|bmp|heic|heif)$/i.test(name)
+  ) {
+    return 'image';
+  }
+  if (
+    file?.isVideo ||
+    mime.startsWith('video/') ||
+    /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(name)
+  ) {
+    return 'video';
+  }
+  if (
+    file?.isAudio ||
+    mime.startsWith('audio/') ||
+    /\.(mp3|ogg|wav|m4a|flac|aac|opus)$/i.test(name)
+  ) {
+    return 'audio';
+  }
+  return 'file';
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function fileIconName(filename) {
+  const lower = String(filename || '').toLowerCase();
+  if (/\.(zip|rar|7z|tar|gz)$/i.test(lower)) return 'archive';
+  if (/\.(pdf|txt|md|json|js|ts|jsx|tsx|py|html|css|csv|log|xml|yml|yaml)$/i.test(lower)) {
+    return 'file-text';
+  }
+  return 'file';
+}
 
 function groupEmbeds(embeds = []) {
   const out = [];
@@ -55,6 +108,306 @@ function Spoiler({ children }) {
     >
       {children}
     </Text>
+  );
+}
+
+function SpoilerMediaOverlay({ isSpoiler, children }) {
+  const [revealed, setRevealed] = useState(false);
+  if (!isSpoiler) return children;
+
+  return (
+    <Pressable onPress={() => setRevealed((v) => !v)} style={{ position: 'relative' }}>
+      <View style={{ opacity: revealed ? 1 : 0.14 }}>{children}</View>
+      {!revealed ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: 'rgba(17, 18, 20, 0.55)',
+          }}
+        >
+          <View
+            style={{
+              backgroundColor: '#111214',
+              paddingHorizontal: 14,
+              paddingVertical: 6,
+              borderRadius: 999,
+              borderWidth: 1,
+              borderColor: '#3F4147',
+            }}
+          >
+            <Text
+              style={{
+                fontFamily: FONT.medium,
+                fontWeight: '700',
+                fontSize: 12,
+                color: '#DBDEE1',
+                letterSpacing: 0.8,
+              }}
+            >
+              SPOILER
+            </Text>
+          </View>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function StandaloneAttachments({ files = [] }) {
+  if (!files.length) return null;
+
+  const imageFiles = files.filter(
+    (f) => classifyAttachment(f) === 'image' && isRenderableUri(f.uri)
+  );
+  const otherFiles = files.filter(
+    (f) => !(classifyAttachment(f) === 'image' && isRenderableUri(f.uri))
+  );
+
+  return (
+    <View style={{ gap: 8, marginBottom: 8 }}>
+      {imageFiles.length === 1 ? (
+        <View
+          style={{
+            borderRadius: 8,
+            overflow: 'hidden',
+            backgroundColor: '#1E1F22',
+            borderWidth: 1,
+            borderColor: '#3F4147',
+          }}
+        >
+          <SpoilerMediaOverlay
+            isSpoiler={
+              !!imageFiles[0].spoiler ||
+              String(imageFiles[0].name || '').startsWith('SPOILER_')
+            }
+          >
+            <Image
+              source={{ uri: imageFiles[0].uri }}
+              resizeMode="cover"
+              style={{ width: '100%', height: 190 }}
+            />
+          </SpoilerMediaOverlay>
+        </View>
+      ) : null}
+
+      {imageFiles.length > 1 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {imageFiles.map((file, idx) => {
+            const isSpoiler =
+              !!file.spoiler || String(file.name || '').startsWith('SPOILER_');
+            return (
+              <View
+                key={file.id || `${file.name}-${idx}`}
+                style={{
+                  width: '48.8%',
+                  borderRadius: 8,
+                  overflow: 'hidden',
+                  backgroundColor: '#1E1F22',
+                  borderWidth: 1,
+                  borderColor: '#3F4147',
+                }}
+              >
+                <SpoilerMediaOverlay isSpoiler={isSpoiler}>
+                  <Image
+                    source={{ uri: file.uri }}
+                    resizeMode="cover"
+                    style={{ width: '100%', height: 130 }}
+                  />
+                </SpoilerMediaOverlay>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
+
+      {otherFiles.map((file, idx) => {
+        const kind = classifyAttachment(file);
+        const isSpoiler = !!file.spoiler || String(file.name || '').startsWith('SPOILER_');
+        const sizeLabel = formatBytes(file.size);
+        const key = file.id || `${file.name}-${idx}`;
+
+        if (kind === 'video') {
+          return (
+            <View
+              key={key}
+              style={{
+                borderRadius: 8,
+                overflow: 'hidden',
+                backgroundColor: '#1E1F22',
+                borderWidth: 1,
+                borderColor: '#3F4147',
+              }}
+            >
+              <SpoilerMediaOverlay isSpoiler={isSpoiler}>
+                <View
+                  style={{
+                    aspectRatio: 16 / 9,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 50,
+                      height: 50,
+                      borderRadius: 25,
+                      backgroundColor: 'rgba(0, 0, 0, 0.72)',
+                      borderWidth: 1,
+                      borderColor: 'rgba(255, 255, 255, 0.2)',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Feather name="play" size={22} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                  </View>
+
+                  <View
+                    style={{
+                      position: 'absolute',
+                      left: 10,
+                      right: 10,
+                      bottom: 8,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                      <Feather name="film" size={13} color="#949BA4" />
+                      <Text
+                        numberOfLines={1}
+                        style={[white, { fontSize: 12, fontFamily: FONT.medium, flex: 1 }]}
+                      >
+                        {file.name}
+                      </Text>
+                    </View>
+                    {sizeLabel ? (
+                      <Text style={{ fontFamily: FONT.regular, fontSize: 11, color: '#949BA4' }}>
+                        {sizeLabel}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </SpoilerMediaOverlay>
+            </View>
+          );
+        }
+
+        if (kind === 'audio') {
+          return (
+            <View
+              key={key}
+              style={{
+                backgroundColor: '#2B2D31',
+                borderRadius: 8,
+                padding: 12,
+                borderWidth: 1,
+                borderColor: '#3F4147',
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 17,
+                    backgroundColor: '#5865F2',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Feather name="play" size={16} color="#FFFFFF" style={{ marginLeft: 2 }} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text
+                    numberOfLines={1}
+                    style={[white, { fontFamily: FONT.medium, fontWeight: '700', fontSize: 14 }]}
+                  >
+                    {file.name}
+                  </Text>
+                  <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: '#949BA4' }}>
+                    {isSpoiler ? 'Spoiler Audio' : 'Audio'}
+                    {sizeLabel ? ` • ${sizeLabel}` : ''}
+                  </Text>
+                </View>
+              </View>
+              <View
+                style={{
+                  height: 4,
+                  borderRadius: 2,
+                  backgroundColor: '#4E5058',
+                  overflow: 'hidden',
+                }}
+              >
+                <View style={{ width: '30%', height: '100%', backgroundColor: '#5865F2' }} />
+              </View>
+            </View>
+          );
+        }
+
+        return (
+          <View
+            key={key}
+            style={{
+              backgroundColor: '#2B2D31',
+              borderRadius: 8,
+              padding: 10,
+              borderWidth: 1,
+              borderColor: '#3F4147',
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 8,
+                backgroundColor: '#1E1F22',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Feather name={fileIconName(file.name)} size={18} color="#949BA4" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  white,
+                  {
+                    fontFamily: FONT.medium,
+                    fontWeight: '700',
+                    fontSize: 14,
+                    color: isSpoiler ? '#949BA4' : '#00A8FC',
+                  },
+                ]}
+              >
+                {file.name}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={{ fontFamily: FONT.regular, fontSize: 12, color: '#949BA4' }}
+              >
+                {[isSpoiler ? 'SPOILER' : null, sizeLabel, file.description]
+                  .filter(Boolean)
+                  .join(' • ') || 'Attachment'}
+              </Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
   );
 }
 
@@ -311,25 +664,79 @@ function EmbedImageCollage({ urls, Picture }) {
 }
 
 function MessageCard({ message, channels, roles, members, files, partFiles, sender, showHeader }) {
+  const availableFiles = [...(partFiles || []), ...(files || [])];
+
   const resolveUrl = (url) => {
-    if (!url || !url.startsWith('attachment://')) return url;
-    const name = url.slice('attachment://'.length);
-    return files.find((f) => f.name === name)?.uri || url;
+    const clean = String(url || '').trim();
+    if (!clean) return '';
+    if (!clean.startsWith('attachment://')) return clean;
+    const name = clean.slice('attachment://'.length).trim();
+    const hit =
+      availableFiles.find((f) => f?.name === name) ||
+      availableFiles.find(
+        (f) => f?.name?.replace(/^SPOILER_/, '') === name.replace(/^SPOILER_/, '')
+      );
+    return hit?.uri || '';
   };
 
-  const Picture = ({ url, style }) => (
-    <Image
-      source={{ uri: resolveUrl(url) }}
-      resizeMode="cover"
-      style={[{ width: '100%', height: 180, borderRadius: 8 }, style]}
-    />
-  );
-  const Icon = ({ url }) =>
-    url ? <Picture url={url} style={{ width: 22, height: 22, borderRadius: 11 }} /> : null;
+  const Picture = ({ url, style }) => {
+    const resolved = resolveUrl(url);
+    if (!isRenderableUri(resolved)) {
+      return (
+        <View
+          style={[
+            {
+              width: '100%',
+              height: 180,
+              borderRadius: 8,
+              backgroundColor: '#1E1F22',
+              alignItems: 'center',
+              justifyContent: 'center',
+            },
+            style,
+          ]}
+        >
+          <Feather name="image" size={20} color="#6D6F78" />
+        </View>
+      );
+    }
+    return (
+      <Image
+        source={{ uri: resolved }}
+        resizeMode="cover"
+        style={[{ width: '100%', height: 180, borderRadius: 8 }, style]}
+      />
+    );
+  };
+
+  const Icon = ({ url }) => {
+    if (!url) return null;
+    const resolved = resolveUrl(url);
+    if (!isRenderableUri(resolved)) {
+      return (
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            backgroundColor: '#1E1F22',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Feather name="image" size={11} color="#6D6F78" />
+        </View>
+      );
+    }
+    return <Picture url={url} style={{ width: 22, height: 22, borderRadius: 11 }} />;
+  };
 
   const usedInBody = new Set();
   const track = (u) => {
-    if (u && u.startsWith('attachment://')) usedInBody.add(u.slice('attachment://'.length));
+    const clean = String(u || '').trim();
+    if (clean.startsWith('attachment://')) {
+      usedInBody.add(clean.slice('attachment://'.length).trim());
+    }
   };
   (message.embeds || []).forEach((e) => {
     track(e.image?.url);
@@ -338,6 +745,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     track(e.footer?.icon_url);
   });
   const walkParts = (p) => {
+    if (!p) return;
     if (p.type === 12) (p.items || []).forEach((x) => track(x.media?.url));
     if (p.type === 11) track(p.media?.url);
     p.components?.forEach(walkParts);
@@ -345,7 +753,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
   };
   (message.components || []).forEach(walkParts);
 
-  const looseFiles = (partFiles || files).filter((f) => !usedInBody.has(f.name));
+  const looseFiles = (partFiles || files || []).filter((f) => f && !usedInBody.has(f.name));
   const groupedEmbeds = groupEmbeds(message.embeds || []);
 
   const md = (text) => (
@@ -404,6 +812,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     <View style={{ backgroundColor: '#313338', borderRadius: 12, padding: 12 }}>
       {showHeader && <SenderHeader sender={sender} />}
       {message.content ? <View style={{ marginBottom: 8 }}>{md(message.content)}</View> : null}
+      <StandaloneAttachments files={looseFiles} />
       {groupedEmbeds.map((e, n) => (
         <Box key={n} color={e.color}>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -434,7 +843,14 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
             <Row>
               <Icon url={e.footer?.icon_url} />
               <Text style={[white, { fontSize: 12 }]}>
-                {[e.footer?.text, e.timestamp && e.timestamp !== 'invalid' && !isNaN(new Date(e.timestamp).getTime()) ? new Date(e.timestamp).toLocaleString() : null]
+                {[
+                  e.footer?.text,
+                  e.timestamp &&
+                  e.timestamp !== 'invalid' &&
+                  !isNaN(new Date(e.timestamp).getTime())
+                    ? new Date(e.timestamp).toLocaleString()
+                    : null,
+                ]
                   .filter(Boolean)
                   .join(' • ')}
               </Text>
@@ -451,42 +867,6 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
             <Box color={p.accent_color}>{(p.components || []).map(part)}</Box>
           </View>
         )
-      )}
-      {looseFiles.length > 0 && (
-        <View style={{ gap: 8, marginTop: 4 }}>
-          {looseFiles.map((file) =>
-            file.isImage ? (
-              <View key={file.id}>
-                {file.spoiler && <Text style={s.muted}>SPOILER — {file.name}</Text>}
-                <Image
-                  source={{ uri: file.uri }}
-                  resizeMode="cover"
-                  style={{ width: '100%', height: 180, borderRadius: 8 }}
-                />
-              </View>
-            ) : (
-              <View
-                key={file.id}
-                style={{
-                  backgroundColor: '#2B2D31',
-                  borderRadius: 8,
-                  padding: 10,
-                  borderWidth: 1,
-                  borderColor: '#3F4147',
-                }}
-              >
-                <Text style={[white, { fontFamily: FONT.medium, fontWeight: '700' }]}>
-                  📎 {file.name}
-                </Text>
-                {file.description ? (
-                  <Text style={[white, { fontSize: 12, color: '#949BA4' }]}>
-                    {file.description}
-                  </Text>
-                ) : null}
-              </View>
-            )
-          )}
-        </View>
       )}
     </View>
   );
