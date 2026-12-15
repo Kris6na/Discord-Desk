@@ -21,6 +21,32 @@ export const HARD_LIMITS = {
   maxV2Utf8Bytes: 9000,
 };
 
+export const DEFAULT_SUGGESTION_TYPES = {
+  mentions: true,
+  channels: true,
+  emojis: true,
+  timestamps: true,
+};
+
+export const DEFAULT_TOOLBAR_BUTTONS = {
+  bold: true,
+  italic: true,
+  underline: true,
+  strikethrough: true,
+  spoiler: true,
+  code: true,
+  quote: true,
+  heading: true,
+  link: true,
+  timestamp: true,
+};
+
+export const DEFAULT_DELIVERY_OPTIONS = {
+  mentions: true,
+  silent: true,
+  suppressEmbeds: true,
+};
+
 export const DEFAULT_CFG = {
   token: '',
   bots: [],
@@ -38,6 +64,12 @@ export const DEFAULT_CFG = {
   autoSaveDraft: true,
   compressPhotos: true,
   suggestionsEnabled: true,
+  suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES },
+  toolbarEnabled: true,
+  toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS },
+  deliveryOptionsEnabled: true,
+  deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS },
+  attachmentImagePickerEnabled: true,
   split: { ...DEFAULT_SPLIT },
 };
 
@@ -467,8 +499,10 @@ function findSplitIndex(slice, boundary) {
       if (end >= minIdx) return end;
     }
   }
-  const nl = slice.lastIndexOf('\n');
-  if (nl >= minIdx) return nl + 1;
+  if (boundary !== 'word') {
+    const nl = slice.lastIndexOf('\n');
+    if (nl >= minIdx) return nl + 1;
+  }
   const sp = slice.lastIndexOf(' ');
   if (sp >= minIdx) return sp + 1;
   return slice.length;

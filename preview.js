@@ -513,8 +513,8 @@ export default function Preview({
         <View
           style={{
             backgroundColor: c.card,
-            borderLeftWidth: 4,
-            borderLeftColor: c.accent,
+            borderWidth: 1,
+            borderColor: c.border,
             borderRadius: 10,
             padding: 10,
             marginBottom: 8,

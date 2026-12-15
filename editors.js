@@ -148,7 +148,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               <TextInput
                 value={row.label}
                 onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
-                placeholder="Button name"
+                placeholder="Button Label"
                 placeholderTextColor={c.muted}
                 maxLength={80}
                 style={{
@@ -276,7 +276,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
   );
 }
 
-function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false }) {
+function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false, showSelect = true }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const hasAttachments = imageFiles.length > 0;
 
@@ -300,26 +300,28 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
         }}
       >
         <Text style={[s.muted, { marginBottom: 0 }]}>{label}</Text>
-        <Pressable
-          onPress={handleSelectPress}
-          style={({ pressed }) => ({
-            paddingHorizontal: 10,
-            paddingVertical: 4,
-            borderRadius: 8,
-            backgroundColor: pressed ? '#252E38' : c.cardAlt,
-            borderWidth: 1,
-            borderColor: hasAttachments ? c.accent : c.border,
-          })}
-        >
-          <Text
-            style={[
-              s.smallMedium,
-              { color: hasAttachments ? c.accent : c.muted },
-            ]}
+        {showSelect ? (
+          <Pressable
+            onPress={handleSelectPress}
+            style={({ pressed }) => ({
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+              borderRadius: 8,
+              backgroundColor: pressed ? '#252E38' : c.cardAlt,
+              borderWidth: 1,
+              borderColor: hasAttachments ? c.accent : c.border,
+            })}
           >
-            Select
-          </Text>
-        </Pressable>
+            <Text
+              style={[
+                s.smallMedium,
+                { color: hasAttachments ? c.accent : c.muted },
+              ]}
+            >
+              Select
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <Field
@@ -348,7 +350,7 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
               marginBottom: 12,
             }}
           >
-            <Text style={s.title}>Attached Images</Text>
+            <Text style={s.title}>Select Attachment</Text>
             <Pressable onPress={() => setPickerOpen(false)} style={{ padding: 6 }}>
               <Feather name="x" size={20} color={c.muted} />
             </Pressable>
@@ -388,7 +390,7 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
   );
 }
 
-export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
+export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, showImagePicker = true }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -410,6 +412,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 value={e.authorIcon || ''}
                 onChangeText={(v) => set('authorIcon', v)}
                 imageFiles={imageFiles}
+                showSelect={showImagePicker}
                 onPickAttachment={(ref) => set('authorIcon', ref)}
               />
             </Section>
@@ -420,7 +423,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 suggestTime: true,
                 ...(autoSplit ? {} : { maxLength: 4096 }),
               })}
-              {f('url', 'Title link')}
+              {f('url', 'Title Link')}
               <ColorField value={e.color} onChange={(v) => set('color', v)} />
             </Section>
             <Section title="Fields">
@@ -456,6 +459,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 onChangeText={(v) => set('images', v)}
                 multiline
                 imageFiles={imageFiles}
+                showSelect={showImagePicker}
                 onPickAttachment={(ref) =>
                   set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)
                 }
@@ -465,16 +469,18 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 value={e.thumb || ''}
                 onChangeText={(v) => set('thumb', v)}
                 imageFiles={imageFiles}
+                showSelect={showImagePicker}
                 onPickAttachment={(ref) => set('thumb', ref)}
               />
             </Section>
             <Section title="Footer">
               {f('footer', 'Footer text', { maxLength: 2048, suggest: true })}
               <ImageUrlField
-                label="Footer icon URL"
+                label="Footer Icon URL"
                 value={e.footerIcon || ''}
                 onChangeText={(v) => set('footerIcon', v)}
                 imageFiles={imageFiles}
+                showSelect={showImagePicker}
                 onPickAttachment={(ref) => set('footerIcon', ref)}
               />
               {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
@@ -521,10 +527,10 @@ const outer = [
 const sides = [
   { value: '', label: 'None' },
   { value: 'thumb', label: 'Thumbnail' },
-  { value: 'button', label: 'Link button' },
+  { value: 'button', label: 'Link Button' },
 ];
 
-export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
+export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true, showImagePicker = true }) => {
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -562,6 +568,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                   nested
                   files={files}
                   autoSplit={autoSplit}
+                  showImagePicker={showImagePicker}
                   onChange={(v) => put('blocks', v)}
                 />
               </View>
@@ -577,6 +584,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                 onChangeText={(v) => put('images', v)}
                 multiline
                 imageFiles={imageFiles}
+                showSelect={showImagePicker}
                 onPickAttachment={(ref) =>
                   put('images', x.images ? `${x.images.trim()}\n${ref}` : ref)
                 }
@@ -635,6 +643,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                 value={x.thumb || ''}
                 onChangeText={(v) => put('thumb', v)}
                 imageFiles={imageFiles}
+                showSelect={showImagePicker}
                 onPickAttachment={(ref) => put('thumb', ref)}
               />
             )}

@@ -20,6 +20,8 @@ import {
   FONT,
   SIZE,
   BTN_SMALL,
+  MOTION,
+  motionDuration,
 } from './ui';
 
 const validHex = (v) => /^[0-9a-f]{6}$/i.test(v || '');
@@ -86,10 +88,10 @@ function ColorSwatch({ hex, selected, onPress }) {
   useEffect(() => {
     if (!selected) return;
     pop.setValue(0.86);
-    Animated.spring(pop, {
+    Animated.timing(pop, {
       toValue: 1,
-      friction: 6,
-      tension: 260,
+      duration: motionDuration(MOTION.fast),
+      easing: MOTION.easeOut,
       useNativeDriver: true,
     }).start();
   }, [selected, pop]);
@@ -428,7 +430,7 @@ export default function ColorField({ value, onChange }) {
           showsVerticalScrollIndicator={false}
           style={{ maxHeight: 280 }}
         >
-          <SlideView transitionKey={tab} direction={0} duration={160}>
+          <SlideView transitionKey={tab} direction={0} duration={MOTION.open}>
             {tab === 'Presets' ? (
               <View>
                 {PRESET_GROUPS.map((group) => (

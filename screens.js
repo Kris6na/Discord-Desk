@@ -36,6 +36,7 @@ import {
   FocusScrollView,
   useKeyboardHeight,
   easeLayout,
+  MOTION,
   s,
   c,
   FONT,
@@ -73,6 +74,9 @@ import {
   isWebhook,
   DEFAULT_CFG,
   DEFAULT_SPLIT,
+  DEFAULT_SUGGESTION_TYPES,
+  DEFAULT_TOOLBAR_BUTTONS,
+  DEFAULT_DELIVERY_OPTIONS,
   CACHE_MAX_AGE_MS,
   isCacheStale,
   HARD_LIMITS,
@@ -125,6 +129,13 @@ function buildSettingsState(src) {
     webhook: hooks[0]?.url || '',
     defaultSender: def,
     suggestionsEnabled: src.suggestionsEnabled !== false,
+    suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES, ...(src.suggestionTypes || {}) },
+    toolbarEnabled: src.toolbarEnabled !== false,
+    toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(src.toolbarButtons || {}) },
+    deliveryOptionsEnabled: src.deliveryOptionsEnabled !== false,
+    deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS, ...(src.deliveryOptions || {}) },
+    attachmentImagePickerEnabled: src.attachmentImagePickerEnabled !== false,
+    compressPhotos: src.compressPhotos !== false,
     split: { ...DEFAULT_SPLIT, ...(src.split || {}), maxParts: MAX_SPLIT_PARTS },
   };
 }
@@ -270,6 +281,21 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const compressPhotos = cfg.compressPhotos !== false;
   const suggestionsEnabled = cfg.suggestionsEnabled !== false;
+  const suggestionTypes = useMemo(
+    () => ({ ...DEFAULT_SUGGESTION_TYPES, ...(cfg.suggestionTypes || {}) }),
+    [cfg.suggestionTypes]
+  );
+  const toolbarEnabled = cfg.toolbarEnabled !== false;
+  const toolbarButtons = useMemo(
+    () => ({ ...DEFAULT_TOOLBAR_BUTTONS, ...(cfg.toolbarButtons || {}) }),
+    [cfg.toolbarButtons]
+  );
+  const deliveryOptionsEnabled = cfg.deliveryOptionsEnabled !== false;
+  const deliveryOptions = useMemo(
+    () => ({ ...DEFAULT_DELIVERY_OPTIONS, ...(cfg.deliveryOptions || {}) }),
+    [cfg.deliveryOptions]
+  );
+  const attachmentImagePickerEnabled = cfg.attachmentImagePickerEnabled !== false;
 
   const activeBot = useMemo(
     () =>
@@ -609,7 +635,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     [files, f.spoilerImages]
   );
 
-  const splitting = splitEnabled && !editing;
+  const plainSplitEnabled = cfg.split?.enabled !== false;
+  const splitting = (type === 'Plain' ? plainSplitEnabled && splitEnabled : splitEnabled) && !editing;
 
   const splitOpts = useMemo(
     () => ({
@@ -922,7 +949,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setAttachSheetOpen(false);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      showAlert('Permission needed', 'Allow photo library access to attach images.');
+      showAlert('Permission Required', 'Allow photo library access to attach images.');
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -1092,7 +1119,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         : activeBot?.token) || '';
 
     if (senderKind !== 'webhook' && !editing?.hook && !activeToken.trim()) {
-      showAlert('Bot token needed', 'Add a bot token in Credentials first.');
+      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
       return;
     }
 
@@ -1305,7 +1332,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
     return filteredChannels.length
       ? 'Select channel...'
-      : 'Fetch server cache in Credentials';
+      : 'Sync server in Credentials';
   }, [channel, activeHook, list, editing, senderKind, filteredChannels.length, servers.length]);
 
   const selectedThreadLabel = useMemo(() => {
@@ -1420,6 +1447,12 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setPickerModal,
     setAttachSheetOpen,
     suggestionsEnabled,
+    suggestionTypes,
+    toolbarEnabled,
+    toolbarButtons,
+    deliveryOptionsEnabled,
+    deliveryOptions,
+    attachmentImagePickerEnabled,
     isDirty,
     resetSession,
     splitting,
@@ -1464,7 +1497,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
       <SearchablePickerModal
         visible={pickerModal === 'from'}
-        title="Send From"
+        title="Sender"
         items={fromPickerItems}
         selectedId={activeFromCompositeId}
         emptyText="No bots or webhooks configured. Add one in Credentials."
@@ -1477,7 +1510,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         servers={servers}
         selectedServerId={activeGuildId}
         selectedServerName={activeGuildId ? selectedServerLabel : ''}
-        serverEmptyText="No servers added for this bot. Add servers in Credentials."
+        serverEmptyText="No servers linked. Add one in Credentials."
         channels={filteredChannels.map((ch) => ({
           ...ch,
           name: ch.label || ch.name,
@@ -1485,7 +1518,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         }))}
         selectedChannelId={channel}
         selectedChannelName={channel ? selectedChannelLabel : ''}
-        channelEmptyText="No channels cached for this server. Tap Fetch in Credentials."
+        channelEmptyText="No channels synced. Sync this server in Credentials."
         threads={filteredThreads.map((th) => ({
           ...th,
           name: th.label || th.name,
@@ -1496,7 +1529,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         }
         selectedThreadId={f.threadId}
         threadName={f.threadName || ''}
-        threadEmptyText="No active threads cached."
+        threadEmptyText="No active threads found."
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
@@ -1557,7 +1590,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         padding={20}
       >
         <View style={s.card}>
-          <Text style={[s.title, { marginBottom: 10 }]}>Create New Thread</Text>
+          <Text style={[s.title, { marginBottom: 10 }]}>New Thread</Text>
           <Field
             label="Thread name"
             value={threadNameDraft}
@@ -1811,8 +1844,8 @@ function ComposeBottomBar() {
 
   const missingText =
     senderKind === 'webhook'
-      ? 'Select a webhook in From: to send.'
-      : 'Select a bot and channel to send.';
+      ? 'Select a webhook sender to continue.'
+      : 'Select a sender and destination channel.';
 
   return (
     <View style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
@@ -1884,6 +1917,12 @@ export function Compose({ navigation, route }) {
     setPickerModal,
     setAttachSheetOpen,
     suggestionsEnabled,
+    suggestionTypes,
+    toolbarEnabled,
+    toolbarButtons,
+    deliveryOptionsEnabled,
+    deliveryOptions,
+    attachmentImagePickerEnabled,
     isDirty,
     resetSession,
     splitting,
@@ -1955,7 +1994,7 @@ export function Compose({ navigation, route }) {
       if (!isDirty || allowLeaveRef.current) return;
       e.preventDefault();
       showAlert(
-        'Unsaved message',
+        'Unsaved Changes',
         'Do you want to save this message before leaving, or discard your changes?',
         [
           { text: 'Cancel', style: 'cancel' },
@@ -2003,6 +2042,19 @@ export function Compose({ navigation, route }) {
     msgInputRef.current?.focus();
   };
 
+  const applyLinePrefix = (prefix, placeholder) => {
+    const { shown, map } = toReadable(mainText, suggestIndex);
+    const len = shown.length;
+    const selStart = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
+    const selEnd = Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart));
+    const selected = shown.slice(selStart, selEnd);
+    const needsNewline = selStart > 0 && shown[selStart - 1] !== '\n';
+    const inserted = `${needsNewline ? '\n' : ''}${prefix}${selected || placeholder}`;
+    const nextShown = `${shown.slice(0, selStart)}${inserted}${shown.slice(selEnd)}`;
+    setMainText(toRaw(nextShown, map));
+    msgInputRef.current?.focus();
+  };
+
   const insertSuggestionTrigger = (trig) => {
     const { shown, map } = toReadable(mainText, suggestIndex);
     const len = shown.length;
@@ -2042,45 +2094,139 @@ export function Compose({ navigation, route }) {
   const noPreviewLocked = type !== 'Plain';
   const noPreviewActive = !noPreviewLocked && !!f.noPreview;
 
+  const formatGroup = toolbarEnabled
+    ? [
+        toolbarButtons.bold !== false && {
+          key: 'bold',
+          name: 'Bold',
+          label: 'B',
+          bold: true,
+          onPress: () => applyFormatWrap('**', '**', 'bold'),
+        },
+        toolbarButtons.italic !== false && {
+          key: 'italic',
+          name: 'Italic',
+          label: 'I',
+          italic: true,
+          onPress: () => applyFormatWrap('*', '*', 'italic'),
+        },
+        toolbarButtons.underline !== false && {
+          key: 'under',
+          name: 'Underline',
+          label: 'U',
+          underline: true,
+          onPress: () => applyFormatWrap('__', '__', 'underline'),
+        },
+        toolbarButtons.strikethrough !== false && {
+          key: 'strike',
+          name: 'Strikethrough',
+          label: 'S',
+          strike: true,
+          onPress: () => applyFormatWrap('~~', '~~', 'strikethrough'),
+        },
+        toolbarButtons.spoiler !== false && {
+          key: 'spoiler',
+          name: 'Spoiler',
+          label: '||',
+          onPress: () => applyFormatWrap('||', '||', 'spoiler'),
+        },
+        toolbarButtons.code !== false && {
+          key: 'code',
+          name: 'Code',
+          icon: 'code',
+          onPress: () => applyFormatWrap('`', '`', 'code'),
+        },
+        toolbarButtons.quote !== false && {
+          key: 'quote',
+          name: 'Quote',
+          label: '>',
+          onPress: () => applyLinePrefix('> ', 'quote'),
+        },
+        toolbarButtons.heading !== false && {
+          key: 'heading',
+          name: 'Heading',
+          label: 'H',
+          bold: true,
+          onPress: () => applyLinePrefix('# ', 'Heading'),
+        },
+        toolbarButtons.link !== false && {
+          key: 'link',
+          name: 'Link',
+          icon: 'link-2',
+          onPress: () => applyFormatWrap('[', '](https://)', 'label'),
+        },
+        toolbarButtons.timestamp !== false && {
+          key: 'time',
+          name: 'Timestamp',
+          icon: 'clock',
+          onPress: () => insertSuggestionTrigger('time:'),
+        },
+      ].filter(Boolean)
+    : [];
+
+  const quickSuggestGroup =
+    toolbarEnabled && suggestionsEnabled
+      ? [
+          suggestionTypes.emojis !== false && {
+            key: 'emoji',
+            name: 'Emoji',
+            icon: 'smile',
+            onPress: () => insertSuggestionTrigger(':'),
+          },
+          suggestionTypes.channels !== false && {
+            key: 'channel',
+            name: 'Channel',
+            icon: 'hash',
+            onPress: () => insertSuggestionTrigger('#'),
+          },
+          suggestionTypes.mentions !== false && {
+            key: 'mention',
+            name: 'Mention',
+            icon: 'at-sign',
+            onPress: () => insertSuggestionTrigger('@'),
+          },
+        ].filter(Boolean)
+      : [];
+
+  const deliveryGroup = deliveryOptionsEnabled
+    ? [
+        deliveryOptions.mentions !== false && {
+          key: 'allow-mentions',
+          name: mentions ? 'Mentions On' : 'Mentions Off',
+          icon: 'bell',
+          isToggle: true,
+          active: !!mentions,
+          onPress: () => setMentions((v) => !v),
+        },
+        deliveryOptions.silent !== false && {
+          key: 'silent',
+          name: f.silent ? 'Silent On' : 'Silent',
+          icon: 'bell-off',
+          isToggle: true,
+          active: !!f.silent,
+          disabled: silentLocked,
+          onPress: () => setF((old) => ({ ...old, silent: !old.silent })),
+        },
+        deliveryOptions.suppressEmbeds !== false && {
+          key: 'no-preview',
+          name: noPreviewActive ? 'Suppress Embeds On' : 'Suppress Embeds',
+          icon: 'eye-off',
+          isToggle: true,
+          active: noPreviewActive,
+          disabled: noPreviewLocked,
+          onPress: () => setF((old) => ({ ...old, noPreview: !old.noPreview })),
+        },
+      ].filter(Boolean)
+    : [];
+
   const toolbarItems = [
-    { key: 'bold', name: 'Bold', label: 'B', bold: true, onPress: () => applyFormatWrap('**', '**', 'bold') },
-    { key: 'italic', name: 'Italic', label: 'I', italic: true, onPress: () => applyFormatWrap('*', '*', 'italic') },
-    { key: 'under', name: 'Underline', label: 'U', underline: true, onPress: () => applyFormatWrap('__', '__', 'underline') },
-    { key: 'spoiler', name: 'Spoiler', label: '||', onPress: () => applyFormatWrap('||', '||', 'spoiler') },
-    { key: 'code', name: 'Code', icon: 'code', onPress: () => applyFormatWrap('`', '`', 'code') },
-    { key: 'link', name: 'Link', icon: 'link-2', onPress: () => applyFormatWrap('[', '](https://)', 'label') },
-    { divider: true, key: 'div-1' },
-    { key: 'emoji', name: 'Emoji', icon: 'smile', onPress: () => insertSuggestionTrigger(':') },
-    { key: 'channel', name: 'Channel', icon: 'hash', onPress: () => insertSuggestionTrigger('#') },
-    { key: 'mention', name: 'Mention', icon: 'at-sign', onPress: () => insertSuggestionTrigger('@') },
-    { key: 'time', name: 'Timestamp', icon: 'clock', onPress: () => insertSuggestionTrigger('time:') },
-    { divider: true, key: 'div-2' },
-    {
-      key: 'allow-mentions',
-      name: mentions ? 'Mentions On' : 'Mentions Off',
-      icon: 'bell',
-      isToggle: true,
-      active: !!mentions,
-      onPress: () => setMentions((v) => !v),
-    },
-    {
-      key: 'silent',
-      name: f.silent ? 'Silent On' : 'Silent',
-      icon: 'bell-off',
-      isToggle: true,
-      active: !!f.silent,
-      disabled: silentLocked,
-      onPress: () => setF((old) => ({ ...old, silent: !old.silent })),
-    },
-    {
-      key: 'no-preview',
-      name: noPreviewActive ? 'No Preview On' : 'No Preview',
-      icon: 'eye-off',
-      isToggle: true,
-      active: noPreviewActive,
-      disabled: noPreviewLocked,
-      onPress: () => setF((old) => ({ ...old, noPreview: !old.noPreview })),
-    },
+    ...formatGroup,
+    ...(formatGroup.length && quickSuggestGroup.length ? [{ divider: true, key: 'div-1' }] : []),
+    ...quickSuggestGroup,
+    ...((formatGroup.length || quickSuggestGroup.length) && deliveryGroup.length
+      ? [{ divider: true, key: 'div-2' }]
+      : []),
+    ...deliveryGroup,
   ];
 
   const showAttachmentsCard = files.length > 0 || attachmentsOpen;
@@ -2089,6 +2235,7 @@ export function Compose({ navigation, route }) {
   return (
     <SuggestionsProvider
       enabled={suggestionsEnabled && mode === 'Normal'}
+      allowedTypes={suggestionTypes}
       channels={list}
       roles={roles}
       members={members}
@@ -2129,7 +2276,7 @@ export function Compose({ navigation, route }) {
           </View>
 
           <SegmentedTabs
-            options={['Normal', 'JSON', 'Preview']}
+            options={[{ value: 'Normal', label: 'Editor' }, { value: 'JSON', label: 'JSON' }, { value: 'Preview', label: 'Preview' }]}
             value={mode}
             onChange={handleModeChange}
             height={40}
@@ -2139,7 +2286,7 @@ export function Compose({ navigation, route }) {
         </View>
 
         <ComposeScrollArea>
-          <SlideView transitionKey={mode} direction={slideDir} duration={180}>
+          <SlideView transitionKey={mode} direction={slideDir} duration={MOTION.open}>
             {mode === 'JSON' ? <JsonEditorPane /> : null}
 
             {mode === 'Preview' ? (
@@ -2349,7 +2496,7 @@ export function Compose({ navigation, route }) {
                         }}
                       >
                         <Text style={[s.smallMedium, { color: c.muted }]}>
-                          {type === 'Embed' ? 'Message above embed' : 'Message'}
+                          {type === 'Embed' ? 'Message Content' : 'Message'}
                         </Text>
                         <Text
                           style={[
@@ -2388,6 +2535,7 @@ export function Compose({ navigation, route }) {
                         }}
                       />
 
+                      {toolbarItems.length > 0 ? (
                       <View
                         style={{
                           borderTopWidth: 1,
@@ -2471,7 +2619,7 @@ export function Compose({ navigation, route }) {
                                       fontFamily: tool.bold ? FONT.medium : FONT.regular,
                                       fontWeight: tool.bold ? '700' : '400',
                                       fontStyle: tool.italic ? 'italic' : 'normal',
-                                      textDecorationLine: tool.underline ? 'underline' : 'none',
+                                      textDecorationLine: tool.underline ? 'underline' : tool.strike ? 'line-through' : 'none',
                                       fontSize: 13,
                                       color: c.text,
                                     }}
@@ -2484,6 +2632,7 @@ export function Compose({ navigation, route }) {
                           })}
                         </ScrollView>
                       </View>
+                      ) : null}
                     </View>
 
                     {/* Quick Toast Under Long-Pressed Toolbar Icon */}
@@ -2627,7 +2776,7 @@ export function Compose({ navigation, route }) {
                             <Button
                               compact
                               quiet
-                              title="Select a file"
+                              title="Browse Files"
                               disabled={files.length >= 10}
                               onPress={pickFiles}
                             />
@@ -2636,7 +2785,7 @@ export function Compose({ navigation, route }) {
                             <Button
                               compact
                               quiet
-                              title="Paste from clipboard"
+                              title="Paste Image"
                               disabled={files.length >= 10}
                               onPress={pasteFromClipboard}
                             />
@@ -2749,6 +2898,7 @@ export function Compose({ navigation, route }) {
                       onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
                       files={effectiveFiles}
                       autoSplit={splitting}
+                      showImagePicker={attachmentImagePickerEnabled}
                     />
                   </View>
                 ) : null}
@@ -2788,6 +2938,7 @@ export function Compose({ navigation, route }) {
                       onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
                       files={effectiveFiles}
                       autoSplit={splitting}
+                      showImagePicker={attachmentImagePickerEnabled}
                     />
                   </View>
                 ) : null}
@@ -2883,11 +3034,11 @@ export function Credentials({ cfg, save, navigation }) {
   const addBot = async () => {
     const cleanToken = botTokenDraft.trim();
     if (!cleanToken) {
-      showAlert('Bot token needed', 'Paste a Discord bot token first.');
+      showAlert('Bot Token Required', 'Enter a Discord bot token to continue.');
       return;
     }
     if ((d.bots || []).some((b) => (b.token || '').trim() === cleanToken)) {
-      showAlert('Already added', 'This bot is already in your list.');
+      showAlert('Bot Already Added', 'This bot is already in your list.');
       return;
     }
     setAddingBot(true);
@@ -2959,7 +3110,7 @@ export function Credentials({ cfg, save, navigation }) {
       setAvailableGuilds(guilds);
       setGuildPickerBot(botItem);
     } catch (e) {
-      showAlert('Could not fetch servers', e.message);
+      showAlert('Could not load servers', e.message);
     } finally {
       setLoadingGuildsBotId('');
     }
@@ -3005,11 +3156,11 @@ export function Credentials({ cfg, save, navigation }) {
         },
       }));
       showAlert(
-        'Server Fetched',
-        `Cached ${res.list.length} channels/threads, ${res.roles.length} roles, and ${res.emojis.length} emojis for ${srv.name}.`
+        'Server Synced',
+        `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, and ${res.emojis.length} emojis for ${srv.name}.`
       );
     } catch (e) {
-      showAlert('Fetch Failed', e.message);
+      showAlert('Sync Failed', e.message);
     } finally {
       setFetchingKey('');
     }
@@ -3019,13 +3170,13 @@ export function Credentials({ cfg, save, navigation }) {
     const key = `${botItem.id}:${srv.id}`;
     const alreadyCached = !!guildStats[key]?.syncedAt;
     showAlert(
-      alreadyCached ? 'Fetch server again?' : 'Fetch server data?',
+      alreadyCached ? 'Resync Server Data?' : 'Sync Server Data?',
       alreadyCached
-        ? `Fetch channels, threads, roles, members, and emojis again for "${srv.name}"?`
-        : `Fetch channels, threads, roles, members, and emojis for "${srv.name}"?`,
+        ? `Resync channels, threads, roles, members, and emojis for "${srv.name}"?`
+        : `Sync channels, threads, roles, members, and emojis for "${srv.name}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: alreadyCached ? 'Fetch again' : 'Fetch', onPress: () => runFetchGuildCache(botItem, srv) },
+        { text: alreadyCached ? 'Resync' : 'Sync', onPress: () => runFetchGuildCache(botItem, srv) },
       ]
     );
   };
@@ -3423,8 +3574,8 @@ export function Credentials({ cfg, save, navigation }) {
                                   </Text>
                                   <Text numberOfLines={1} style={[s.muted, { marginBottom: 0 }]}>
                                     {typeof cachedCount === 'number'
-                                      ? `${cachedCount} cached`
-                                      : 'Not fetched'}
+                                      ? `${cachedCount} synced`
+                                      : 'Not synced'}
                                   </Text>
                                 </View>
 
@@ -3443,7 +3594,7 @@ export function Credentials({ cfg, save, navigation }) {
                                 >
                                   <Feather name="download" size={13} color={c.accent} />
                                   <Text style={s.smallMedium}>
-                                    {isFetching ? 'Fetching…' : 'Fetch'}
+                                    {isFetching ? 'Syncing…' : 'Sync'}
                                   </Text>
                                 </Pressable>
 
@@ -3666,47 +3817,86 @@ export function Credentials({ cfg, save, navigation }) {
   );
 }
 
-export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
-  const initialJsonRef = useRef('');
-  const allowLeaveRef = useRef(false);
-  const [d, setD] = useState(() => {
-    const init = buildSettingsState(cfg);
-    initialJsonRef.current = JSON.stringify(init);
-    return init;
-  });
+function SettingChip({ label, active, onPress }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: 11,
+        paddingVertical: 7,
+        borderRadius: 10,
+        backgroundColor: active ? '#132927' : pressed ? '#252E38' : c.cardAlt,
+        borderWidth: 1,
+        borderColor: active ? c.accent : c.border,
+      })}
+    >
+      <Text
+        style={[
+          s.smallMedium,
+          { color: active ? c.accent : c.muted },
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
-  const isDirty = useMemo(() => JSON.stringify(d) !== initialJsonRef.current, [d]);
+const SUGGESTION_TYPE_OPTIONS = [
+  { key: 'mentions', label: 'Mentions (@)' },
+  { key: 'channels', label: 'Channels (#)' },
+  { key: 'emojis', label: 'Emojis (:)' },
+  { key: 'timestamps', label: 'Timestamps (time:)' },
+];
 
-  useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+const TOOLBAR_BUTTON_OPTIONS = [
+  { key: 'bold', label: 'Bold' },
+  { key: 'italic', label: 'Italic' },
+  { key: 'underline', label: 'Underline' },
+  { key: 'strikethrough', label: 'Strikethrough' },
+  { key: 'spoiler', label: 'Spoiler' },
+  { key: 'code', label: 'Code' },
+  { key: 'quote', label: 'Quote' },
+  { key: 'heading', label: 'Heading' },
+  { key: 'link', label: 'Link' },
+  { key: 'timestamp', label: 'Timestamp' },
+];
 
-  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+const DELIVERY_OPTION_ITEMS = [
+  { key: 'mentions', label: 'Mentions' },
+  { key: 'silent', label: 'Silent' },
+  { key: 'suppressEmbeds', label: 'Suppress Embeds' },
+];
 
-  useEffect(() => {
-    if (!navigation) return;
-    const unsub = navigation.addListener('beforeRemove', (e) => {
-      Keyboard.dismiss();
-      if (!isDirty || allowLeaveRef.current) return;
-      e.preventDefault();
-      showAlert(
-        'Discard unsaved changes?',
-        'You have unsaved changes in Settings.',
-        [
-          { text: 'Keep editing', style: 'cancel' },
-          {
-            text: 'Discard',
-            style: 'destructive',
-            onPress: () => {
-              allowLeaveRef.current = true;
-              navigation.dispatch(e.data.action);
-            },
-          },
-        ]
-      );
+const SPLIT_BOUNDARY_OPTIONS = [
+  { value: 'paragraph', label: 'Paragraph' },
+  { value: 'line', label: 'Line' },
+  { value: 'word', label: 'Word' },
+];
+
+const PART_INDICATOR_OPTIONS = [
+  { value: 'none', label: 'Off' },
+  { value: 'short', label: '1/3' },
+];
+
+export function Settings({ cfg, save, navigation, onBackHome }) {
+  const [d, setD] = useState(() => buildSettingsState(cfg));
+
+  const persistUpdate = (updater, animate = false) => {
+    if (animate) easeLayout();
+    setD((prev) => {
+      const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+      const cleaned = {
+        ...rawNext,
+        split: { ...DEFAULT_SPLIT, ...(rawNext.split || {}), maxParts: MAX_SPLIT_PARTS },
+        suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES, ...(rawNext.suggestionTypes || {}) },
+        toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(rawNext.toolbarButtons || {}) },
+        deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS, ...(rawNext.deliveryOptions || {}) },
+      };
+      save?.(cleaned, { silent: true });
+      return cleaned;
     });
-    return unsub;
-  }, [navigation, isDirty]);
+  };
 
   const handleBack = () => {
     Keyboard.dismiss();
@@ -3717,15 +3907,28 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
     }
   };
 
-  const handleSave = async () => {
-    const cleaned = {
-      ...d,
-      split: { ...(d.split || DEFAULT_SPLIT), maxParts: MAX_SPLIT_PARTS },
-    };
-    await save(cleaned);
-    setD(cleaned);
-    initialJsonRef.current = JSON.stringify(cleaned);
+  const cardStyle = [
+    s.card,
+    {
+      borderWidth: 1,
+      borderColor: c.border,
+      paddingVertical: 4,
+      marginBottom: 12,
+    },
+  ];
+
+  const rowStyle = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    gap: 12,
   };
+
+  const sugEnabled = d.suggestionsEnabled !== false;
+  const tbEnabled = d.toolbarEnabled !== false;
+  const delEnabled = d.deliveryOptionsEnabled !== false;
+  const splitOn = d.split?.enabled !== false;
 
   return (
     <View style={{ flex: 1 }}>
@@ -3760,41 +3963,209 @@ export function Settings({ cfg, save, navigation, onBackHome, onDirtyChange }) {
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        <View style={[s.card, { paddingVertical: 4 }]}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingVertical: 12,
-            }}
-          >
-            <Text style={s.text}>Typing suggestions</Text>
+        {/* 1. Autocomplete */}
+        <View style={cardStyle}>
+          <View style={rowStyle}>
+            <Text style={s.medium}>Autocomplete</Text>
             <Switch
-              value={d.suggestionsEnabled !== false}
-              onValueChange={(v) => setD({ ...d, suggestionsEnabled: v })}
+              value={sugEnabled}
+              onValueChange={(v) => persistUpdate({ suggestionsEnabled: v }, true)}
+              trackColor={{ false: c.border, true: c.accent }}
+            />
+          </View>
+          {sugEnabled ? (
+            <View>
+              <View style={s.divider} />
+              <View style={{ paddingVertical: 10 }}>
+                <Text style={[s.muted, { marginBottom: 8 }]}>Triggers</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {SUGGESTION_TYPE_OPTIONS.map((opt) => {
+                    const active = d.suggestionTypes?.[opt.key] !== false;
+                    return (
+                      <SettingChip
+                        key={opt.key}
+                        label={opt.label}
+                        active={active}
+                        onPress={() =>
+                          persistUpdate((prev) => ({
+                            ...prev,
+                            suggestionTypes: {
+                              ...prev.suggestionTypes,
+                              [opt.key]: !active,
+                            },
+                          }))
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </View>
+
+        {/* 2. Formatting Toolbar */}
+        <View style={cardStyle}>
+          <View style={rowStyle}>
+            <Text style={s.medium}>Formatting Toolbar</Text>
+            <Switch
+              value={tbEnabled}
+              onValueChange={(v) => persistUpdate({ toolbarEnabled: v }, true)}
+              trackColor={{ false: c.border, true: c.accent }}
+            />
+          </View>
+          {tbEnabled ? (
+            <View>
+              <View style={s.divider} />
+              <View style={{ paddingVertical: 10 }}>
+                <Text style={[s.muted, { marginBottom: 8 }]}>Buttons</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {TOOLBAR_BUTTON_OPTIONS.map((opt) => {
+                    const active = d.toolbarButtons?.[opt.key] !== false;
+                    return (
+                      <SettingChip
+                        key={opt.key}
+                        label={opt.label}
+                        active={active}
+                        onPress={() =>
+                          persistUpdate((prev) => ({
+                            ...prev,
+                            toolbarButtons: {
+                              ...prev.toolbarButtons,
+                              [opt.key]: !active,
+                            },
+                          }))
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </View>
+
+        {/* 3. Delivery Options */}
+        <View style={cardStyle}>
+          <View style={rowStyle}>
+            <Text style={s.medium}>Delivery Options</Text>
+            <Switch
+              value={delEnabled}
+              onValueChange={(v) => persistUpdate({ deliveryOptionsEnabled: v }, true)}
+              trackColor={{ false: c.border, true: c.accent }}
+            />
+          </View>
+          {delEnabled ? (
+            <View>
+              <View style={s.divider} />
+              <View style={{ paddingVertical: 10 }}>
+                <Text style={[s.muted, { marginBottom: 8 }]}>Toolbar Controls</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {DELIVERY_OPTION_ITEMS.map((opt) => {
+                    const active = d.deliveryOptions?.[opt.key] !== false;
+                    return (
+                      <SettingChip
+                        key={opt.key}
+                        label={opt.label}
+                        active={active}
+                        onPress={() =>
+                          persistUpdate((prev) => ({
+                            ...prev,
+                            deliveryOptions: {
+                              ...prev.deliveryOptions,
+                              [opt.key]: !active,
+                            },
+                          }))
+                        }
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </View>
+
+        {/* 4. Auto-Split Long Messages */}
+        <View style={cardStyle}>
+          <View style={rowStyle}>
+            <Text style={s.medium}>Auto-Split Long Messages</Text>
+            <Switch
+              value={splitOn}
+              onValueChange={(v) =>
+                persistUpdate((prev) => ({
+                  ...prev,
+                  split: { ...prev.split, enabled: v },
+                }), true)
+              }
+              trackColor={{ false: c.border, true: c.accent }}
+            />
+          </View>
+          {splitOn ? (
+            <View>
+              <View style={s.divider} />
+              <View style={{ paddingVertical: 10, gap: 12 }}>
+                <View>
+                  <Text style={[s.muted, { marginBottom: 8 }]}>Split By</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {SPLIT_BOUNDARY_OPTIONS.map((opt) => (
+                      <SettingChip
+                        key={opt.value}
+                        label={opt.label}
+                        active={(d.split?.boundary || 'paragraph') === opt.value}
+                        onPress={() =>
+                          persistUpdate((prev) => ({
+                            ...prev,
+                            split: { ...prev.split, boundary: opt.value },
+                          }))
+                        }
+                      />
+                    ))}
+                  </View>
+                </View>
+                <View>
+                  <Text style={[s.muted, { marginBottom: 8 }]}>Part Indicators</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {PART_INDICATOR_OPTIONS.map((opt) => (
+                      <SettingChip
+                        key={opt.value}
+                        label={opt.label}
+                        active={(d.split?.label || 'none') === opt.value}
+                        onPress={() =>
+                          persistUpdate((prev) => ({
+                            ...prev,
+                            split: { ...prev.split, label: opt.value },
+                          }))
+                        }
+                      />
+                    ))}
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : null}
+        </View>
+
+        {/* 5. Attachment Image Picker & Image Compression */}
+        <View style={cardStyle}>
+          <View style={rowStyle}>
+            <Text style={s.medium}>Attachment Image Picker</Text>
+            <Switch
+              value={d.attachmentImagePickerEnabled !== false}
+              onValueChange={(v) => persistUpdate({ attachmentImagePickerEnabled: v })}
               trackColor={{ false: c.border, true: c.accent }}
             />
           </View>
           <View style={s.divider} />
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingVertical: 12,
-            }}
-          >
-            <Text style={s.text}>Compress photos</Text>
+          <View style={rowStyle}>
+            <Text style={s.medium}>Image Compression</Text>
             <Switch
               value={d.compressPhotos !== false}
-              onValueChange={(v) => setD({ ...d, compressPhotos: v })}
+              onValueChange={(v) => persistUpdate({ compressPhotos: v })}
               trackColor={{ false: c.border, true: c.accent }}
             />
           </View>
         </View>
-
-        <Button title="Save" icon="save" onPress={handleSave} />
       </FocusScrollView>
     </View>
   );

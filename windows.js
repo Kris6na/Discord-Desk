@@ -358,7 +358,7 @@ export function DestinationThreePanelModal({
   const sections = [
     {
       key: 'server',
-      title: 'Select server',
+      title: 'Server',
       value: serverValue,
       render: () => (
         <PickerOptionList
@@ -378,7 +378,7 @@ export function DestinationThreePanelModal({
     },
     {
       key: 'channel',
-      title: 'Select channel',
+      title: 'Channel',
       value: channelValue,
       render: () => (
         <PickerOptionList
@@ -398,7 +398,7 @@ export function DestinationThreePanelModal({
     },
     {
       key: 'thread',
-      title: 'Select thread (optional)',
+      title: 'Thread (Optional)',
       value: threadValue || 'None',
       render: () => (
         <PickerOptionList
@@ -406,7 +406,7 @@ export function DestinationThreePanelModal({
           selectedId={selectedThreadId}
           emptyText={threadEmptyText}
           allowClear
-          actionLabel="Create New Thread"
+          actionLabel="New Thread"
           actionActive={!!(threadName || '').trim()}
           actionSubtitle={
             (threadName || '').trim() ? (threadName || '').trim() : ''

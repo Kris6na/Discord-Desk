@@ -115,6 +115,7 @@ function parseModalDateTime(dateStr, timeStr) {
 
 export function SuggestionsProvider({
   enabled = true,
+  allowedTypes = { mentions: true, channels: true, emojis: true, timestamps: true },
   channels = [],
   roles = [],
   members = [],
@@ -153,10 +154,15 @@ export function SuggestionsProvider({
       if (found && spans.some((x) => x.start === found.start)) return null;
     }
     if (!found) return null;
+    const t = found.trigger;
+    if (t === '@' && allowedTypes?.mentions === false) return null;
+    if (t === '#' && allowedTypes?.channels === false) return null;
+    if (t === ':' && allowedTypes?.emojis === false) return null;
+    if (t === 'time:' && allowedTypes?.timestamps === false) return null;
     const key = `${active.id}:${found.start}:${found.trigger}`;
     if (key === dismissedKey) return null;
     return { ...found, key };
-  }, [enabled, active, dismissedKey]);
+  }, [enabled, allowedTypes, active, dismissedKey]);
 
   const index = useMemo(
     () => makeIndex({ channels, roles, members, emojis }),

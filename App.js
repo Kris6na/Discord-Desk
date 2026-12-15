@@ -20,7 +20,7 @@ import { ComposeProvider, Compose, Credentials, Settings } from './screens';
 import { useUpdater } from './updates';
 import { SavedMessagesWindow, EditHistoryWindow, getBots } from './windows';
 import { fromMessage } from './load';
-import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT } from './api';
+import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT, DEFAULT_SUGGESTION_TYPES, DEFAULT_TOOLBAR_BUTTONS, DEFAULT_DELIVERY_OPTIONS } from './api';
 import { c, s, BTN_HEIGHT, PressScale, showAlert, AppDialogHost } from './ui';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
@@ -84,6 +84,9 @@ function mergeCfg(secretsObj, prefsObj) {
     token: primaryToken,
   };
   merged.split = { ...DEFAULT_SPLIT, ...(prefs.split || {}) };
+  merged.suggestionTypes = { ...DEFAULT_SUGGESTION_TYPES, ...(prefs.suggestionTypes || {}) };
+  merged.toolbarButtons = { ...DEFAULT_TOOLBAR_BUTTONS, ...(prefs.toolbarButtons || {}) };
+  merged.deliveryOptions = { ...DEFAULT_DELIVERY_OPTIONS, ...(prefs.deliveryOptions || {}) };
   return merged;
 }
 
@@ -203,7 +206,7 @@ export default function App() {
     }
     const botToken = resolveTokenForItem(cfg, item);
     if (!item.hook && !botToken) {
-      showAlert('Bot token needed', 'Add a bot token in Credentials first.');
+      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
       return;
     }
     setLoadingHistoryId(item.id);
@@ -291,7 +294,7 @@ export default function App() {
     }
     const botToken = resolveTokenForItem(cfg, item);
     if (!item.hook && !botToken) {
-      showAlert('Bot token needed', 'Add a bot token in Credentials first.');
+      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
       return;
     }
     showAlert(
@@ -337,13 +340,13 @@ export default function App() {
     {
       id: 'Credentials',
       title: 'Credentials',
-      subtitle: 'Bots, server caches & webhooks',
+      subtitle: 'Bots, synced servers & webhooks',
       icon: 'key',
     },
     {
       id: 'Settings',
       title: 'Settings',
-      subtitle: 'Suggestions, photos & defaults',
+      subtitle: 'Autocomplete, toolbar & preferences',
       icon: 'sliders',
     },
   ];

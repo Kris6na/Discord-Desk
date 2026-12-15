@@ -23,7 +23,9 @@ import {
   Keyboard,
   ScrollView,
   Dimensions,
+  AccessibilityInfo,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 
 if (
@@ -65,14 +67,37 @@ export const SIZE = {
   small: 12,
 };
 
+let reduceMotionEnabled = false;
+AccessibilityInfo.isReduceMotionEnabled?.()
+  .then((enabled) => {
+    reduceMotionEnabled = !!enabled;
+  })
+  .catch(() => {});
+AccessibilityInfo.addEventListener?.('reduceMotionChanged', (enabled) => {
+  reduceMotionEnabled = !!enabled;
+});
+
+export function motionDuration(ms) {
+  return reduceMotionEnabled ? 0 : ms;
+}
+
+// Unified system UI motion scale (Material 3 / Android system timing)
 export const MOTION = {
-  fast: 160,
-  normal: 200,
-  easeOut: Easing.out(Easing.cubic),
-  easeInOut: Easing.inOut(Easing.cubic),
+  fast: 150,
+  open: 250,
+  close: 200,
+  normal: 250,
+  easeOut: Easing.bezier(0.05, 0.7, 0.1, 1.0),
+  easeIn: Easing.bezier(0.3, 0.0, 0.8, 0.15),
+  easeInOut: Easing.bezier(0.2, 0.0, 0.0, 1.0),
 };
 
-export function easeLayout(duration = 190) {
+// Dedicated toast curves (kept independent from system UI motion)
+const TOAST_EASE_OUT = Easing.out(Easing.cubic);
+const TOAST_EASE_IN_OUT = Easing.inOut(Easing.cubic);
+
+export function easeLayout(duration = MOTION.open) {
+  if (reduceMotionEnabled) return;
   LayoutAnimation.configureNext({
     duration,
     create: {
@@ -383,17 +408,17 @@ export function PressScale({
     if (disabled) return;
     Animated.timing(scale, {
       toValue: scaleTo,
-      duration: 90,
+      duration: motionDuration(MOTION.fast),
       easing: MOTION.easeOut,
       useNativeDriver: true,
     }).start();
   };
 
   const handlePressOut = () => {
-    Animated.spring(scale, {
+    Animated.timing(scale, {
       toValue: 1,
-      friction: 8,
-      tension: 260,
+      duration: motionDuration(MOTION.fast),
+      easing: MOTION.easeOut,
       useNativeDriver: true,
     }).start();
   };
@@ -446,8 +471,8 @@ export function SegmentedTabs({
     }
     Animated.timing(slideX, {
       toValue: target,
-      duration: MOTION.fast,
-      easing: MOTION.easeOut,
+      duration: motionDuration(MOTION.fast),
+      easing: MOTION.easeInOut,
       useNativeDriver: true,
     }).start();
   }, [activeIndex, tabWidth, slideX]);
@@ -515,7 +540,7 @@ export function SegmentedTabs({
 export function SlideView({
   transitionKey,
   direction = 0,
-  duration = MOTION.normal,
+  duration = MOTION.open,
   style,
   children,
 }) {
@@ -530,7 +555,7 @@ export function SlideView({
     anim.setValue(0);
     Animated.timing(anim, {
       toValue: 1,
-      duration,
+      duration: motionDuration(duration),
       easing: MOTION.easeOut,
       useNativeDriver: true,
     }).start();
@@ -572,13 +597,13 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
       Animated.parallel([
         Animated.timing(backdrop, {
           toValue: 1,
-          duration: MOTION.fast,
+          duration: motionDuration(MOTION.open),
           easing: MOTION.easeOut,
           useNativeDriver: true,
         }),
         Animated.timing(slide, {
           toValue: 1,
-          duration: MOTION.normal,
+          duration: motionDuration(MOTION.open),
           easing: MOTION.easeOut,
           useNativeDriver: true,
         }),
@@ -587,14 +612,14 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
       Animated.parallel([
         Animated.timing(backdrop, {
           toValue: 0,
-          duration: MOTION.fast,
-          easing: MOTION.easeInOut,
+          duration: motionDuration(MOTION.close),
+          easing: MOTION.easeIn,
           useNativeDriver: true,
         }),
         Animated.timing(slide, {
           toValue: 0,
-          duration: MOTION.fast,
-          easing: MOTION.easeInOut,
+          duration: motionDuration(MOTION.close),
+          easing: MOTION.easeIn,
           useNativeDriver: true,
         }),
       ]).start(({ finished }) => {
@@ -680,15 +705,15 @@ export function CenterModal({ visible, onClose, padding = 18, children }) {
       anim.setValue(0);
       Animated.timing(anim, {
         toValue: 1,
-        duration: MOTION.fast,
+        duration: motionDuration(MOTION.open),
         easing: MOTION.easeOut,
         useNativeDriver: true,
       }).start();
     } else if (mountedRef.current) {
       Animated.timing(anim, {
         toValue: 0,
-        duration: 130,
-        easing: MOTION.easeInOut,
+        duration: motionDuration(MOTION.close),
+        easing: MOTION.easeIn,
         useNativeDriver: true,
       }).start(({ finished }) => {
         if (finished) {
@@ -949,13 +974,13 @@ let toastListener = null;
 function inferToastTone(title = '', message = '') {
   const txt = `${title} ${message}`.toLowerCase();
   if (
-    /(fail|invalid|error|missing|needed|cannot|can't|could not|limit|no image|check message|permission|already)/.test(
+    /(fail|invalid|error|missing|needed|required|cannot|can't|could not|limit|no image|check message|permission|already)/.test(
       txt
     )
   ) {
     return 'error';
   }
-  if (/(saved|sent|updated|applied|fetched|success|copied)/.test(txt)) {
+  if (/(saved|sent|updated|applied|fetched|synced|success|copied)/.test(txt)) {
     return 'success';
   }
   return 'info';
@@ -992,6 +1017,7 @@ export function showAlert(title, message = '', buttons = null) {
 }
 
 export function AppDialogHost() {
+  const insets = useSafeAreaInsets();
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState(null);
   const toastAnim = useRef(new Animated.Value(0)).current;
@@ -1005,7 +1031,7 @@ export function AppDialogHost() {
     Animated.timing(toastAnim, {
       toValue: 0,
       duration: 180,
-      easing: MOTION.easeInOut,
+      easing: TOAST_EASE_IN_OUT,
       useNativeDriver: true,
     }).start(({ finished }) => {
       if (finished) setToast(null);
@@ -1025,7 +1051,7 @@ export function AppDialogHost() {
       Animated.timing(toastAnim, {
         toValue: 1,
         duration: 200,
-        easing: MOTION.easeOut,
+        easing: TOAST_EASE_OUT,
         useNativeDriver: true,
       }).start();
       toastTimerRef.current = setTimeout(() => {
@@ -1090,7 +1116,7 @@ export function AppDialogHost() {
           pointerEvents="box-none"
           style={{
             position: 'absolute',
-            top: 14,
+            top: Math.max(insets.top, 24) + 10,
             left: 16,
             right: 16,
             zIndex: 9999,

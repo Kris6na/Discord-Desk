@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, Animated, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, CenterModal, PressScale, easeLayout, MOTION, s, c } from './ui';
+import { Button, CenterModal, PressScale, easeLayout, MOTION, motionDuration, s, c } from './ui';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
@@ -33,8 +33,8 @@ function Card({ item, title, iconName, actions, children }) {
   useEffect(() => {
     Animated.timing(rot, {
       toValue: open ? 1 : 0,
-      duration: MOTION.fast,
-      easing: MOTION.easeOut,
+      duration: motionDuration(MOTION.fast),
+      easing: MOTION.easeInOut,
       useNativeDriver: true,
     }).start();
   }, [open, rot]);
@@ -53,8 +53,8 @@ function Card({ item, title, iconName, actions, children }) {
     <View
       style={{
         backgroundColor: c.card,
-        borderLeftWidth: 3,
-        borderLeftColor: item.color ? '#' + item.color : open ? c.accent : c.border,
+        borderWidth: 1,
+        borderColor: c.border,
         borderRadius: 14,
         padding: 12,
         marginTop: 8,
