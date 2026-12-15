@@ -38,8 +38,9 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-export const BTN_HEIGHT = 48; // primary actions
-export const BTN_SMALL = 36; // compact buttons, inline pills & toolbar controls
+export const BTN_HEIGHT = 48; // large: primary & dialog actions
+export const BTN_MEDIUM = 40; // medium: input-aligned buttons, bars & tabs
+export const BTN_SMALL = 36; // small: compact pills, chips & toolbar controls
 
 export const RADIUS = {
   card: 16,
@@ -374,6 +375,39 @@ export function ScreenHeader({ title, onBack, right = null }) {
       </Text>
 
       <View style={{ width: 84, alignItems: 'flex-end' }}>{right}</View>
+    </View>
+  );
+}
+
+export function ModalHeader({ title, onClose }) {
+  const { colors, styles } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 12,
+      }}
+    >
+      <Text numberOfLines={1} style={[styles.title, { flex: 1, paddingRight: 8 }]}>
+        {title}
+      </Text>
+      {onClose ? (
+        <Pressable
+          accessibilityLabel="Close"
+          onPress={onClose}
+          style={{
+            width: BTN_SMALL,
+            height: BTN_SMALL,
+            borderRadius: RADIUS.pill,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Feather name="x" size={18} color={colors.muted} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -921,6 +955,7 @@ export function Button({
   style,
   textStyle,
   compact,
+  medium,
 }) {
   const { colors, styles } = useTheme();
   const isPrimaryDisabled = disabled && !quiet && !danger;
@@ -931,6 +966,7 @@ export function Button({
     : quiet
     ? colors.text
     : colors.accentText;
+  const iconSize = compact ? 14 : medium ? 15 : 16;
 
   return (
     <PressScale
@@ -938,6 +974,7 @@ export function Button({
       disabled={disabled}
       style={({ pressed }) => [
         styles.btn,
+        medium && { height: BTN_MEDIUM, paddingHorizontal: 14 },
         compact && { height: BTN_SMALL, paddingHorizontal: 14 },
         quiet && styles.btnQuiet,
         danger && styles.btnDanger,
@@ -951,12 +988,13 @@ export function Button({
         style,
       ]}
     >
-      {icon ? <Feather name={icon} size={16} color={iconColor} /> : null}
+      {icon ? <Feather name={icon} size={iconSize} color={iconColor} /> : null}
       {title ? (
         <Text
           numberOfLines={1}
           style={[
             styles.btnText,
+            compact && { fontSize: SIZE.small },
             quiet && styles.btnQuietText,
             danger && styles.btnDangerText,
             isPrimaryDisabled && { color: colors.accentDisabledText },

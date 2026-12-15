@@ -21,6 +21,7 @@ import { Feather } from '@expo/vector-icons';
 import {
   useTheme,
   RADIUS,
+  BTN_SMALL,
   Button,
   CenterModal,
   FocusScrollContext,
@@ -598,8 +599,9 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
               key={p.label}
               onPress={() => applyOffset(p.mins)}
               style={{
-                paddingHorizontal: 10,
-                paddingVertical: 6,
+                height: BTN_SMALL,
+                paddingHorizontal: 12,
+                justifyContent: 'center',
                 borderRadius: RADIUS.chip,
                 backgroundColor: colors.cardAlt,
                 borderWidth: 1,

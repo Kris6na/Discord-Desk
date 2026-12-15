@@ -6,6 +6,7 @@ import {
   ScreenHeader,
   useTheme,
   RADIUS,
+  BTN_SMALL,
   easeLayout,
 } from './ui';
 import { buildSettingsState } from './windows';
@@ -23,11 +24,11 @@ function SettingChip({ label, active, onPress, icon = null }) {
     <Pressable
       onPress={onPress}
       style={({ pressed }) => ({
+        height: BTN_SMALL,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
         paddingHorizontal: 12,
-        paddingVertical: 8,
         borderRadius: RADIUS.chip,
         backgroundColor: active
           ? colors.accentSoft

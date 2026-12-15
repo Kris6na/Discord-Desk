@@ -11,7 +11,9 @@ import {
   easeLayout,
   FONT,
   SIZE,
+  ModalHeader,
   BTN_HEIGHT,
+  BTN_MEDIUM,
 } from './ui';
 import { Embeds, Blocks } from './editors';
 import {
@@ -113,8 +115,6 @@ export function channelDisplay(list, id) {
   const hit = (list || []).find((x) => x.id === id);
   return hit ? hit.label || hit.name : `Channel (${id})`;
 }
-
-const MODAL_MIN_HEIGHT = 180;
 
 function PickerOptionList({
   items,
@@ -337,7 +337,7 @@ export function SearchablePickerModal({
   onSelect,
   onClose,
 }) {
-  const { colors, styles } = useTheme();
+  const { colors } = useTheme();
   return (
     <CenterModal visible={visible} onClose={onClose} padding={16}>
       <View
@@ -347,38 +347,34 @@ export function SearchablePickerModal({
           borderWidth: 1,
           borderColor: colors.border,
           padding: 16,
-          minHeight: MODAL_MIN_HEIGHT,
           maxHeight: Math.round(Dimensions.get('window').height * 0.84),
         }}
       >
+        <ModalHeader title={title} onClose={onClose} />
+
         <View
           style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
+            backgroundColor: colors.bg,
+            borderRadius: RADIUS.field,
+            borderWidth: 1,
+            borderColor: colors.border,
+            overflow: 'hidden',
           }}
         >
-          <Text style={styles.title}>{title}</Text>
-          <Pressable onPress={onClose} style={{ padding: 6 }}>
-            <Feather name="x" size={20} color={colors.muted} />
-          </Pressable>
+          <PickerOptionList
+            items={items}
+            selectedId={selectedId}
+            emptyText={emptyText}
+            allowClear={allowClear}
+            actionLabel={actionLabel}
+            actionSubtitle={actionSubtitle}
+            actionActive={actionActive}
+            onAction={onAction}
+            onSelect={onSelect}
+            onCloseAfterSelect
+            onClose={onClose}
+          />
         </View>
-
-        <PickerOptionList
-          items={items}
-          selectedId={selectedId}
-          emptyText={emptyText}
-          allowClear={allowClear}
-          actionLabel={actionLabel}
-          actionSubtitle={actionSubtitle}
-          actionActive={actionActive}
-          onAction={onAction}
-          onSelect={onSelect}
-          onCloseAfterSelect
-          onClose={onClose}
-          cardMode
-        />
       </View>
     </CenterModal>
   );
@@ -514,19 +510,7 @@ export function DestinationThreePanelModal({
           maxHeight: Math.round(Dimensions.get('window').height * 0.84),
         }}
       >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 12,
-          }}
-        >
-          <Text style={styles.title}>Destination</Text>
-          <Pressable onPress={onClose} style={{ padding: 6 }}>
-            <Feather name="x" size={20} color={colors.muted} />
-          </Pressable>
-        </View>
+        <ModalHeader title="Destination" onClose={onClose} />
 
         <View>
           {sections.map((sec, idx) => {
@@ -594,7 +578,7 @@ export function DestinationThreePanelModal({
         </View>
 
         <View style={{ marginTop: 14 }}>
-          <Button compact title="Done" onPress={onClose} />
+          <Button medium title="Done" onPress={onClose} />
         </View>
       </View>
     </CenterModal>

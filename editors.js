@@ -13,7 +13,9 @@ import {
   showToast,
   FONT,
   SIZE,
+  ModalHeader,
   BTN_HEIGHT,
+  BTN_MEDIUM,
   BTN_SMALL,
 } from './ui';
 import { SuggestTextInput } from './suggestions';
@@ -189,7 +191,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   borderRadius: RADIUS.field,
                   paddingHorizontal: 12,
                   paddingVertical: 10,
-                  minHeight: 44,
+                  height: BTN_MEDIUM,
                   fontFamily: FONT.regular,
                   fontSize: SIZE.body,
                   color: colors.text,
@@ -199,7 +201,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               <View
                 style={{
                   width: 68,
-                  minHeight: 44,
+                  height: BTN_MEDIUM,
                   backgroundColor: colors.cardAlt,
                   borderWidth: 1,
                   borderColor: colors.inputBorder,
@@ -236,7 +238,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   accessibilityLabel="Button emoji"
                   style={{
                     width: '100%',
-                    minHeight: 44,
+                    height: BTN_MEDIUM,
                     paddingHorizontal: 8,
                     paddingVertical: 10,
                     textAlign: 'center',
@@ -253,7 +255,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   onPress={() => removeRow(row.id)}
                   style={{
                     width: BTN_SMALL,
-                    height: 44,
+                    height: BTN_MEDIUM,
                     borderRadius: RADIUS.field,
                     borderWidth: 1,
                     borderColor: colors.border,
@@ -283,7 +285,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 borderRadius: RADIUS.field,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
-                minHeight: 44,
+                height: BTN_MEDIUM,
                 fontFamily: FONT.regular,
                 fontSize: SIZE.body,
                 color: colors.text,
@@ -408,7 +410,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
                 borderRadius: RADIUS.field,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
-                minHeight: 44,
+                height: BTN_MEDIUM,
                 fontFamily: FONT.regular,
                 fontSize: SIZE.body,
                 color: colors.text,
@@ -419,7 +421,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
               <Pressable
                 onPress={() => handleSelectPress(row.id)}
                 style={({ pressed }) => ({
-                  height: 44,
+                  height: BTN_MEDIUM,
                   paddingHorizontal: 14,
                   borderRadius: RADIUS.pill,
                   backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
@@ -431,7 +433,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
               >
                 <Text
                   style={[
-                    styles.smallMedium,
+                    styles.medium,
                     { color: hasAttachments ? colors.accent : colors.muted },
                   ]}
                 >
@@ -446,7 +448,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
                 onPress={() => removeRow(row.id)}
                 style={{
                   width: BTN_SMALL,
-                  height: 44,
+                  height: BTN_MEDIUM,
                   borderRadius: RADIUS.field,
                   borderWidth: 1,
                   borderColor: colors.border,
@@ -547,23 +549,35 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
   };
 
   return (
-    <View>
+    <View style={{ marginBottom: 10 }}>
+      {label ? <Text style={styles.muted}>{label}</Text> : null}
+
       <View
         style={{
           flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: 6,
+          alignItems: multiline ? 'flex-start' : 'center',
           gap: 8,
         }}
       >
-        <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text>
+        <View style={{ flex: 1 }}>
+          <Field
+            value={value || ''}
+            onChangeText={onChangeText}
+            multiline={multiline}
+            placeholder="URL or attachment://"
+            style={[
+              { marginBottom: 0 },
+              !multiline && { height: BTN_MEDIUM, paddingVertical: 0 },
+            ]}
+          />
+        </View>
+
         {showSelect ? (
           <Pressable
             onPress={handleSelectPress}
             style={({ pressed }) => ({
-              height: BTN_SMALL,
-              paddingHorizontal: 12,
+              height: BTN_MEDIUM,
+              paddingHorizontal: 14,
               borderRadius: RADIUS.pill,
               backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
               borderWidth: 1,
@@ -574,7 +588,7 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
           >
             <Text
               style={[
-                styles.smallMedium,
+                styles.medium,
                 { color: hasAttachments ? colors.accent : colors.muted },
               ]}
             >
@@ -584,12 +598,6 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
         ) : null}
       </View>
 
-      <Field
-        value={value || ''}
-        onChangeText={onChangeText}
-        multiline={multiline}
-      />
-
       <CenterModal visible={pickerOpen} onClose={() => setPickerOpen(false)} padding={16}>
         <View
           style={{
@@ -598,23 +606,10 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
             borderWidth: 1,
             borderColor: colors.border,
             padding: 16,
-            minHeight: 180,
             maxHeight: Math.round(Dimensions.get('window').height * 0.78),
           }}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <Text style={styles.title}>Select Attachment</Text>
-            <Pressable onPress={() => setPickerOpen(false)} style={{ padding: 6 }}>
-              <Feather name="x" size={20} color={colors.muted} />
-            </Pressable>
-          </View>
+          <ModalHeader title="Select Attachment" onClose={() => setPickerOpen(false)} />
 
           <ScrollView keyboardShouldPersistTaps="handled">
             {imageFiles.map((file) => (

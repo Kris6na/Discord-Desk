@@ -40,6 +40,7 @@ import {
   RADIUS,
   FONT,
   SIZE,
+  BTN_MEDIUM,
   BTN_SMALL,
   showAlert,
 } from './ui';
@@ -2667,7 +2668,7 @@ export function Compose({ navigation, route }) {
                       files.length > 0 || attachmentsOpen
                         ? colors.accentBorder
                         : colors.border,
-                    borderRadius: RADIUS.card,
+                    borderRadius: attachmentsOpen ? RADIUS.card : RADIUS.pill,
                     overflow: 'hidden',
                   }}
                 >
@@ -2681,7 +2682,7 @@ export function Compose({ navigation, route }) {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       paddingHorizontal: 14,
-                      minHeight: 46,
+                      height: BTN_MEDIUM,
                       backgroundColor: pressed ? colors.cardAlt : 'transparent',
                     })}
                   >
@@ -2696,7 +2697,7 @@ export function Compose({ navigation, route }) {
                     </Text>
                     <Feather
                       name={attachmentsOpen ? 'minus' : 'plus'}
-                      size={16}
+                      size={15}
                       color={
                         attachmentsOpen || files.length > 0 ? colors.accent : colors.muted
                       }
@@ -2809,8 +2810,8 @@ export function Compose({ navigation, route }) {
                     style={[
                       styles.tile,
                       {
-                        height: BTN_SMALL,
-                        paddingHorizontal: 12,
+                        height: BTN_MEDIUM,
+                        paddingHorizontal: 14,
                         justifyContent: 'center',
                         gap: 6,
                       },
@@ -2820,13 +2821,13 @@ export function Compose({ navigation, route }) {
                   >
                     <Feather
                       name={type === 'Embed' ? 'check' : 'plus'}
-                      size={14}
+                      size={15}
                       color={type === 'Embed' ? colors.accent : colors.muted}
                     />
                     <Text
                       numberOfLines={1}
                       style={[
-                        styles.smallMedium,
+                        styles.medium,
                         { color: type === 'Embed' ? colors.accent : colors.text },
                       ]}
                     >
@@ -2843,8 +2844,8 @@ export function Compose({ navigation, route }) {
                     style={[
                       styles.tile,
                       {
-                        height: BTN_SMALL,
-                        paddingHorizontal: 12,
+                        height: BTN_MEDIUM,
+                        paddingHorizontal: 14,
                         justifyContent: 'center',
                         gap: 6,
                       },
@@ -2854,13 +2855,13 @@ export function Compose({ navigation, route }) {
                   >
                     <Feather
                       name={type === 'Components' ? 'check' : 'plus'}
-                      size={14}
+                      size={15}
                       color={type === 'Components' ? colors.accent : colors.muted}
                     />
                     <Text
                       numberOfLines={1}
                       style={[
-                        styles.smallMedium,
+                        styles.medium,
                         { color: type === 'Components' ? colors.accent : colors.text },
                       ]}
                     >
