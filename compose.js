@@ -1896,6 +1896,7 @@ export function Compose({ navigation, route }) {
     senderKind,
     activeBot,
     activeHook,
+    channel,
     list,
     roles,
     members,
