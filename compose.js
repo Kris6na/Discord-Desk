@@ -32,14 +32,15 @@ import {
   CenterModal,
   FocusScrollView,
   AvatarBadge,
+  ScreenHeader,
+  useTheme,
   useKeyboardHeight,
   easeLayout,
   MOTION,
-  s,
-  c,
+  RADIUS,
   FONT,
   SIZE,
-  BTN_HEIGHT,
+  BTN_SMALL,
   showAlert,
 } from './ui';
 import {
@@ -177,6 +178,7 @@ function useCompose() {
 }
 
 export function ComposeProvider({ cfg, onSaveCfg, children }) {
+  const { colors, styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
   const cfgRef = useRef(cfg);
@@ -187,19 +189,16 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const { keyboardVisible } = useKeyboardHeight();
 
   const [type, setType] = useState('Plain');
-  const [mode, setMode] = useState('Normal'); // 'Normal' | 'JSON' | 'Preview'
+  const [mode, setMode] = useState('Normal');
   const [slideDir, setSlideDir] = useState(0);
 
-  // Sender state: 'bot' | 'webhook'
   const [senderKind, setSenderKind] = useState('bot');
   const [botId, setBotId] = useState('');
   const [hookId, setHookId] = useState('');
 
-  // Cascading destination state: Server -> Channel -> Thread
   const [guildId, setGuildId] = useState('');
   const [channel, setChannel] = useState('');
 
-  // Cached data for the active bot's added servers
   const [list, setList] = useState([]);
   const [roles, setRoles] = useState([]);
   const [members, setMembers] = useState([]);
@@ -279,7 +278,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return bots[0] || null;
   }, [activeBot, cfg, bots]);
 
-  // Only load cached data for servers explicitly added under this bot in Credentials
   const loadAddedServersCache = useCallback(async (targetBot) => {
     if (!targetBot) {
       setList([]);
@@ -379,7 +377,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     };
   }, [cacheBotId, cacheBotToken, cacheBotServersKey, loadAddedServersCache]);
 
-  // Servers available in Compose come strictly from the bot's added servers in Credentials
   const servers = useMemo(() => {
     if (senderKind === 'webhook') {
       const map = new Map();
@@ -1556,9 +1553,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setAttachSheetOpen(false)}
         padding={20}
       >
-        <View style={s.card}>
-          <Text style={[s.title, { marginBottom: 4 }]}>Add Attachment</Text>
-          <Text style={[s.muted, { marginBottom: 12 }]}>
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 4 }]}>Add Attachment</Text>
+          <Text style={[styles.muted, { marginBottom: 12 }]}>
             Attach up to 10 photos or files ({files.length}/10 used)
           </Text>
           <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
@@ -1589,8 +1586,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setNewThreadModalOpen(false)}
         padding={20}
       >
-        <View style={s.card}>
-          <Text style={[s.title, { marginBottom: 10 }]}>New Thread</Text>
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 10 }]}>New Thread</Text>
           <Field
             label="Thread name"
             value={threadNameDraft}
@@ -1598,7 +1595,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
             maxLength={100}
             placeholder="e.g. Patch Notes Discussion"
           />
-          <Text style={[s.muted, { marginBottom: 10 }]}>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>
             The thread will be created automatically when you tap Send.
           </Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -1635,8 +1632,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         }}
         padding={20}
       >
-        <View style={s.card}>
-          <Text style={[s.title, { marginBottom: 10 }]}>Save Message</Text>
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 10 }]}>Save Message</Text>
           <Field
             label="Title"
             value={saveNameDraft}
@@ -1666,9 +1663,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setImportModalOpen(false)}
         padding={20}
       >
-        <View style={s.card}>
-          <Text style={[s.title, { marginBottom: 8 }]}>Import JSON</Text>
-          <Text style={s.muted}>JSON</Text>
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 8 }]}>Import JSON</Text>
+          <Text style={styles.muted}>JSON</Text>
           <TextInput
             value={importDraft}
             onChangeText={setImportDraft}
@@ -1677,8 +1674,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
             autoCorrect={false}
             textAlignVertical="top"
             placeholder='{"content": "Hello"}'
-            placeholderTextColor={c.muted}
-            style={[s.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
+            placeholderTextColor={colors.muted}
+            style={[styles.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
           />
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
@@ -1695,6 +1692,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 }
 
 function JsonEditorPane() {
+  const { colors, styles } = useTheme();
   const {
     jsonText,
     jsonUndoStack,
@@ -1721,19 +1719,21 @@ function JsonEditorPane() {
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={s.medium}>JSON Payload</Text>
+          <Text style={styles.medium}>JSON Payload</Text>
           <View
             style={{
               paddingHorizontal: 10,
               paddingVertical: 3,
-              borderRadius: 999,
-              backgroundColor: jsonValid ? '#132927' : c.dangerBg,
+              borderRadius: RADIUS.pill,
+              backgroundColor: jsonValid ? colors.accentSoft : colors.dangerBg,
+              borderWidth: 1,
+              borderColor: jsonValid ? colors.accentBorder : colors.dangerBorder,
             }}
           >
             <Text
               style={[
-                s.smallMedium,
-                { color: jsonValid ? c.accent : '#FF9E9E' },
+                styles.smallMedium,
+                { color: jsonValid ? colors.accent : colors.dangerText },
               ]}
             >
               {jsonValid ? 'Valid' : 'Syntax error'}
@@ -1769,11 +1769,11 @@ function JsonEditorPane() {
         style={{
           fontFamily: FONT.mono,
           fontSize: SIZE.small,
-          color: c.text,
-          backgroundColor: c.card,
-          borderWidth: jsonValid ? 0 : 1,
-          borderColor: c.danger,
-          borderRadius: 16,
+          color: colors.text,
+          backgroundColor: colors.card,
+          borderWidth: 1,
+          borderColor: jsonValid ? colors.border : colors.dangerBorder,
+          borderRadius: RADIUS.card,
           padding: 14,
           minHeight: 300,
           marginBottom: 14,
@@ -1826,6 +1826,7 @@ function JsonEditorPane() {
 }
 
 function ComposeBottomBar() {
+  const { colors, styles } = useTheme();
   const {
     keyboardVisible,
     mode,
@@ -1852,11 +1853,11 @@ function ComposeBottomBar() {
       {mode === 'Normal' ? (
         <View>
           {!hasDestination ? (
-            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 8 }]}>
+            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
               {missingText}
             </Text>
           ) : validationErr ? (
-            <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 8 }]}>
+            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
               {validationErr}
             </Text>
           ) : null}
@@ -1868,7 +1869,7 @@ function ComposeBottomBar() {
           gap: 10,
           paddingTop: 10,
           borderTopWidth: 1,
-          borderColor: c.border,
+          borderColor: colors.border,
         }}
       >
         <View style={{ flex: 1 }}>
@@ -1887,6 +1888,7 @@ function ComposeBottomBar() {
 }
 
 export function Compose({ navigation, route }) {
+  const { colors, styles } = useTheme();
   const {
     type,
     mode,
@@ -1894,7 +1896,6 @@ export function Compose({ navigation, route }) {
     senderKind,
     activeBot,
     activeHook,
-    channel,
     list,
     roles,
     members,
@@ -2091,7 +2092,7 @@ export function Compose({ navigation, route }) {
           key: 'bold',
           name: 'Bold',
           label: 'B',
-          bold: true,
+          medium: true,
           onPress: () => applyFormatWrap('**', '**', 'bold'),
         },
         toolbarButtons.italic !== false && {
@@ -2137,7 +2138,7 @@ export function Compose({ navigation, route }) {
           key: 'heading',
           name: 'Heading',
           label: 'H',
-          bold: true,
+          medium: true,
           onPress: () => applyLinePrefix('# ', 'Heading'),
         },
         toolbarButtons.link !== false && {
@@ -2233,40 +2234,15 @@ export function Compose({ navigation, route }) {
       activeGuildId={activeGuildId}
     >
       <View style={{ flex: 1 }}>
-        {/* Fixed Top Bar */}
-        <View style={{ paddingHorizontal: 18, paddingTop: 4 }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              marginBottom: 8,
-            }}
-          >
-            <Pressable
-              onPress={() => navigation.goBack()}
-              style={{
-                height: BTN_HEIGHT,
-                paddingRight: 10,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-              }}
-            >
-              <Feather name="chevron-left" size={20} color={c.accent} />
-              <Text style={[s.medium, { color: c.accent }]}>Back</Text>
-            </Pressable>
+        <ScreenHeader title={headerTitle} onBack={() => navigation.goBack()} />
 
-            <Text numberOfLines={1} style={[s.title, { flex: 1, textAlign: 'center' }]}>
-              {headerTitle}
-            </Text>
-
-            <View style={{ width: 64 }} />
-          </View>
-
+        <View style={{ paddingHorizontal: 18 }}>
           <SegmentedTabs
-            options={[{ value: 'Normal', label: 'Editor' }, { value: 'JSON', label: 'JSON' }, { value: 'Preview', label: 'Preview' }]}
+            options={[
+              { value: 'Normal', label: 'Editor' },
+              { value: 'JSON', label: 'JSON' },
+              { value: 'Preview', label: 'Preview' },
+            ]}
             value={mode}
             onChange={handleModeChange}
             height={40}
@@ -2303,15 +2279,17 @@ export function Compose({ navigation, route }) {
 
             {mode === 'Normal' ? (
               <View>
-                {/* 1. From: Sender Card (Bots & Webhooks) */}
+                {/* 1. From: Sender Card */}
                 <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
                   <Pressable
                     disabled={!!editing}
                     onPress={() => setPickerModal('from')}
                     style={{
                       minHeight: 54,
-                      borderRadius: 16,
-                      backgroundColor: c.card,
+                      borderRadius: RADIUS.card,
+                      backgroundColor: colors.card,
+                      borderWidth: 1,
+                      borderColor: colors.border,
                       paddingHorizontal: 14,
                       paddingVertical: 10,
                       flexDirection: 'row',
@@ -2319,7 +2297,9 @@ export function Compose({ navigation, route }) {
                       gap: 10,
                     }}
                   >
-                    <Text style={[s.smallMedium, { color: c.muted, width: 38 }]}>From</Text>
+                    <Text style={[styles.smallMedium, { color: colors.muted, width: 38 }]}>
+                      From
+                    </Text>
                     <AvatarBadge
                       uri={senderAvatar}
                       fallback={senderDisplayName}
@@ -2331,8 +2311,11 @@ export function Compose({ navigation, route }) {
                       <Text
                         numberOfLines={1}
                         style={[
-                          s.medium,
-                          { color: activeBot || activeHook || editing ? c.text : c.muted },
+                          styles.medium,
+                          {
+                            color:
+                              activeBot || activeHook || editing ? colors.text : colors.muted,
+                          },
                         ]}
                       >
                         {senderDisplayName}
@@ -2341,19 +2324,23 @@ export function Compose({ navigation, route }) {
                     {senderBadge ? (
                       <View
                         style={{
-                          paddingHorizontal: 9,
+                          paddingHorizontal: 10,
                           paddingVertical: 3,
-                          borderRadius: 999,
-                          backgroundColor: c.cardAlt,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: colors.cardAlt,
+                          borderWidth: 1,
+                          borderColor: colors.border,
                         }}
                       >
-                        <Text style={[s.smallMedium, { color: c.muted }]}>{senderBadge}</Text>
+                        <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                          {senderBadge}
+                        </Text>
                       </View>
                     ) : null}
                     <Feather
                       name={editing ? 'lock' : 'chevron-down'}
                       size={16}
-                      color={c.muted}
+                      color={colors.muted}
                     />
                   </Pressable>
 
@@ -2365,23 +2352,30 @@ export function Compose({ navigation, route }) {
                           setHookOverridesOpen((v) => !v);
                         }}
                         style={{
+                          height: BTN_SMALL,
                           flexDirection: 'row',
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           paddingHorizontal: 14,
-                          paddingVertical: 9,
-                          borderRadius: 999,
+                          borderRadius: RADIUS.pill,
+                          borderWidth: 1,
+                          borderColor:
+                            hookOverridesOpen ||
+                            (f.username || '').trim() ||
+                            (f.avatar || '').trim()
+                              ? colors.accentBorder
+                              : colors.border,
                           backgroundColor:
                             hookOverridesOpen ||
                             (f.username || '').trim() ||
                             (f.avatar || '').trim()
-                              ? '#132927'
-                              : c.card,
+                              ? colors.accentSoft
+                              : colors.card,
                         }}
                       >
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Feather name="sliders" size={13} color={c.accent} />
-                          <Text style={s.smallMedium}>
+                          <Feather name="sliders" size={13} color={colors.accent} />
+                          <Text style={styles.smallMedium}>
                             {(f.username || '').trim()
                               ? `Posting as "${f.username.trim()}"`
                               : 'Customize webhook name & avatar'}
@@ -2390,12 +2384,12 @@ export function Compose({ navigation, route }) {
                         <Feather
                           name={hookOverridesOpen ? 'chevron-up' : 'chevron-down'}
                           size={14}
-                          color={c.muted}
+                          color={colors.muted}
                         />
                       </Pressable>
 
                       {hookOverridesOpen ? (
-                        <View style={[s.card, { marginTop: 8, marginBottom: 0 }]}>
+                        <View style={[styles.card, { marginTop: 8, marginBottom: 0 }]}>
                           <Field
                             label="Webhook username (optional)"
                             value={f.username || ''}
@@ -2425,15 +2419,17 @@ export function Compose({ navigation, route }) {
                   ) : null}
                 </View>
 
-                {/* 2. To: Compact Row Matching From Height */}
+                {/* 2. To: Destination Card */}
                 <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
                   <Pressable
                     disabled={!!editing}
                     onPress={() => setPickerModal('to')}
                     style={{
                       minHeight: 54,
-                      borderRadius: 16,
-                      backgroundColor: c.card,
+                      borderRadius: RADIUS.card,
+                      backgroundColor: colors.card,
+                      borderWidth: 1,
+                      borderColor: colors.border,
                       paddingHorizontal: 14,
                       paddingVertical: 10,
                       flexDirection: 'row',
@@ -2441,17 +2437,19 @@ export function Compose({ navigation, route }) {
                       gap: 10,
                     }}
                   >
-                    <Text style={[s.smallMedium, { color: c.muted, width: 38 }]}>To</Text>
+                    <Text style={[styles.smallMedium, { color: colors.muted, width: 38 }]}>
+                      To
+                    </Text>
                     <Text
                       numberOfLines={1}
                       style={[
-                        s.medium,
+                        styles.medium,
                         {
                           flex: 1,
                           color:
                             channel || f.threadId || (f.threadName || '').trim()
-                              ? c.text
-                              : c.muted,
+                              ? colors.text
+                              : colors.muted,
                         },
                       ]}
                     >
@@ -2460,18 +2458,20 @@ export function Compose({ navigation, route }) {
                     <Feather
                       name={editing ? 'lock' : 'chevron-down'}
                       size={16}
-                      color={c.muted}
+                      color={colors.muted}
                     />
                   </Pressable>
                 </View>
 
-                {/* 3. Message Card + Docked 1-Row Tool Strip with Mentions, Silent & No Preview */}
+                {/* 3. Message Card + Docked Toolbar */}
                 {type !== 'Components' ? (
                   <View style={{ marginBottom: 12, position: 'relative', zIndex: 5 }}>
                     <View
                       style={{
-                        backgroundColor: c.card,
-                        borderRadius: 16,
+                        backgroundColor: colors.card,
+                        borderRadius: RADIUS.card,
+                        borderWidth: 1,
+                        borderColor: colors.border,
                         overflow: 'hidden',
                       }}
                     >
@@ -2485,13 +2485,13 @@ export function Compose({ navigation, route }) {
                           paddingBottom: 4,
                         }}
                       >
-                        <Text style={[s.smallMedium, { color: c.muted }]}>
+                        <Text style={[styles.smallMedium, { color: colors.muted }]}>
                           {type === 'Embed' ? 'Message Content' : 'Message'}
                         </Text>
                         <Text
                           style={[
-                            s.smallMedium,
-                            { color: overCharLimit ? '#FF9E9E' : c.muted },
+                            styles.smallMedium,
+                            { color: overCharLimit ? colors.dangerText : colors.muted },
                           ]}
                         >
                           {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
@@ -2513,11 +2513,11 @@ export function Compose({ navigation, route }) {
                         multiline
                         textAlignVertical="top"
                         placeholder="Write a message..."
-                        placeholderTextColor={c.muted}
+                        placeholderTextColor={colors.muted}
                         style={{
                           fontFamily: FONT.regular,
                           fontSize: SIZE.body,
-                          color: c.text,
+                          color: colors.text,
                           paddingHorizontal: 14,
                           paddingTop: 4,
                           paddingBottom: 12,
@@ -2526,106 +2526,108 @@ export function Compose({ navigation, route }) {
                       />
 
                       {toolbarItems.length > 0 ? (
-                      <View
-                        style={{
-                          borderTopWidth: 1,
-                          borderColor: c.border,
-                          backgroundColor: c.cardAlt,
-                          paddingVertical: 6,
-                        }}
-                      >
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          keyboardShouldPersistTaps="always"
-                          onScroll={(e) => setToolbarScrollX(e.nativeEvent.contentOffset.x)}
-                          scrollEventThrottle={16}
-                          contentContainerStyle={{
-                            paddingHorizontal: 10,
-                            gap: 4,
-                            alignItems: 'center',
+                        <View
+                          style={{
+                            borderTopWidth: 1,
+                            borderColor: colors.border,
+                            backgroundColor: colors.cardAlt,
+                            paddingVertical: 6,
                           }}
                         >
-                          {toolbarItems.map((tool) => {
-                            if (tool.divider) {
-                              return (
-                                <View
-                                  key={tool.key}
-                                  style={{
-                                    width: 1,
-                                    height: 18,
-                                    backgroundColor: c.border,
-                                    marginHorizontal: 4,
-                                  }}
-                                />
-                              );
-                            }
-                            const isToggle = !!tool.isToggle;
-                            const isActive = !!tool.active;
-                            const isDisabled = !!tool.disabled;
-                            const iconColor = isToggle
-                              ? isActive
-                                ? c.accent
-                                : c.muted
-                              : c.text;
-                            return (
-                              <Pressable
-                                key={tool.key}
-                                disabled={isDisabled}
-                                onLayout={(e) => {
-                                  const { x, width } = e.nativeEvent.layout;
-                                  setToolPositions((prev) => {
-                                    const cur = prev[tool.key];
-                                    if (cur && cur.x === x && cur.width === width) return prev;
-                                    return { ...prev, [tool.key]: { x, width } };
-                                  });
-                                }}
-                                onPress={tool.onPress}
-                                onLongPress={() => showToolToast(tool.key, tool.name)}
-                                delayLongPress={260}
-                                style={({ pressed }) => ({
-                                  minWidth: 34,
-                                  height: 32,
-                                  paddingHorizontal: 8,
-                                  borderRadius: 999,
-                                  backgroundColor:
-                                    isToggle && isActive
-                                      ? '#132927'
-                                      : pressed
-                                      ? '#1A242B'
-                                      : 'transparent',
-                                  borderWidth: isToggle && isActive ? 1 : 0,
-                                  borderColor: c.accent,
-                                  opacity: isDisabled ? 0.35 : isToggle && !isActive ? 0.55 : 1,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                })}
-                              >
-                                {tool.icon ? (
-                                  <Feather name={tool.icon} size={15} color={iconColor} />
-                                ) : (
-                                  <Text
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            keyboardShouldPersistTaps="always"
+                            onScroll={(e) => setToolbarScrollX(e.nativeEvent.contentOffset.x)}
+                            scrollEventThrottle={16}
+                            contentContainerStyle={{
+                              paddingHorizontal: 10,
+                              gap: 4,
+                              alignItems: 'center',
+                            }}
+                          >
+                            {toolbarItems.map((tool) => {
+                              if (tool.divider) {
+                                return (
+                                  <View
+                                    key={tool.key}
                                     style={{
-                                      fontFamily: tool.bold ? FONT.medium : FONT.regular,
-                                      fontWeight: tool.bold ? '700' : '400',
-                                      fontStyle: tool.italic ? 'italic' : 'normal',
-                                      textDecorationLine: tool.underline ? 'underline' : tool.strike ? 'line-through' : 'none',
-                                      fontSize: 13,
-                                      color: c.text,
+                                      width: 1,
+                                      height: 18,
+                                      backgroundColor: colors.border,
+                                      marginHorizontal: 4,
                                     }}
-                                  >
-                                    {tool.label}
-                                  </Text>
-                                )}
-                              </Pressable>
-                            );
-                          })}
-                        </ScrollView>
-                      </View>
+                                  />
+                                );
+                              }
+                              const isToggle = !!tool.isToggle;
+                              const isActive = !!tool.active;
+                              const isDisabled = !!tool.disabled;
+                              const iconColor = isToggle
+                                ? isActive
+                                  ? colors.accent
+                                  : colors.muted
+                                : colors.text;
+                              return (
+                                <Pressable
+                                  key={tool.key}
+                                  disabled={isDisabled}
+                                  onLayout={(e) => {
+                                    const { x, width } = e.nativeEvent.layout;
+                                    setToolPositions((prev) => {
+                                      const cur = prev[tool.key];
+                                      if (cur && cur.x === x && cur.width === width) return prev;
+                                      return { ...prev, [tool.key]: { x, width } };
+                                    });
+                                  }}
+                                  onPress={tool.onPress}
+                                  onLongPress={() => showToolToast(tool.key, tool.name)}
+                                  delayLongPress={260}
+                                  style={({ pressed }) => ({
+                                    minWidth: BTN_SMALL,
+                                    height: BTN_SMALL,
+                                    paddingHorizontal: 8,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor:
+                                      isToggle && isActive
+                                        ? colors.accentSoft
+                                        : pressed
+                                        ? colors.hoverFill
+                                        : 'transparent',
+                                    borderWidth: isToggle && isActive ? 1 : 0,
+                                    borderColor: colors.accentBorder,
+                                    opacity: isDisabled ? 0.35 : isToggle && !isActive ? 0.65 : 1,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  })}
+                                >
+                                  {tool.icon ? (
+                                    <Feather name={tool.icon} size={15} color={iconColor} />
+                                  ) : (
+                                    <Text
+                                      style={{
+                                        fontFamily: tool.medium ? FONT.medium : FONT.regular,
+                                        fontStyle: tool.italic ? 'italic' : 'normal',
+                                        textDecorationLine: tool.underline
+                                          ? 'underline'
+                                          : tool.strike
+                                          ? 'line-through'
+                                          : 'none',
+                                        fontSize: SIZE.body,
+                                        color: colors.text,
+                                      }}
+                                    >
+                                      {tool.label}
+                                    </Text>
+                                  )}
+                                </Pressable>
+                              );
+                            })}
+                          </ScrollView>
+                        </View>
                       ) : null}
                     </View>
 
-                    {/* Quick Toast Under Long-Pressed Toolbar Icon */}
                     {toolToast && activeToastPos ? (
                       <View
                         pointerEvents="none"
@@ -2637,16 +2639,16 @@ export function Compose({ navigation, route }) {
                             8,
                             activeToastPos.x + activeToastPos.width / 2 - toolbarScrollX - 44
                           ),
-                          backgroundColor: c.cardAlt,
+                          backgroundColor: colors.toastBg,
                           borderWidth: 1,
-                          borderColor: c.border,
-                          paddingHorizontal: 10,
+                          borderColor: colors.border,
+                          paddingHorizontal: 12,
                           paddingVertical: 4,
-                          borderRadius: 999,
+                          borderRadius: RADIUS.pill,
                           elevation: 6,
                         }}
                       >
-                        <Text style={[s.smallMedium, { color: c.text }]}>
+                        <Text style={[styles.smallMedium, { color: colors.text }]}>
                           {toolToast.label}
                         </Text>
                       </View>
@@ -2654,14 +2656,17 @@ export function Compose({ navigation, route }) {
                   </View>
                 ) : null}
 
-                {/* 4A. Collapsible Attachments Section Above Embed & Components */}
+                {/* 4A. Collapsible Attachments Card */}
                 <View
                   style={{
                     marginBottom: 12,
-                    backgroundColor: c.card,
+                    backgroundColor: colors.card,
                     borderWidth: 1,
-                    borderColor: files.length > 0 || attachmentsOpen ? c.accent : c.border,
-                    borderRadius: 14,
+                    borderColor:
+                      files.length > 0 || attachmentsOpen
+                        ? colors.accentBorder
+                        : colors.border,
+                    borderRadius: RADIUS.card,
                     overflow: 'hidden',
                   }}
                 >
@@ -2675,15 +2680,15 @@ export function Compose({ navigation, route }) {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       paddingHorizontal: 14,
-                      minHeight: 44,
-                      backgroundColor: pressed ? c.cardAlt : 'transparent',
+                      minHeight: 46,
+                      backgroundColor: pressed ? colors.cardAlt : 'transparent',
                     })}
                   >
                     <Text
                       numberOfLines={1}
                       style={[
-                        s.medium,
-                        { color: files.length > 0 ? c.accent : c.text },
+                        styles.medium,
+                        { color: files.length > 0 ? colors.accent : colors.text },
                       ]}
                     >
                       Attachments ({files.length}/10)
@@ -2691,13 +2696,15 @@ export function Compose({ navigation, route }) {
                     <Feather
                       name={attachmentsOpen ? 'minus' : 'plus'}
                       size={16}
-                      color={attachmentsOpen || files.length > 0 ? c.accent : c.muted}
+                      color={
+                        attachmentsOpen || files.length > 0 ? colors.accent : colors.muted
+                      }
                     />
                   </Pressable>
 
                   {attachmentsOpen ? (
                     <View>
-                      <View style={s.divider} />
+                      <View style={styles.divider} />
                       <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
                         {effectiveFiles.length > 0 ? (
                           <View style={{ marginBottom: 10 }}>
@@ -2711,10 +2718,10 @@ export function Compose({ navigation, route }) {
                                   gap: 8,
                                   paddingVertical: 8,
                                   borderTopWidth: fIdx === 0 ? 0 : 1,
-                                  borderColor: c.border,
+                                  borderColor: colors.border,
                                 }}
                               >
-                                <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
+                                <Text numberOfLines={1} style={[styles.small, { flex: 1 }]}>
                                   {fIdx + 1}. {file.name}
                                 </Text>
                                 <Pressable
@@ -2722,18 +2729,24 @@ export function Compose({ navigation, route }) {
                                   onPress={() => toggleFileSpoiler(file.id)}
                                   hitSlop={6}
                                   style={{
-                                    paddingHorizontal: 9,
-                                    paddingVertical: 4,
-                                    borderRadius: 8,
-                                    backgroundColor: file.spoiler ? '#132927' : c.cardAlt,
+                                    height: BTN_SMALL,
+                                    paddingHorizontal: 12,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor: file.spoiler
+                                      ? colors.accentSoft
+                                      : colors.cardAlt,
                                     borderWidth: 1,
-                                    borderColor: file.spoiler ? c.accent : c.border,
+                                    borderColor: file.spoiler
+                                      ? colors.accentBorder
+                                      : colors.border,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
                                   }}
                                 >
                                   <Text
                                     style={[
-                                      s.smallMedium,
-                                      { color: file.spoiler ? c.accent : c.muted },
+                                      styles.smallMedium,
+                                      { color: file.spoiler ? colors.accent : colors.muted },
                                     ]}
                                   >
                                     Spoiler
@@ -2744,17 +2757,17 @@ export function Compose({ navigation, route }) {
                                   onPress={() => removeFile(file.id)}
                                   hitSlop={6}
                                   style={{
-                                    width: 28,
-                                    height: 28,
-                                    borderRadius: 8,
-                                    backgroundColor: c.cardAlt,
+                                    width: BTN_SMALL,
+                                    height: BTN_SMALL,
+                                    borderRadius: RADIUS.pill,
+                                    backgroundColor: colors.cardAlt,
                                     borderWidth: 1,
-                                    borderColor: c.border,
+                                    borderColor: colors.border,
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                   }}
                                 >
-                                  <Feather name="x" size={14} color={c.muted} />
+                                  <Feather name="x" size={14} color={colors.muted} />
                                 </Pressable>
                               </View>
                             ))}
@@ -2786,34 +2799,34 @@ export function Compose({ navigation, route }) {
                   ) : null}
                 </View>
 
-                {/* 4B. Embed & Components Controls */}
+                {/* 4B. Embed & Components Mode Pills */}
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
                   <PressScale
                     containerStyle={{ flex: 1 }}
                     disabled={embedLocked}
                     onPress={() => selectComposeType(type === 'Embed' ? 'Plain' : 'Embed')}
                     style={[
-                      s.tile,
+                      styles.tile,
                       {
-                        height: 40,
-                        paddingHorizontal: 10,
+                        height: BTN_SMALL,
+                        paddingHorizontal: 12,
                         justifyContent: 'center',
-                        gap: 5,
+                        gap: 6,
                       },
-                      type === 'Embed' && s.tileActive,
-                      embedLocked && s.tileDisabled,
+                      type === 'Embed' && styles.tileActive,
+                      embedLocked && styles.tileDisabled,
                     ]}
                   >
                     <Feather
                       name={type === 'Embed' ? 'check' : 'plus'}
                       size={14}
-                      color={type === 'Embed' ? c.accent : c.muted}
+                      color={type === 'Embed' ? colors.accent : colors.muted}
                     />
                     <Text
                       numberOfLines={1}
                       style={[
-                        s.smallMedium,
-                        { color: type === 'Embed' ? c.accent : c.text },
+                        styles.smallMedium,
+                        { color: type === 'Embed' ? colors.accent : colors.text },
                       ]}
                     >
                       Embed
@@ -2827,27 +2840,27 @@ export function Compose({ navigation, route }) {
                       selectComposeType(type === 'Components' ? 'Plain' : 'Components')
                     }
                     style={[
-                      s.tile,
+                      styles.tile,
                       {
-                        height: 40,
-                        paddingHorizontal: 10,
+                        height: BTN_SMALL,
+                        paddingHorizontal: 12,
                         justifyContent: 'center',
-                        gap: 5,
+                        gap: 6,
                       },
-                      type === 'Components' && s.tileActive,
-                      componentsLocked && s.tileDisabled,
+                      type === 'Components' && styles.tileActive,
+                      componentsLocked && styles.tileDisabled,
                     ]}
                   >
                     <Feather
                       name={type === 'Components' ? 'check' : 'plus'}
                       size={14}
-                      color={type === 'Components' ? c.accent : c.muted}
+                      color={type === 'Components' ? colors.accent : colors.muted}
                     />
                     <Text
                       numberOfLines={1}
                       style={[
-                        s.smallMedium,
-                        { color: type === 'Components' ? c.accent : c.text },
+                        styles.smallMedium,
+                        { color: type === 'Components' ? colors.accent : colors.text },
                       ]}
                     >
                       Components
@@ -2866,21 +2879,25 @@ export function Compose({ navigation, route }) {
                         marginBottom: 8,
                       }}
                     >
-                      <Text style={s.medium}>Embeds</Text>
+                      <Text style={styles.medium}>Embeds</Text>
                       <Pressable
                         onPress={() => selectComposeType('Plain')}
                         style={{
+                          height: BTN_SMALL,
                           flexDirection: 'row',
                           alignItems: 'center',
                           gap: 4,
-                          paddingHorizontal: 10,
-                          paddingVertical: 5,
-                          borderRadius: 999,
-                          backgroundColor: c.dangerBg,
+                          paddingHorizontal: 12,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: colors.dangerBg,
+                          borderWidth: 1,
+                          borderColor: colors.dangerBorder,
                         }}
                       >
-                        <Feather name="x" size={13} color="#FF9E9E" />
-                        <Text style={[s.smallMedium, { color: '#FF9E9E' }]}>Remove</Text>
+                        <Feather name="x" size={13} color={colors.dangerText} />
+                        <Text style={[styles.smallMedium, { color: colors.dangerText }]}>
+                          Remove
+                        </Text>
                       </Pressable>
                     </View>
                     <Embeds
@@ -2903,22 +2920,26 @@ export function Compose({ navigation, route }) {
                         marginBottom: 8,
                       }}
                     >
-                      <Text style={s.medium}>Components V2</Text>
+                      <Text style={styles.medium}>Components V2</Text>
                       {!componentsLocked && !isEditingV2 ? (
                         <Pressable
                           onPress={() => selectComposeType('Plain')}
                           style={{
+                            height: BTN_SMALL,
                             flexDirection: 'row',
                             alignItems: 'center',
                             gap: 4,
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 999,
-                            backgroundColor: c.dangerBg,
+                            paddingHorizontal: 12,
+                            borderRadius: RADIUS.pill,
+                            backgroundColor: colors.dangerBg,
+                            borderWidth: 1,
+                            borderColor: colors.dangerBorder,
                           }}
                         >
-                          <Feather name="x" size={13} color="#FF9E9E" />
-                          <Text style={[s.smallMedium, { color: '#FF9E9E' }]}>Remove</Text>
+                          <Feather name="x" size={13} color={colors.dangerText} />
+                          <Text style={[styles.smallMedium, { color: colors.dangerText }]}>
+                            Remove
+                          </Text>
                         </Pressable>
                       ) : null}
                     </View>

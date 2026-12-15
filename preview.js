@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { View, Text, Image, Pressable } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { s, c, FONT } from './ui';
+import { useTheme, RADIUS, FONT } from './ui';
 import { formatDiscordTimestamp } from './mentions';
 
+// Discord message bubble styles (preserved as Discord visual exception)
 const white = { fontFamily: FONT.regular, color: '#DBDEE1', fontSize: 15, lineHeight: 21 };
 const code = { fontFamily: FONT.mono, backgroundColor: '#1E1F22' };
 const pill = { fontFamily: FONT.medium, color: '#C9CDFB', backgroundColor: '#3C4270' };
@@ -809,7 +810,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
   };
 
   return (
-    <View style={{ backgroundColor: '#313338', borderRadius: 12, padding: 12 }}>
+    <View style={{ backgroundColor: '#313338', borderRadius: RADIUS.field, padding: 12 }}>
       {showHeader && <SenderHeader sender={sender} />}
       {message.content ? <View style={{ marginBottom: 8 }}>{md(message.content)}</View> : null}
       <StandaloneAttachments files={looseFiles} />
@@ -863,7 +864,11 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
           part(p, i)
         ) : (
           <View key={i}>
-            {p.spoiler && <Text style={s.muted}>Hidden as spoiler</Text>}
+            {p.spoiler && (
+              <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: '#949BA4', marginBottom: 4 }}>
+                Hidden as spoiler
+              </Text>
+            )}
             <Box color={p.accent_color}>{(p.components || []).map(part)}</Box>
           </View>
         )
@@ -881,10 +886,11 @@ export default function Preview({
   files = [],
   sender = null,
 }) {
+  const { colors, styles } = useTheme();
   const list = parts && parts.length ? parts : [{ message, files }];
   return (
     <View>
-      <Text style={s.muted}>
+      <Text style={styles.muted}>
         {list.length > 1
           ? `Preview — Auto-splits into ${list.length} sequential messages`
           : 'Preview (approximate)'}
@@ -892,27 +898,24 @@ export default function Preview({
       {list.length > 1 && (
         <View
           style={{
-            backgroundColor: c.card,
+            backgroundColor: colors.card,
             borderWidth: 1,
-            borderColor: c.border,
-            borderRadius: 10,
-            padding: 10,
-            marginBottom: 8,
+            borderColor: colors.border,
+            borderRadius: RADIUS.field,
+            padding: 12,
+            marginBottom: 10,
           }}
         >
-          <Text style={s.text}>Your message will be sent in {list.length} parts in exact order.</Text>
+          <Text style={styles.text}>
+            Your message will be sent in {list.length} parts in exact order.
+          </Text>
         </View>
       )}
       <View style={{ gap: 12 }}>
         {list.map((p, idx) => (
           <View key={idx}>
             {list.length > 1 && (
-              <Text
-                style={[
-                  s.muted,
-                  { fontFamily: FONT.medium, fontWeight: '700', color: c.accent },
-                ]}
-              >
+              <Text style={[styles.smallMedium, { color: colors.accent, marginBottom: 4 }]}>
                 Message {idx + 1} of {list.length}
               </Text>
             )}

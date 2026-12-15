@@ -1,26 +1,52 @@
 import { useState, useEffect, useRef } from 'react';
 import { View, Text, Switch, TextInput, Pressable, ScrollView, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Field, Button, Section, SegmentedTabs, CenterModal, easeLayout, showToast, s, c, FONT, SIZE, BTN_HEIGHT } from './ui';
+import {
+  Field,
+  Button,
+  Section,
+  SegmentedTabs,
+  CenterModal,
+  useTheme,
+  RADIUS,
+  easeLayout,
+  showToast,
+  FONT,
+  SIZE,
+  BTN_HEIGHT,
+  BTN_SMALL,
+} from './ui';
 import { SuggestTextInput } from './suggestions';
 import List from './list';
 import ColorField from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
-  suggestTime ? (
+function SuggestField({ label, value, onChangeText, style, ...extra }) {
+  const { colors, styles } = useTheme();
+  return (
     <View>
-      {label ? <Text style={s.muted}>{label}</Text> : null}
+      {label ? <Text style={styles.muted}>{label}</Text> : null}
       <SuggestTextInput
         allowTime
-        value={obj[k] || ''}
-        onChangeText={(v) => set(k, v)}
-        placeholderTextColor={c.muted}
-        style={[s.input, extra.style]}
+        value={value}
+        onChangeText={onChangeText}
+        placeholderTextColor={colors.muted}
+        style={[styles.input, style]}
         {...extra}
       />
     </View>
+  );
+}
+
+const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
+  suggestTime ? (
+    <SuggestField
+      label={label}
+      value={obj[k] || ''}
+      onChangeText={(v) => set(k, v)}
+      {...extra}
+    />
   ) : (
     <Field
       label={label}
@@ -30,31 +56,34 @@ const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
     />
   );
 
-const ToggleRow = ({ label, value, onValueChange }) => (
-  <View
-    style={{
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      backgroundColor: c.cardAlt,
-      borderRadius: 12,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      marginBottom: 8,
-    }}
-  >
-    <Text style={[s.text, { flex: 1, paddingRight: 10 }]}>{label}</Text>
-    <Switch
-      value={!!value}
-      onValueChange={onValueChange}
-      trackColor={{ false: c.border, true: c.accent }}
-    />
-  </View>
-);
+const ToggleRow = ({ label, value, onValueChange }) => {
+  const { colors, styles } = useTheme();
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: colors.cardAlt,
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: RADIUS.field,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        marginBottom: 8,
+      }}
+    >
+      <Text style={[styles.text, { flex: 1, paddingRight: 10 }]}>{label}</Text>
+      <Switch
+        value={!!value}
+        onValueChange={onValueChange}
+        trackColor={{ false: colors.border, true: colors.accent }}
+      />
+    </View>
+  );
+};
 
 const long = { multiline: true, autoCapitalize: 'sentences' };
-const isCustomOrShortcodeEmoji = (v) =>
-  /^<a?:\w+:\d+>$/.test((v || '').trim()) || /^:\w+:$/.test((v || '').trim());
 
 function parseButtonRows(raw, max) {
   const lines = String(raw || '')
@@ -91,6 +120,7 @@ function serializeButtonRows(rows) {
 }
 
 function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
+  const { colors, styles } = useTheme();
   const [rows, setRows] = useState(() => parseButtonRows(value, max));
   const [focusedEmojiId, setFocusedEmojiId] = useState(null);
   const lastEmittedRef = useRef(value || '');
@@ -128,7 +158,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
 
   return (
     <View style={{ marginBottom: 4 }}>
-      {label ? <Text style={s.muted}>{label}</Text> : null}
+      {label ? <Text style={styles.muted}>{label}</Text> : null}
 
       {rows.map((row, idx) => {
         const hasUrl = !!row.url.trim();
@@ -141,7 +171,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               marginBottom: 10,
               paddingTop: idx === 0 ? 0 : 10,
               borderTopWidth: idx === 0 ? 0 : 1,
-              borderColor: c.border,
+              borderColor: colors.border,
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -149,18 +179,20 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 value={row.label}
                 onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
                 placeholder="Button Label"
-                placeholderTextColor={c.muted}
+                placeholderTextColor={colors.muted}
                 maxLength={80}
                 style={{
                   flex: 1,
-                  backgroundColor: c.cardAlt,
-                  borderRadius: 12,
+                  backgroundColor: colors.cardAlt,
+                  borderWidth: 1,
+                  borderColor: colors.inputBorder,
+                  borderRadius: RADIUS.field,
                   paddingHorizontal: 12,
                   paddingVertical: 10,
                   minHeight: 44,
                   fontFamily: FONT.regular,
                   fontSize: SIZE.body,
-                  color: c.text,
+                  color: colors.text,
                 }}
               />
 
@@ -168,8 +200,10 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 style={{
                   width: 68,
                   minHeight: 44,
-                  backgroundColor: c.cardAlt,
-                  borderRadius: 12,
+                  backgroundColor: colors.cardAlt,
+                  borderWidth: 1,
+                  borderColor: colors.inputBorder,
+                  borderRadius: RADIUS.field,
                   justifyContent: 'center',
                 }}
               >
@@ -183,7 +217,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                       textAlign: 'center',
                       fontFamily: FONT.regular,
                       fontSize: SIZE.small,
-                      color: c.muted,
+                      color: colors.muted,
                     }}
                   >
                     Emoji
@@ -208,7 +242,7 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                     textAlign: 'center',
                     fontFamily: FONT.regular,
                     fontSize: SIZE.body,
-                    color: c.text,
+                    color: colors.text,
                   }}
                 />
               </View>
@@ -218,15 +252,17 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                   accessibilityLabel="Remove button"
                   onPress={() => removeRow(row.id)}
                   style={{
-                    width: 36,
+                    width: BTN_SMALL,
                     height: 44,
-                    borderRadius: 12,
+                    borderRadius: RADIUS.field,
+                    borderWidth: 1,
+                    borderColor: colors.border,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: c.cardAlt,
+                    backgroundColor: colors.cardAlt,
                   }}
                 >
-                  <Feather name="x" size={16} color={c.danger} />
+                  <Feather name="x" size={16} color={colors.danger} />
                 </Pressable>
               ) : null}
             </View>
@@ -235,26 +271,26 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
               value={row.url}
               onChangeText={(v) => updateRow(row.id, { url: v.replace(/\|/g, '') })}
               placeholder="Button URL (optional)"
-              placeholderTextColor={c.muted}
+              placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
               style={{
                 marginTop: 8,
-                backgroundColor: c.cardAlt,
-                borderWidth: urlInvalid ? 1 : 0,
-                borderColor: c.danger,
-                borderRadius: 12,
+                backgroundColor: colors.cardAlt,
+                borderWidth: 1,
+                borderColor: urlInvalid ? colors.dangerBorder : colors.inputBorder,
+                borderRadius: RADIUS.field,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 minHeight: 44,
                 fontFamily: FONT.regular,
                 fontSize: SIZE.body,
-                color: c.text,
+                color: colors.text,
               }}
             />
             {urlInvalid ? (
-              <Text style={[s.muted, { color: '#FF9E9E', marginTop: 4, marginBottom: 0 }]}>
+              <Text style={[styles.muted, { color: colors.dangerText, marginTop: 4, marginBottom: 0 }]}>
                 Link must start with https:// or http://
               </Text>
             ) : null}
@@ -296,6 +332,7 @@ function serializeGalleryRows(rows) {
 }
 
 function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, max = 10 }) {
+  const { colors, styles } = useTheme();
   const [rows, setRows] = useState(() => parseGalleryRows(value, max));
   const [pickerRowId, setPickerRowId] = useState(null);
   const lastEmittedRef = useRef(value || '');
@@ -342,7 +379,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
 
   return (
     <View style={{ marginBottom: 4 }}>
-      <Text style={s.muted}>Images</Text>
+      <Text style={styles.muted}>Images</Text>
 
       {rows.map((row, idx) => (
         <View
@@ -351,7 +388,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
             marginBottom: 10,
             paddingTop: idx === 0 ? 0 : 10,
             borderTopWidth: idx === 0 ? 0 : 1,
-            borderColor: c.border,
+            borderColor: colors.border,
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -359,20 +396,22 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
               value={row.url}
               onChangeText={(v) => updateRow(row.id, v)}
               placeholder={`Image ${idx + 1} URL or attachment://`}
-              placeholderTextColor={c.muted}
+              placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
               style={{
                 flex: 1,
-                backgroundColor: c.cardAlt,
-                borderRadius: 12,
+                backgroundColor: colors.cardAlt,
+                borderWidth: 1,
+                borderColor: colors.inputBorder,
+                borderRadius: RADIUS.field,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
                 minHeight: 44,
                 fontFamily: FONT.regular,
                 fontSize: SIZE.body,
-                color: c.text,
+                color: colors.text,
               }}
             />
 
@@ -381,19 +420,19 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
                 onPress={() => handleSelectPress(row.id)}
                 style={({ pressed }) => ({
                   height: 44,
-                  paddingHorizontal: 12,
-                  borderRadius: 12,
-                  backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                  paddingHorizontal: 14,
+                  borderRadius: RADIUS.pill,
+                  backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
                   borderWidth: 1,
-                  borderColor: hasAttachments ? c.accent : c.border,
+                  borderColor: hasAttachments ? colors.accentBorder : colors.border,
                   alignItems: 'center',
                   justifyContent: 'center',
                 })}
               >
                 <Text
                   style={[
-                    s.smallMedium,
-                    { color: hasAttachments ? c.accent : c.muted },
+                    styles.smallMedium,
+                    { color: hasAttachments ? colors.accent : colors.muted },
                   ]}
                 >
                   Select
@@ -406,15 +445,17 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
                 accessibilityLabel="Remove image"
                 onPress={() => removeRow(row.id)}
                 style={{
-                  width: 36,
+                  width: BTN_SMALL,
                   height: 44,
-                  borderRadius: 12,
+                  borderRadius: RADIUS.field,
+                  borderWidth: 1,
+                  borderColor: colors.border,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: c.cardAlt,
+                  backgroundColor: colors.cardAlt,
                 }}
               >
-                <Feather name="x" size={16} color={c.danger} />
+                <Feather name="x" size={16} color={colors.danger} />
               </Pressable>
             ) : null}
           </View>
@@ -435,10 +476,10 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
       <CenterModal visible={!!pickerRowId} onClose={() => setPickerRowId(null)} padding={16}>
         <View
           style={{
-            backgroundColor: c.card,
-            borderRadius: 18,
+            backgroundColor: colors.card,
+            borderRadius: RADIUS.card,
             borderWidth: 1,
-            borderColor: c.border,
+            borderColor: colors.border,
             padding: 16,
             minHeight: 180,
             maxHeight: Math.round(Dimensions.get('window').height * 0.78),
@@ -452,9 +493,9 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
               marginBottom: 12,
             }}
           >
-            <Text style={s.title}>Select Attachment</Text>
+            <Text style={styles.title}>Select Attachment</Text>
             <Pressable onPress={() => setPickerRowId(null)} style={{ padding: 6 }}>
-              <Feather name="x" size={20} color={c.muted} />
+              <Feather name="x" size={20} color={colors.muted} />
             </Pressable>
           </View>
 
@@ -471,16 +512,16 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
                   paddingHorizontal: 14,
                   paddingVertical: 10,
                   marginBottom: 8,
-                  borderRadius: 12,
+                  borderRadius: RADIUS.field,
                   borderWidth: 1,
-                  borderColor: c.border,
-                  backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                 })}
               >
-                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
                   {file.name}
                 </Text>
               </Pressable>
@@ -493,6 +534,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
 }
 
 function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false, showSelect = true }) {
+  const { colors, styles } = useTheme();
   const [pickerOpen, setPickerOpen] = useState(false);
   const hasAttachments = imageFiles.length > 0;
 
@@ -515,23 +557,25 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
           gap: 8,
         }}
       >
-        <Text style={[s.muted, { marginBottom: 0 }]}>{label}</Text>
+        <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text>
         {showSelect ? (
           <Pressable
             onPress={handleSelectPress}
             style={({ pressed }) => ({
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-              borderRadius: 8,
-              backgroundColor: pressed ? '#252E38' : c.cardAlt,
+              height: BTN_SMALL,
+              paddingHorizontal: 12,
+              borderRadius: RADIUS.pill,
+              backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
               borderWidth: 1,
-              borderColor: hasAttachments ? c.accent : c.border,
+              borderColor: hasAttachments ? colors.accentBorder : colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
             })}
           >
             <Text
               style={[
-                s.smallMedium,
-                { color: hasAttachments ? c.accent : c.muted },
+                styles.smallMedium,
+                { color: hasAttachments ? colors.accent : colors.muted },
               ]}
             >
               Select
@@ -549,10 +593,10 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
       <CenterModal visible={pickerOpen} onClose={() => setPickerOpen(false)} padding={16}>
         <View
           style={{
-            backgroundColor: c.card,
-            borderRadius: 18,
+            backgroundColor: colors.card,
+            borderRadius: RADIUS.card,
             borderWidth: 1,
-            borderColor: c.border,
+            borderColor: colors.border,
             padding: 16,
             minHeight: 180,
             maxHeight: Math.round(Dimensions.get('window').height * 0.78),
@@ -566,9 +610,9 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
               marginBottom: 12,
             }}
           >
-            <Text style={s.title}>Select Attachment</Text>
+            <Text style={styles.title}>Select Attachment</Text>
             <Pressable onPress={() => setPickerOpen(false)} style={{ padding: 6 }}>
-              <Feather name="x" size={20} color={c.muted} />
+              <Feather name="x" size={20} color={colors.muted} />
             </Pressable>
           </View>
 
@@ -585,16 +629,16 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
                   paddingHorizontal: 14,
                   paddingVertical: 10,
                   marginBottom: 8,
-                  borderRadius: 12,
+                  borderRadius: RADIUS.field,
                   borderWidth: 1,
-                  borderColor: c.border,
-                  backgroundColor: pressed ? '#252E38' : c.cardAlt,
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
                 })}
               >
-                <Text numberOfLines={1} style={[s.medium, { flex: 1 }]}>
+                <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
                   {file.name}
                 </Text>
               </Pressable>
@@ -743,6 +787,7 @@ const sides = [
 ];
 
 export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
+  const { colors, styles } = useTheme();
   const imageFiles = files.filter((f) => f.isImage);
   return (
     <List
@@ -769,10 +814,10 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                   marginTop: 4,
                   paddingLeft: 10,
                   borderLeftWidth: 2,
-                  borderLeftColor: x.color ? '#' + x.color : c.border,
+                  borderLeftColor: x.color ? '#' + x.color : colors.border,
                 }}
               >
-                <Text style={[s.muted, { marginBottom: 0 }]}>
+                <Text style={[styles.muted, { marginBottom: 0 }]}>
                   Blocks inside container ({(x.blocks || []).length})
                 </Text>
                 <Blocks
@@ -829,15 +874,12 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
               suggestTime: true,
               ...(autoSplit ? {} : { maxLength: 4000 }),
             })}
-            <Text style={s.muted}>Side Accessory</Text>
+            <Text style={styles.muted}>Side Accessory</Text>
             <SegmentedTabs
               options={sides}
               value={x.side || ''}
               onChange={(v) => put('side', v)}
-              height={32}
-              bg={c.bg}
-              radius={10}
-              innerRadius={7}
+              height={36}
               fontSize={SIZE.small}
               style={{ marginBottom: 10 }}
             />

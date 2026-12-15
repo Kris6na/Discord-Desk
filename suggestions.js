@@ -19,10 +19,8 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
-  c,
-  s,
-  FONT,
-  SIZE,
+  useTheme,
+  RADIUS,
   Button,
   CenterModal,
   FocusScrollContext,
@@ -44,7 +42,6 @@ import {
 
 const SuggestionsContext = createContext(null);
 
-// Detect # or @ after start/whitespace/bracket; : after start/whitespace; time: when allowTime is true
 function findTrigger(text, cursor, allowTime = false) {
   if (typeof text !== 'string') return null;
   const pos =
@@ -143,7 +140,6 @@ export function SuggestionsProvider({
     const { value, cursor, broken, spans = [], allowTime = false } = active;
     let found;
     if (broken && cursor > broken.start && cursor <= broken.end) {
-      // An edited mention: search with what is left of its name, spaces included
       found = {
         trigger: value[broken.start],
         query: value.slice(broken.start + 1, broken.end).replace(/:$/, ''),
@@ -265,7 +261,6 @@ export function SuggestionsProvider({
       if (scores.length) scored.push({ ...item, score: Math.min(...scores) });
     });
     scored.sort((a, b) => a.score - b.score);
-    // All emojis stay listed so they can be browsed by picture
     return trigger === ':' ? scored : scored.slice(0, 50);
   }, [triggerInfo, channels, roles, members, emojis, activeGuildId]);
 
@@ -395,7 +390,6 @@ function useSuggestFieldBindings({
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
-  // Turn what is on screen back into Discord's <@id> / <t:unix:style> form before saving
   const brokenRef = useRef(null);
   const commit = (nextShown, picked) => {
     brokenRef.current = picked
@@ -434,14 +428,13 @@ function useSuggestFieldBindings({
     sync(shown, cursorRef.current);
   }, [shown]);
 
-  // Styled pieces of the text, rendered as the TextInput's children
   const parts = [];
   let at = 0;
   (index ? mentionSpans(shown, map) : []).forEach((x) => {
     if (shown[x.start] === ':') return;
     parts.push(shown.slice(at, x.start));
     parts.push(
-      <Text key={x.start} style={{ backgroundColor: 'rgba(88,101,242,0.35)' }}>
+      <Text key={x.start} style={{ backgroundColor: 'rgba(88,101,242,0.28)' }}>
         {shown.slice(x.start, x.end)}
       </Text>
     );
@@ -460,7 +453,6 @@ function useSuggestFieldBindings({
     },
     onBlur: (e) => {
       focusedRef.current = false;
-      // Delay slightly so a tap on a suggestion row completes before clearing
       const myId = idRef.current;
       setTimeout(() => {
         if (!focusedRef.current) ctx?.clearActive(myId);
@@ -489,7 +481,6 @@ function useSuggestFieldBindings({
   };
 }
 
-// Register hook with ui.js so <Field suggest ... /> works seamlessly
 registerSuggestHook(useSuggestFieldBindings);
 
 export function SuggestTextInput({
@@ -539,9 +530,10 @@ export function SuggestTextInput({
 }
 
 function Title({ item, query }) {
+  const { colors, styles } = useTheme();
   if (item.isCustomTimePicker) {
     return (
-      <Text numberOfLines={1} style={[s.medium, { color: c.accent, flexShrink: 1 }]}>
+      <Text numberOfLines={1} style={[styles.medium, { color: colors.accent, flexShrink: 1 }]}>
         {item.title}
       </Text>
     );
@@ -550,9 +542,9 @@ function Title({ item, query }) {
   const offset = Math.max(0, item.title.indexOf(core));
   const hits = new Set(match(query, core)?.hits.map((i) => i + offset));
   return (
-    <Text numberOfLines={1} style={[s.medium, { flexShrink: 1 }]}>
+    <Text numberOfLines={1} style={[styles.medium, { flexShrink: 1 }]}>
       {[...item.title].map((ch, i) => (
-        <Text key={i} style={hits.has(i) ? { color: c.accent } : null}>
+        <Text key={i} style={hits.has(i) ? { color: colors.accent } : null}>
           {ch}
         </Text>
       ))}
@@ -561,6 +553,7 @@ function Title({ item, query }) {
 }
 
 function CustomTimestampModal({ session, onConfirm, onClose }) {
+  const { colors, styles } = useTheme();
   const [dateStr, setDateStr] = useState('');
   const [timeStr, setTimeStr] = useState('');
   const [selectedStyle, setSelectedStyle] = useState('R');
@@ -593,9 +586,9 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
 
   return (
     <CenterModal visible={!!session} onClose={onClose} padding={18}>
-      <View style={s.card}>
-        <Text style={[s.title, { marginBottom: 4 }]}>Insert Timestamp</Text>
-        <Text style={[s.muted, { marginBottom: 10 }]}>
+      <View style={styles.card}>
+        <Text style={[styles.title, { marginBottom: 4 }]}>Insert Timestamp</Text>
+        <Text style={[styles.muted, { marginBottom: 10 }]}>
           Quick presets or enter a local date & time
         </Text>
 
@@ -607,58 +600,58 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
               style={{
                 paddingHorizontal: 10,
                 paddingVertical: 6,
-                borderRadius: 8,
-                backgroundColor: c.cardAlt,
+                borderRadius: RADIUS.chip,
+                backgroundColor: colors.cardAlt,
                 borderWidth: 1,
-                borderColor: c.border,
+                borderColor: colors.border,
               }}
             >
-              <Text style={s.smallMedium}>{p.label}</Text>
+              <Text style={styles.smallMedium}>{p.label}</Text>
             </Pressable>
           ))}
         </View>
 
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <View style={{ flex: 1 }}>
-            <Text style={s.muted}>Date (YYYY-MM-DD)</Text>
+            <Text style={styles.muted}>Date (YYYY-MM-DD)</Text>
             <TextInput
               value={dateStr}
               onChangeText={setDateStr}
               placeholder="2026-12-25"
-              placeholderTextColor={c.muted}
+              placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              style={s.input}
+              style={styles.input}
             />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={s.muted}>Time (HH:MM or 6:30 PM)</Text>
+            <Text style={styles.muted}>Time (HH:MM or 6:30 PM)</Text>
             <TextInput
               value={timeStr}
               onChangeText={setTimeStr}
               placeholder="18:30"
-              placeholderTextColor={c.muted}
+              placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              style={s.input}
+              style={styles.input}
             />
           </View>
         </View>
 
         {!parsedDate ? (
-          <Text style={[s.muted, { color: '#FF9E9E', marginBottom: 8 }]}>
+          <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
             Enter a valid date (YYYY-MM-DD) and time (HH:MM or 6:30 PM).
           </Text>
         ) : null}
 
-        <Text style={s.muted}>Discord Format</Text>
+        <Text style={styles.muted}>Discord Format</Text>
         <ScrollView
           style={{
             maxHeight: 190,
             borderWidth: 1,
-            borderColor: c.border,
-            borderRadius: 10,
-            backgroundColor: c.bg,
+            borderColor: colors.border,
+            borderRadius: RADIUS.field,
+            backgroundColor: colors.bg,
             marginBottom: 12,
           }}
         >
@@ -676,21 +669,21 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
                   gap: 8,
                   paddingHorizontal: 12,
                   paddingVertical: 9,
-                  backgroundColor: active ? '#19292D' : 'transparent',
+                  backgroundColor: active ? colors.accentSoft : 'transparent',
                   borderTopWidth: idx === 0 ? 0 : 1,
-                  borderColor: c.border,
+                  borderColor: colors.border,
                 }}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[s.medium, active && { color: c.accent }]}>{preview}</Text>
-                  <Text style={[s.muted, { marginBottom: 0 }]}>
+                  <Text style={[styles.medium, active && { color: colors.accent }]}>{preview}</Text>
+                  <Text style={[styles.muted, { marginBottom: 0 }]}>
                     {st.name} · :{st.code}
                   </Text>
                 </View>
                 <Feather
                   name={active ? 'check-circle' : 'circle'}
                   size={16}
-                  color={active ? c.accent : c.muted}
+                  color={active ? colors.accent : colors.muted}
                 />
               </Pressable>
             );
@@ -717,9 +710,8 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
 const ROW = 44;
 const MAX_ROWS = 4;
 
-// Floating list above the cursor line. Must be the last child of a
-// flex: 1 root view, so it can position itself against that view.
 export function SuggestionsPopup({ onTouch }) {
+  const { colors, styles } = useTheme();
   const ctx = useContext(SuggestionsContext);
   const rootRef = useRef(null);
   const [box, setBox] = useState(null);
@@ -728,7 +720,6 @@ export function SuggestionsPopup({ onTouch }) {
   const visible = !!(ctx && ctx.visible);
   const node = active?.node;
 
-  // Follow the field while the page scrolls or the keyboard moves
   useEffect(() => {
     if (!visible || !node) return undefined;
     const measure = () =>
@@ -766,10 +757,10 @@ export function SuggestionsPopup({ onTouch }) {
             width: box.w,
             top: anchor - rows * ROW - 6,
             height: rows * ROW + 2,
-            backgroundColor: c.card,
+            backgroundColor: colors.card,
             borderWidth: 1,
-            borderColor: c.accent,
-            borderRadius: 10,
+            borderColor: colors.accentBorder,
+            borderRadius: RADIUS.field,
             overflow: 'hidden',
             elevation: 8,
           }}
@@ -779,7 +770,7 @@ export function SuggestionsPopup({ onTouch }) {
             inverted
             data={ctx.items}
             keyboardShouldPersistTaps="always"
-            ItemSeparatorComponent={() => <View style={s.divider} />}
+            ItemSeparatorComponent={() => <View style={styles.divider} />}
             renderItem={({ item }) => (
               <Pressable
                 onPress={() => ctx.applySuggestion(item)}
@@ -789,7 +780,7 @@ export function SuggestionsPopup({ onTouch }) {
                   alignItems: 'center',
                   gap: 8,
                   paddingHorizontal: 14,
-                  backgroundColor: pressed ? '#19292D' : 'transparent',
+                  backgroundColor: pressed ? colors.accentSoft : 'transparent',
                 })}
               >
                 {item.emojiUrl ? (
@@ -797,7 +788,7 @@ export function SuggestionsPopup({ onTouch }) {
                 ) : null}
                 <Title item={item} query={ctx.triggerInfo.query} />
                 {item.subtitle ? (
-                  <Text numberOfLines={1} style={[s.muted, { flex: 1, marginBottom: 0 }]}>
+                  <Text numberOfLines={1} style={[styles.muted, { flex: 1, marginBottom: 0 }]}>
                     {item.subtitle}
                   </Text>
                 ) : null}
@@ -811,7 +802,6 @@ export function SuggestionsPopup({ onTouch }) {
 
   return (
     <View ref={rootRef} collapsable={false} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      {/* Invisible copy of the text up to the cursor, to find its line */}
       {visible && box && active.multiline ? (
         <Text
           pointerEvents="none"
