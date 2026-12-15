@@ -1,9 +1,8 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   ScrollView,
   View,
   Text,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
@@ -16,12 +15,22 @@ import Cache from '@react-native-async-storage/async-storage';
 import { useFonts, Inter_400Regular, Inter_500Medium } from '@expo-google-fonts/inter';
 import { JetBrainsMono_400Regular } from '@expo-google-fonts/jetbrains-mono';
 import { Feather } from '@expo/vector-icons';
-import { ComposeProvider, Compose, Credentials, Settings } from './screens';
+import { ComposeProvider, Compose } from './compose';
+import { Credentials } from './credentials';
+import { Settings } from './settings';
 import { useUpdater } from './updates';
-import { SavedMessagesWindow, EditHistoryWindow, getBots } from './windows';
+import { SavedMessagesWindow, EditHistoryWindow, getBots, getWebhooks } from './windows';
 import { fromMessage } from './load';
-import { discord, webhook, DEFAULT_CFG, DEFAULT_SPLIT, DEFAULT_SUGGESTION_TYPES, DEFAULT_TOOLBAR_BUTTONS, DEFAULT_DELIVERY_OPTIONS } from './api';
-import { c, s, BTN_HEIGHT, PressScale, showAlert, AppDialogHost } from './ui';
+import {
+  discord,
+  webhook,
+  DEFAULT_CFG,
+  DEFAULT_SPLIT,
+  DEFAULT_SUGGESTION_TYPES,
+  DEFAULT_TOOLBAR_BUTTONS,
+  DEFAULT_DELIVERY_OPTIONS,
+} from './api';
+import { c, s, PressScale, showAlert, AppDialogHost } from './ui';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
@@ -46,6 +55,9 @@ function mergeCfg(secretsObj, prefsObj) {
   const sec = secretsObj || {};
   const prefs = prefsObj || {};
   const botTokens = sec.botTokens && typeof sec.botTokens === 'object' ? sec.botTokens : {};
+  const webhookUrls =
+    sec.webhookUrls && typeof sec.webhookUrls === 'object' ? sec.webhookUrls : {};
+
   let bots = Array.isArray(prefs.bots)
     ? prefs.bots
         .map((b) => ({
@@ -71,6 +83,27 @@ function mergeCfg(secretsObj, prefsObj) {
     ];
   }
 
+  let webhooks = Array.isArray(prefs.webhooks)
+    ? prefs.webhooks
+        .map((h) => ({
+          ...h,
+          url: (webhookUrls[h.id] || h.url || '').trim(),
+        }))
+        .filter((h) => h.url)
+    : [];
+
+  const legacyWebhook = (sec.webhook || prefs.webhook || '').trim();
+  if (!webhooks.length && legacyWebhook) {
+    webhooks = [
+      {
+        id: 'legacy-1',
+        name: 'Default Webhook',
+        url: legacyWebhook,
+        channelId: '',
+      },
+    ];
+  }
+
   const primaryToken =
     (prefs.defaultSender?.kind === 'bot'
       ? bots.find((b) => b.id === prefs.defaultSender.id)?.token
@@ -79,11 +112,21 @@ function mergeCfg(secretsObj, prefsObj) {
     (sec.token || '').trim() ||
     '';
 
+  const primaryWebhook =
+    (prefs.defaultSender?.kind === 'webhook'
+      ? webhooks.find((h) => h.id === prefs.defaultSender.id)?.url
+      : '') ||
+    webhooks[0]?.url ||
+    legacyWebhook ||
+    '';
+
   const merged = {
     ...DEFAULT_CFG,
     ...prefs,
     bots,
     token: primaryToken,
+    webhooks,
+    webhook: primaryWebhook,
   };
   merged.split = { ...DEFAULT_SPLIT, ...(prefs.split || {}) };
   merged.suggestionTypes = { ...DEFAULT_SUGGESTION_TYPES, ...(prefs.suggestionTypes || {}) };
@@ -101,6 +144,15 @@ function resolveTokenForItem(cfg, item) {
   return bots[0]?.token || (cfg?.token || '').trim();
 }
 
+function resolveWebhookUrlForItem(cfg, item) {
+  const hooks = getWebhooks(cfg);
+  if (item?.hookId) {
+    const hit = hooks.find((h) => h.id === item.hookId);
+    if (hit?.url) return hit.url;
+  }
+  return (item?.hookUrl || '').trim();
+}
+
 export default function App() {
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
@@ -109,45 +161,24 @@ export default function App() {
   });
 
   const [cfg, setCfg] = useState(null);
+  const cfgRef = useRef(null);
+  cfgRef.current = cfg;
+
   const [savedItems, setSavedItems] = useState([]);
   const [sentHistory, setSentHistory] = useState([]);
   const [loadingHistoryId, setLoadingHistoryId] = useState('');
 
   const updater = useUpdater();
 
-  useEffect(() => {
-    (async () => {
-      try {
-        const [secRaw, prefRaw] = await Promise.all([
-          Store.getItemAsync('discord_desk_secrets').catch(() => null),
-          Cache.getItem('discord_desk_prefs').catch(() => null),
-        ]);
-        const sec = secRaw ? JSON.parse(secRaw) : {};
-        const pref = prefRaw ? JSON.parse(prefRaw) : {};
-        setCfg(mergeCfg(sec, pref));
-      } catch {
-        setCfg(mergeCfg({}, {}));
-      }
-    })();
-  }, []);
+  const saveCfg = useCallback(async (nextCfg, { silent = false } = {}) => {
+    const {
+      token,
+      bots = [],
+      webhook: legacyHook,
+      webhooks = [],
+      ...restPrefs
+    } = nextCfg;
 
-  const refreshLists = useCallback(async () => {
-    try {
-      const [sRaw, hRaw] = await Promise.all([
-        Cache.getItem(SAVED_MESSAGES_KEY).catch(() => null),
-        Cache.getItem(SENT_HISTORY_KEY).catch(() => null),
-      ]);
-      setSavedItems(sRaw ? JSON.parse(sRaw) : []);
-      setSentHistory(hRaw ? JSON.parse(hRaw) : []);
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    refreshLists();
-  }, [refreshLists]);
-
-  const saveCfg = async (nextCfg, { silent = false } = {}) => {
-    const { token, bots = [], geminiKey, geminiPrimary, geminiFallback, ...restPrefs } = nextCfg;
     const cleanBots = (Array.isArray(bots) ? bots : []).filter((b) => b && (b.token || '').trim());
     const botTokens = {};
     const sanitizedBots = cleanBots.map(({ token: bTok, ...meta }) => {
@@ -158,6 +189,16 @@ export default function App() {
         defaultServerId: typeof meta.defaultServerId === 'string' ? meta.defaultServerId : '',
       };
     });
+
+    const cleanHooks = (Array.isArray(webhooks) ? webhooks : []).filter(
+      (h) => h && (h.url || '').trim()
+    );
+    const webhookUrls = {};
+    const sanitizedHooks = cleanHooks.map(({ url: hUrl, ...meta }) => {
+      webhookUrls[meta.id] = hUrl.trim();
+      return meta;
+    });
+
     const primaryToken =
       (restPrefs.defaultSender?.kind === 'bot'
         ? botTokens[restPrefs.defaultSender.id]
@@ -166,15 +207,30 @@ export default function App() {
       (token || '').trim() ||
       '';
 
+    const primaryWebhook =
+      (restPrefs.defaultSender?.kind === 'webhook'
+        ? webhookUrls[restPrefs.defaultSender.id]
+        : '') ||
+      cleanHooks[0]?.url?.trim() ||
+      (legacyHook || '').trim() ||
+      '';
+
     const prefsToStore = {
       ...restPrefs,
       bots: sanitizedBots,
+      webhooks: sanitizedHooks,
+      webhook: '',
     };
 
     await Promise.all([
       Store.setItemAsync(
         'discord_desk_secrets',
-        JSON.stringify({ token: primaryToken, botTokens })
+        JSON.stringify({
+          token: primaryToken,
+          botTokens,
+          webhook: primaryWebhook,
+          webhookUrls,
+        })
       ),
       Cache.setItem('discord_desk_prefs', JSON.stringify(prefsToStore)),
     ]);
@@ -183,11 +239,59 @@ export default function App() {
       ...nextCfg,
       bots: cleanBots,
       token: primaryToken,
+      webhooks: cleanHooks,
+      webhook: primaryWebhook,
     });
     if (!silent) {
       showAlert('Saved', 'Settings saved.');
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [secRaw, prefRaw] = await Promise.all([
+          Store.getItemAsync('discord_desk_secrets').catch(() => null),
+          Cache.getItem('discord_desk_prefs').catch(() => null),
+        ]);
+        const sec = secRaw ? JSON.parse(secRaw) : {};
+        const pref = prefRaw ? JSON.parse(prefRaw) : {};
+        const merged = mergeCfg(sec, pref);
+        const hadPlaintextHooks =
+          Boolean((pref.webhook || '').trim()) ||
+          (Array.isArray(pref.webhooks) && pref.webhooks.some((h) => Boolean((h?.url || '').trim())));
+        if (hadPlaintextHooks) {
+          await saveCfg(merged, { silent: true });
+        } else {
+          setCfg(merged);
+        }
+      } catch {
+        setCfg(mergeCfg({}, {}));
+      }
+    })();
+  }, [saveCfg]);
+
+  const refreshLists = useCallback(async () => {
+    try {
+      const [sRaw, hRaw] = await Promise.all([
+        Cache.getItem(SAVED_MESSAGES_KEY).catch(() => null),
+        Cache.getItem(SENT_HISTORY_KEY).catch(() => null),
+      ]);
+      setSavedItems(sRaw ? JSON.parse(sRaw) : []);
+      const parsedHistory = hRaw ? JSON.parse(hRaw) : [];
+      if (Array.isArray(parsedHistory) && parsedHistory.some((x) => x && 'hookUrl' in x)) {
+        const scrubbed = parsedHistory.map(({ hookUrl: _u, ...rest }) => rest);
+        setSentHistory(scrubbed);
+        await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(scrubbed)).catch(() => {});
+      } else {
+        setSentHistory(Array.isArray(parsedHistory) ? parsedHistory : []);
+      }
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    refreshLists();
+  }, [refreshLists]);
 
   const handleLoadSaved = (item, navigation) => {
     navigation.replace('Compose', {
@@ -203,11 +307,16 @@ export default function App() {
   };
 
   const handlePickSentHistory = async (item, navigation) => {
-    if (item.hook && !item.hookUrl) {
-      showAlert('Webhook missing', 'This message no longer has a saved webhook URL.');
+    const activeCfg = cfgRef.current;
+    const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
+    if (item.hook && !hookUrl) {
+      showAlert(
+        'Webhook missing',
+        'This webhook is no longer saved in Credentials, so this message cannot be loaded.'
+      );
       return;
     }
-    const botToken = resolveTokenForItem(cfg, item);
+    const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
       showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
       return;
@@ -215,7 +324,7 @@ export default function App() {
     setLoadingHistoryId(item.id);
     try {
       const msg = item.hook
-        ? await webhook(item.hookUrl, {
+        ? await webhook(hookUrl, {
             id: item.id,
             method: 'GET',
             threadId: item.threadId || undefined,
@@ -237,7 +346,7 @@ export default function App() {
             senderName: item.senderName || '',
             hook: !!item.hook,
             hookId: item.hookId || '',
-            hookUrl: item.hookUrl || '',
+            hookUrl,
             threadId: item.threadId || '',
             username: item.username || msg?.author?.username || '',
             avatar: item.avatar || '',
@@ -255,6 +364,7 @@ export default function App() {
   };
 
   const deleteSent = async (item) => {
+    const activeCfg = cfgRef.current;
     setLoadingHistoryId(item.id);
     const forget = async () => {
       const next = sentHistory.filter((x) => x.id !== item.id);
@@ -263,13 +373,14 @@ export default function App() {
     };
     try {
       if (item.hook) {
-        await webhook(item.hookUrl, {
+        const hookUrl = resolveWebhookUrlForItem(activeCfg, item);
+        await webhook(hookUrl, {
           id: item.id,
           method: 'DELETE',
           threadId: item.threadId || undefined,
         });
       } else {
-        const botToken = resolveTokenForItem(cfg, item);
+        const botToken = resolveTokenForItem(activeCfg, item);
         await discord(
           botToken,
           `/channels/${item.channel}/messages/${item.id}`,
@@ -291,18 +402,25 @@ export default function App() {
   };
 
   const handleDeleteSent = (item) => {
-    if (item.hook && !item.hookUrl) {
-      showAlert('Webhook missing', 'This message no longer has a saved webhook URL.');
+    const activeCfg = cfgRef.current;
+    const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
+    if (item.hook && !hookUrl) {
+      showAlert(
+        'Webhook missing',
+        'This webhook is no longer saved in Credentials, so this message cannot be deleted on Discord.'
+      );
       return;
     }
-    const botToken = resolveTokenForItem(cfg, item);
+    const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
       showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
       return;
     }
     showAlert(
       'Delete message?',
-      `This permanently deletes it from ${item.channelName || 'Discord'}.\n\n${item.snippet || ''}`,
+      `This permanently deletes it from ${item.channelName || 'Discord'}.
+
+${item.snippet || ''}`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => deleteSent(item) },

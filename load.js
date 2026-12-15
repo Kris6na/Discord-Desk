@@ -27,11 +27,16 @@ function block(p, i) {
   if (p.type === 1) return { id, kind: 'Buttons', buttons: (p.components || []).map(line).join('\n') };
   if (p.type === 9) {
     const a = p.accessory;
+    const sideProps = !a
+      ? {}
+      : a.type === 11
+      ? { side: 'thumb', thumb: a.media?.url || '' }
+      : { side: 'button', buttons: line(a) };
     return {
       id,
       kind: 'Text',
       text: (p.components || []).map((x) => x.content).join('\n'),
-      ...(a.type === 11 ? { side: 'thumb', thumb: a.media.url } : { side: 'button', buttons: line(a) }),
+      ...sideProps,
     };
   }
   return no();

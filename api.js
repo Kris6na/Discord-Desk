@@ -75,22 +75,35 @@ export const DEFAULT_CFG = {
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function call(url, opts) {
-  let res;
-  try {
-    res = await fetch(url, opts);
-  } catch {
-    throw new Error('Could not reach Discord. Check your internet connection.');
-  }
-  const text = await res.text();
-  if (!res.ok) {
-    let msg = `Discord error (${res.status})`;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let res;
     try {
-      const j = JSON.parse(text);
-      if (j?.message) msg = `${res.status}: ${j.message}`;
-    } catch {}
-    throw new Error(msg);
+      res = await fetch(url, opts);
+    } catch {
+      throw new Error('Could not reach Discord. Check your internet connection.');
+    }
+    const text = await res.text();
+    if (res.status === 429 && attempt < 2) {
+      let retrySec = Number(res.headers?.get?.('retry-after')) || 0;
+      try {
+        const j = JSON.parse(text);
+        if (typeof j?.retry_after === 'number') retrySec = j.retry_after;
+      } catch {}
+      const waitMs = Math.min(Math.max(Math.ceil((retrySec || 1.5) * 1000) + 150, 500), 30000);
+      await sleep(waitMs);
+      continue;
+    }
+    if (!res.ok) {
+      let msg = `Discord error (${res.status})`;
+      try {
+        const j = JSON.parse(text);
+        if (j?.message) msg = `${res.status}: ${j.message}`;
+      } catch {}
+      throw new Error(msg);
+    }
+    return text;
   }
-  return text;
+  throw new Error('Discord rate limit exceeded. Try again shortly.');
 }
 
 function makeRequest(body, files) {
@@ -189,8 +202,6 @@ export async function createThread(
     'POST'
   );
 }
-
-export const botPrefix = (token) => String(token || '').trim().split('.')[0];
 
 export function botAvatarUrl(info) {
   if (!info || !info.avatar) return '';
@@ -315,110 +326,6 @@ export async function fetchSingleGuildData(token, guild) {
     emojis,
     time: Date.now(),
   };
-}
-
-export async function fetchServerData(token) {
-  const clean = (token || '').trim();
-  if (!clean) throw new Error('Enter a bot token first.');
-  const guilds = await discord(clean, '/users/@me/guilds');
-  if (!Array.isArray(guilds) || !guilds.length) {
-    return { list: [], roles: [], members: [], emojis: [] };
-  }
-
-  const results = new Array(guilds.length);
-  const CONCURRENCY = 3;
-  let nextIdx = 0;
-
-  async function worker() {
-    while (nextIdx < guilds.length) {
-      const i = nextIdx;
-      nextIdx += 1;
-      const g = guilds[i];
-      const [chs, active, gRoles, gMembers, gEmojis] = await Promise.all([
-        discord(clean, `/guilds/${g.id}/channels`).catch(() => []),
-        discord(clean, `/guilds/${g.id}/threads/active`).catch(() => ({ threads: [] })),
-        discord(clean, `/guilds/${g.id}/roles`).catch(() => []),
-        discord(clean, `/guilds/${g.id}/members?limit=200`).catch(() => []),
-        discord(clean, `/guilds/${g.id}/emojis`).catch(() => []),
-      ]);
-
-      const list = [];
-      (Array.isArray(chs) ? chs : [])
-        .filter((x) => x.type === 0 || x.type === 5 || x.type === 15)
-        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
-        .forEach((x) => {
-          const label = `${x.type === 15 ? '[Forum] ' : ''}#${x.name}`;
-          list.push({
-            id: x.id,
-            type: x.type,
-            guild: g.name,
-            guildId: g.id,
-            label,
-            name: `${label} in ${g.name}`,
-          });
-        });
-
-      (active?.threads || []).forEach((t) => {
-        const label = `↳ ${t.name}`;
-        list.push({
-          id: t.id,
-          type: t.type,
-          isThread: true,
-          parentId: t.parent_id || '',
-          guild: g.name,
-          guildId: g.id,
-          label,
-          name: `${label} in ${g.name}`,
-        });
-      });
-
-      const roles = (Array.isArray(gRoles) ? gRoles : [])
-        .filter((r) => r.id !== g.id)
-        .sort((a, b) => (b.position ?? 0) - (a.position ?? 0))
-        .map((r) => ({ id: r.id, name: r.name, guild: g.name, guildId: g.id }));
-
-      const members = (Array.isArray(gMembers) ? gMembers : [])
-        .filter((m) => m?.user?.id)
-        .map((m) => ({
-          id: m.user.id,
-          username: m.user.username || '',
-          name: m.nick || m.user.global_name || m.user.username || m.user.id,
-          guild: g.name,
-          guildId: g.id,
-        }));
-
-      const emojis = (Array.isArray(gEmojis) ? gEmojis : [])
-        .filter((e) => e?.id && e?.name)
-        .map((e) => ({
-          id: e.id,
-          name: e.name,
-          animated: !!e.animated,
-          guild: g.name,
-          guildId: g.id,
-        }));
-
-      results[i] = { list, roles, members, emojis };
-    }
-  }
-
-  const workers = Array.from(
-    { length: Math.min(CONCURRENCY, guilds.length) },
-    () => worker()
-  );
-  await Promise.all(workers);
-
-  const list = [];
-  const roles = [];
-  const members = [];
-  const emojis = [];
-  for (const r of results) {
-    if (!r) continue;
-    list.push(...r.list);
-    roles.push(...r.roles);
-    members.push(...r.members);
-    emojis.push(...r.emojis);
-  }
-  return { list, roles, members, emojis };
 }
 
 export const isWebhook = (u) =>

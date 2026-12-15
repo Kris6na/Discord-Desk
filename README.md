@@ -39,8 +39,8 @@
 
 ## Privacy & Security
 
-- Your bot tokens are stored locally on your device using encrypted storage (`expo-secure-store`).
-- Discord Desk communicates directly with Discord's API—no third-party backend or external server is used.
+- Your Discord bot tokens and webhook URLs are stored locally on your device using encrypted storage (`expo-secure-store`).
+- Discord Desk communicates directly with Discord's API—and checks **GitHub Releases** (`Kris6na/Discord-Desk`) for optional app updates—with no third-party backend or external server.
 
 ## License
 

@@ -22,6 +22,7 @@ import {
   Modal,
   Keyboard,
   ScrollView,
+  Image,
   Dimensions,
   AccessibilityInfo,
 } from 'react-native';
@@ -1242,5 +1243,43 @@ export function AppDialogHost() {
         ) : null}
       </CenterModal>
     </>
+  );
+}
+
+export function AvatarBadge({ uri, fallback, icon, size = 28, accent = false }) {
+  const valid = typeof uri === 'string' && /^https?:\/\/\S+$/.test(uri.trim());
+  if (valid) {
+    return (
+      <Image
+        source={{ uri: uri.trim() }}
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+      />
+    );
+  }
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: accent ? '#132927' : c.cardAlt,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {icon ? (
+        <Feather name={icon} size={Math.round(size * 0.5)} color={accent ? c.accent : c.muted} />
+      ) : (
+        <Text
+          style={{
+            fontFamily: FONT.medium,
+            fontSize: Math.round(size * 0.46),
+            color: accent ? c.accent : c.text,
+          }}
+        >
+          {(fallback || '?')[0].toUpperCase()}
+        </Text>
+      )}
+    </View>
   );
 }

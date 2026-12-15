@@ -3,6 +3,14 @@ import { View, Text, Pressable, ScrollView, TextInput, Image, Dimensions } from 
 import { Feather } from '@expo/vector-icons';
 import { Button, CenterModal, FocusScrollView, easeLayout, s, c, FONT, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
+import {
+  DEFAULT_CFG,
+  DEFAULT_SPLIT,
+  DEFAULT_SUGGESTION_TYPES,
+  DEFAULT_TOOLBAR_BUTTONS,
+  DEFAULT_DELIVERY_OPTIONS,
+  MAX_SPLIT_PARTS,
+} from './api';
 
 export function getBots(cfg) {
   if (!cfg) return [];
@@ -51,6 +59,41 @@ export function getDefaultSender(cfg) {
   if (bots.length) return { kind: 'bot', id: bots[0].id };
   if (hooks.length) return { kind: 'webhook', id: hooks[0].id };
   return null;
+}
+
+
+export function buildSettingsState(src) {
+  const bots = getBots(src).map((b) => {
+    const srvs = Array.isArray(b.servers) ? b.servers : [];
+    const defSrvId =
+      b.defaultServerId && srvs.some((sItem) => sItem.id === b.defaultServerId)
+        ? b.defaultServerId
+        : srvs[0]?.id || '';
+    return {
+      ...b,
+      servers: srvs,
+      defaultServerId: defSrvId,
+    };
+  });
+  const hooks = getWebhooks(src);
+  const def = getDefaultSender({ ...src, bots, webhooks: hooks });
+  return {
+    ...DEFAULT_CFG,
+    ...src,
+    bots,
+    token: bots[0]?.token || src.token || '',
+    webhooks: hooks,
+    webhook: hooks[0]?.url || '',
+    defaultSender: def,
+    suggestionsEnabled: src.suggestionsEnabled !== false,
+    suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES, ...(src.suggestionTypes || {}) },
+    toolbarEnabled: src.toolbarEnabled !== false,
+    toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(src.toolbarButtons || {}) },
+    deliveryOptionsEnabled: src.deliveryOptionsEnabled !== false,
+    deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS, ...(src.deliveryOptions || {}) },
+    compressPhotos: src.compressPhotos !== false,
+    split: { ...DEFAULT_SPLIT, ...(src.split || {}), maxParts: MAX_SPLIT_PARTS },
+  };
 }
 
 export function channelDisplay(list, id) {

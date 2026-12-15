@@ -2,7 +2,7 @@
   "expo": {
     "name": "Discord Desk",
     "slug": "discord-desk",
-    "version": "1.2.0",
+    "version": "1.4.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
