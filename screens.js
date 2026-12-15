@@ -10,6 +10,8 @@ import {
 import Cache from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
+import * as Clipboard from 'expo-clipboard';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
   Text,
   View,
@@ -944,6 +946,10 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const pickFiles = async () => {
     setAttachSheetOpen(false);
+    if (files.length >= 10) {
+      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
+      return;
+    }
     const res = await DocumentPicker.getDocumentAsync({ multiple: true });
     if (res.canceled || !res.assets) return;
     const next = res.assets.map((a, idx) => ({
@@ -959,6 +965,45 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setAttachmentsOpen(true);
   };
 
+  const pasteFromClipboard = async () => {
+    if (files.length >= 10) {
+      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
+      return;
+    }
+    try {
+      const hasImage = await Clipboard.hasImageAsync();
+      if (!hasImage) {
+        showAlert('No image found', 'Copy an image or screenshot to your clipboard first.');
+        return;
+      }
+      const img = await Clipboard.getImageAsync({ format: 'png' });
+      if (!img?.data) {
+        showAlert('No image found', 'Could not read an image from your clipboard.');
+        return;
+      }
+      const base64 = img.data.replace(/^data:[^;]+;base64,/, '');
+      const stamp = Date.now();
+      const fileName = `clipboard_${stamp}.png`;
+      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      await FileSystem.writeAsStringAsync(fileUri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      const item = {
+        id: `${stamp}-clip`,
+        uri: fileUri,
+        name: fileName,
+        mimeType: 'image/png',
+        isImage: true,
+        spoiler: false,
+      };
+      easeLayout();
+      setFiles((prev) => [...prev, item].slice(0, 10));
+      setAttachmentsOpen(true);
+    } catch (e) {
+      showAlert('Paste failed', e?.message || 'Could not paste image from clipboard.');
+    }
+  };
+
   const toggleFileSpoiler = (id) => {
     setFiles((prev) =>
       prev.map((item) => (item.id === id ? { ...item, spoiler: !item.spoiler } : item))
@@ -967,11 +1012,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const removeFile = (id) => {
     easeLayout();
-    setFiles((prev) => {
-      const next = prev.filter((x) => x.id !== id);
-      if (next.length === 0) setAttachmentsOpen(false);
-      return next;
-    });
+    setFiles((prev) => prev.filter((x) => x.id !== id));
   };
 
   const openSaveModal = (onLeave) => {
@@ -1403,6 +1444,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     selectComposeType,
     pickPhotos,
     pickFiles,
+    pasteFromClipboard,
     toggleFileSpoiler,
     removeFile,
     openSaveModal,
@@ -1854,6 +1896,7 @@ export function Compose({ navigation, route }) {
     selectComposeType,
     pickPhotos,
     pickFiles,
+    pasteFromClipboard,
     toggleFileSpoiler,
     removeFile,
     openSaveModal,
@@ -2472,131 +2515,134 @@ export function Compose({ navigation, route }) {
                   </View>
                 ) : null}
 
-                {/* 4A. Dedicated Attachment Row Above Embed & Components */}
-                <View style={{ marginBottom: 12 }}>
-                  <View
-                    style={{
+                {/* 4A. Collapsible Attachments Section Above Embed & Components */}
+                <View
+                  style={{
+                    marginBottom: 12,
+                    backgroundColor: c.card,
+                    borderWidth: 1,
+                    borderColor: files.length > 0 || attachmentsOpen ? c.accent : c.border,
+                    borderRadius: 14,
+                    overflow: 'hidden',
+                  }}
+                >
+                  <Pressable
+                    onPress={() => {
+                      easeLayout();
+                      setAttachmentsOpen((v) => !v);
+                    }}
+                    style={({ pressed }) => ({
                       flexDirection: 'row',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      backgroundColor: c.card,
-                      borderWidth: 1,
-                      borderColor: files.length > 0 ? c.accent : c.border,
-                      borderRadius: 14,
                       paddingHorizontal: 14,
-                      height: 42,
-                    }}
+                      minHeight: 44,
+                      backgroundColor: pressed ? c.cardAlt : 'transparent',
+                    })}
                   >
-                    <Pressable
-                      onPress={() => {
-                        if (files.length > 0) {
-                          easeLayout();
-                          setAttachmentsOpen((v) => !v);
-                        }
-                      }}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                        flex: 1,
-                      }}
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.medium,
+                        { color: files.length > 0 ? c.accent : c.text },
+                      ]}
                     >
-                      <Feather
-                        name="paperclip"
-                        size={14}
-                        color={files.length > 0 ? c.accent : c.muted}
-                      />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          s.smallMedium,
-                          { color: files.length > 0 ? c.accent : c.text },
-                        ]}
-                      >
-                        {files.length > 0 ? `Attachments (${files.length})` : 'Attachments'}
-                      </Text>
-                    </Pressable>
+                      Attachments ({files.length}/10)
+                    </Text>
+                    <Feather
+                      name={attachmentsOpen ? 'minus' : 'plus'}
+                      size={16}
+                      color={attachmentsOpen || files.length > 0 ? c.accent : c.muted}
+                    />
+                  </Pressable>
 
-                    <Pressable
-                      accessibilityLabel="Add attachment"
-                      disabled={files.length >= 10}
-                      onPress={pickFiles}
-                      hitSlop={8}
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 999,
-                        backgroundColor: '#132927',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        opacity: files.length >= 10 ? 0.38 : 1,
-                      }}
-                    >
-                      <Feather name="plus" size={15} color={c.accent} />
-                    </Pressable>
-                  </View>
+                  {attachmentsOpen ? (
+                    <View>
+                      <View style={s.divider} />
+                      <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+                        {files.length > 0 ? (
+                          <View style={{ marginBottom: 10 }}>
+                            {files.map((file, fIdx) => (
+                              <View
+                                key={file.id}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                  paddingVertical: 8,
+                                  borderTopWidth: fIdx === 0 ? 0 : 1,
+                                  borderColor: c.border,
+                                }}
+                              >
+                                <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
+                                  {fIdx + 1}. {file.name}
+                                </Text>
+                                <Pressable
+                                  accessibilityLabel="Mark as spoiler"
+                                  onPress={() => toggleFileSpoiler(file.id)}
+                                  hitSlop={6}
+                                  style={{
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 4,
+                                    borderRadius: 8,
+                                    backgroundColor: file.spoiler ? '#132927' : c.cardAlt,
+                                    borderWidth: 1,
+                                    borderColor: file.spoiler ? c.accent : c.border,
+                                  }}
+                                >
+                                  <Text
+                                    style={[
+                                      s.smallMedium,
+                                      { color: file.spoiler ? c.accent : c.muted },
+                                    ]}
+                                  >
+                                    Spoiler
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityLabel="Remove attachment"
+                                  onPress={() => removeFile(file.id)}
+                                  hitSlop={6}
+                                  style={{
+                                    width: 28,
+                                    height: 28,
+                                    borderRadius: 8,
+                                    backgroundColor: c.cardAlt,
+                                    borderWidth: 1,
+                                    borderColor: c.border,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <Feather name="x" size={14} color={c.muted} />
+                                </Pressable>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
 
-                  {showAttachmentsCard && files.length > 0 ? (
-                    <View
-                      style={{
-                        marginTop: 6,
-                        marginLeft: 18,
-                        paddingLeft: 12,
-                        borderLeftWidth: 1,
-                        borderColor: c.border,
-                      }}
-                    >
-                      {files.map((file, fIdx) => (
-                        <View
-                          key={file.id}
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            paddingVertical: 7,
-                            borderTopWidth: fIdx === 0 ? 0 : 1,
-                            borderColor: c.border,
-                          }}
-                        >
-                          <Feather
-                            name={file.isImage ? 'image' : 'file'}
-                            size={14}
-                            color={file.spoiler ? c.accent : c.muted}
-                          />
-                          <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
-                            {file.name}
-                          </Text>
-                          <Pressable
-                            accessibilityLabel="Mark as spoiler"
-                            onPress={() => toggleFileSpoiler(file.id)}
-                            hitSlop={6}
-                            style={{
-                              padding: 5,
-                              borderRadius: 999,
-                              backgroundColor: file.spoiler ? '#132927' : c.cardAlt,
-                            }}
-                          >
-                            <Feather
-                              name={file.spoiler ? 'eye-off' : 'eye'}
-                              size={14}
-                              color={file.spoiler ? c.accent : c.muted}
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <View style={{ flex: 1 }}>
+                            <Button
+                              compact
+                              quiet
+                              title="Select a file"
+                              disabled={files.length >= 10}
+                              onPress={pickFiles}
                             />
-                          </Pressable>
-                          <Pressable
-                            accessibilityLabel="Remove attachment"
-                            onPress={() => removeFile(file.id)}
-                            hitSlop={6}
-                            style={{
-                              padding: 5,
-                              borderRadius: 999,
-                              backgroundColor: c.cardAlt,
-                            }}
-                          >
-                            <Feather name="x" size={14} color={c.muted} />
-                          </Pressable>
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Button
+                              compact
+                              quiet
+                              title="Paste from clipboard"
+                              disabled={files.length >= 10}
+                              onPress={pasteFromClipboard}
+                            />
+                          </View>
                         </View>
-                      ))}
+                      </View>
                     </View>
                   ) : null}
                 </View>

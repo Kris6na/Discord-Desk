@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { View, Text, Pressable, ScrollView, TextInput, Image } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { Button, CenterModal, FocusScrollView, s, c, FONT, BTN_HEIGHT } from './ui';
+import { Button, CenterModal, FocusScrollView, easeLayout, s, c, FONT, BTN_HEIGHT } from './ui';
 import { Embeds, Blocks } from './editors';
 
 export function getBots(cfg) {
@@ -59,7 +59,7 @@ export function channelDisplay(list, id) {
   return hit ? hit.label || hit.name : `Channel (${id})`;
 }
 
-const MODAL_MIN_HEIGHT = 300;
+const MODAL_MIN_HEIGHT = 180;
 
 function PickerOptionList({
   items,
@@ -74,6 +74,7 @@ function PickerOptionList({
   onCloseAfterSelect = true,
   onClose,
   maxHeight = 360,
+  cardMode = false,
 }) {
   const listItems = items || [];
   const noneActive = !selectedId && !actionActive;
@@ -83,15 +84,40 @@ function PickerOptionList({
   let lastGroup = null;
   let rowIndex = 0;
 
+  const rowStyle = (active, pressed, isFirst) =>
+    cardMode
+      ? {
+          minHeight: BTN_HEIGHT,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          marginBottom: 8,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: active ? c.accent : c.border,
+          backgroundColor: active ? '#132927' : pressed ? '#252E38' : c.cardAlt,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        }
+      : {
+          minHeight: BTN_HEIGHT,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderTopWidth: isFirst ? 0 : 1,
+          borderColor: c.border,
+          backgroundColor: active ? '#132927' : pressed ? c.cardAlt : 'transparent',
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+        };
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      style={{
-        maxHeight,
-        borderTopWidth: 1,
-        borderBottomWidth: 1,
-        borderColor: c.border,
-      }}
+      style={{ maxHeight }}
+      contentContainerStyle={cardMode ? { paddingBottom: 2 } : undefined}
     >
       {allowClear ? (
         <Pressable
@@ -99,17 +125,7 @@ function PickerOptionList({
             onSelect('');
             if (onCloseAfterSelect) onClose?.();
           }}
-          style={({ pressed }) => ({
-            minHeight: BTN_HEIGHT,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            borderTopWidth: rowIndex++ === 0 ? 0 : 1,
-            borderColor: c.border,
-            backgroundColor: noneActive ? '#132927' : pressed ? c.cardAlt : 'transparent',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          })}
+          style={({ pressed }) => rowStyle(noneActive, pressed, rowIndex++ === 0)}
         >
           <Text style={[s.medium, { color: noneActive ? c.accent : c.muted }]}>None</Text>
           {noneActive ? <Feather name="check" size={16} color={c.accent} /> : null}
@@ -121,18 +137,7 @@ function PickerOptionList({
           onPress={() => {
             onAction();
           }}
-          style={({ pressed }) => ({
-            minHeight: BTN_HEIGHT,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            borderTopWidth: rowIndex++ === 0 ? 0 : 1,
-            borderColor: c.border,
-            backgroundColor: actionActive ? '#132927' : pressed ? c.cardAlt : 'transparent',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-          })}
+          style={({ pressed }) => rowStyle(actionActive, pressed, rowIndex++ === 0)}
         >
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={[s.medium, { color: c.accent }]}>
@@ -149,7 +154,7 @@ function PickerOptionList({
       ) : null}
 
       {listItems.length === 0 ? (
-        <Text style={[s.muted, { paddingVertical: 24, textAlign: 'center' }]}>
+        <Text style={[s.muted, { paddingVertical: 20, textAlign: 'center', marginBottom: 0 }]}>
           {emptyText}
         </Text>
       ) : (
@@ -164,14 +169,22 @@ function PickerOptionList({
             <View key={item.id}>
               {showGroup ? (
                 <View
-                  style={{
-                    paddingHorizontal: 14,
-                    paddingTop: isFirstRow ? 8 : 12,
-                    paddingBottom: 6,
-                    borderTopWidth: isFirstRow ? 0 : 1,
-                    borderColor: c.border,
-                    backgroundColor: c.bg,
-                  }}
+                  style={
+                    cardMode
+                      ? {
+                          paddingHorizontal: 2,
+                          paddingTop: isFirstRow ? 2 : 8,
+                          paddingBottom: 6,
+                        }
+                      : {
+                          paddingHorizontal: 14,
+                          paddingTop: isFirstRow ? 8 : 12,
+                          paddingBottom: 6,
+                          borderTopWidth: isFirstRow ? 0 : 1,
+                          borderColor: c.border,
+                          backgroundColor: c.bg,
+                        }
+                  }
                 >
                   <Text
                     style={[
@@ -192,18 +205,7 @@ function PickerOptionList({
                   onSelect(item.id);
                   if (onCloseAfterSelect) onClose?.();
                 }}
-                style={({ pressed }) => ({
-                  minHeight: BTN_HEIGHT,
-                  paddingHorizontal: 14,
-                  paddingVertical: 10,
-                  borderTopWidth: isFirstRow && !showGroup ? 0 : 1,
-                  borderColor: c.border,
-                  backgroundColor: active ? '#132927' : pressed ? c.cardAlt : 'transparent',
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                })}
+                style={({ pressed }) => rowStyle(active, pressed, isFirstRow && !showGroup)}
               >
                 {validAvatar ? (
                   <Image
@@ -302,6 +304,7 @@ export function SearchablePickerModal({
           onSelect={onSelect}
           onCloseAfterSelect
           onClose={onClose}
+          cardMode
         />
       </View>
     </CenterModal>
@@ -334,6 +337,7 @@ export function DestinationThreePanelModal({
   const [openSection, setOpenSection] = useState(defaultSection);
 
   const toggleSection = (key) => {
+    easeLayout();
     setOpenSection((prev) => (prev === key ? '' : key));
   };
 
@@ -363,11 +367,12 @@ export function DestinationThreePanelModal({
           emptyText={serverEmptyText}
           onSelect={(id) => {
             onSelectServer?.(id);
+            easeLayout();
             setOpenSection('channel');
           }}
           onCloseAfterSelect={false}
           onClose={onClose}
-          maxHeight={220}
+          maxHeight={210}
         />
       ),
     },
@@ -382,11 +387,12 @@ export function DestinationThreePanelModal({
           emptyText={channelEmptyText}
           onSelect={(id) => {
             onSelectChannel?.(id);
+            easeLayout();
             setOpenSection('');
           }}
           onCloseAfterSelect={false}
           onClose={onClose}
-          maxHeight={240}
+          maxHeight={230}
         />
       ),
     },
@@ -411,11 +417,12 @@ export function DestinationThreePanelModal({
           }}
           onSelect={(id) => {
             onSelectThread?.(id);
+            easeLayout();
             setOpenSection('');
           }}
           onCloseAfterSelect={false}
           onClose={onClose}
-          maxHeight={240}
+          maxHeight={230}
         />
       ),
     },
@@ -430,7 +437,6 @@ export function DestinationThreePanelModal({
           borderWidth: 1,
           borderColor: c.border,
           padding: 16,
-          minHeight: 340,
           maxHeight: '88%',
         }}
       >
@@ -448,22 +454,19 @@ export function DestinationThreePanelModal({
           </Pressable>
         </View>
 
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          style={{
-            borderTopWidth: 1,
-            borderBottomWidth: 1,
-            borderColor: c.border,
-          }}
-        >
+        <ScrollView keyboardShouldPersistTaps="handled">
           {sections.map((sec, idx) => {
             const isOpen = openSection === sec.key;
             return (
               <View
                 key={sec.key}
                 style={{
-                  borderTopWidth: idx === 0 ? 0 : 1,
-                  borderColor: c.border,
+                  backgroundColor: c.cardAlt,
+                  borderRadius: 12,
+                  borderWidth: 1,
+                  borderColor: isOpen ? c.accent : c.border,
+                  marginBottom: idx === sections.length - 1 ? 0 : 10,
+                  overflow: 'hidden',
                 }}
               >
                 <Pressable
@@ -472,7 +475,7 @@ export function DestinationThreePanelModal({
                     minHeight: BTN_HEIGHT,
                     paddingHorizontal: 14,
                     paddingVertical: 10,
-                    backgroundColor: pressed ? c.cardAlt : 'transparent',
+                    backgroundColor: pressed ? '#252E38' : 'transparent',
                     flexDirection: 'row',
                     alignItems: 'center',
                     justifyContent: 'space-between',
@@ -499,21 +502,24 @@ export function DestinationThreePanelModal({
                     ) : null}
                   </View>
                   <Feather
-                    name={isOpen ? 'chevron-up' : 'chevron-down'}
+                    name={isOpen ? 'minus' : 'plus'}
                     size={16}
                     color={isOpen ? c.accent : c.muted}
                   />
                 </Pressable>
 
                 {isOpen ? (
-                  <View style={{ paddingBottom: 8 }}>{sec.render()}</View>
+                  <View>
+                    <View style={s.divider} />
+                    <View style={{ backgroundColor: c.bg }}>{sec.render()}</View>
+                  </View>
                 ) : null}
               </View>
             );
           })}
         </ScrollView>
 
-        <View style={{ marginTop: 12 }}>
+        <View style={{ marginTop: 14 }}>
           <Button compact title="Done" onPress={onClose} />
         </View>
       </View>

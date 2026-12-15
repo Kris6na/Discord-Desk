@@ -92,7 +92,6 @@ function serializeButtonRows(rows) {
 
 function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
   const [rows, setRows] = useState(() => parseButtonRows(value, max));
-  const [activePanel, setActivePanel] = useState(null); // { id, tab: 'link' | 'emoji' } | null
   const lastEmittedRef = useRef(value || '');
 
   useEffect(() => {
@@ -123,259 +122,113 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
   const removeRow = (id) => {
     easeLayout();
     const filtered = rows.filter((r) => r.id !== id);
-    if (activePanel?.id === id) setActivePanel(null);
     commit(filtered.length ? filtered : [{ id: uid(), label: '', url: '', emoji: '' }]);
-  };
-
-  const togglePanel = (id, tab) => {
-    easeLayout();
-    setActivePanel((prev) =>
-      prev && prev.id === id && prev.tab === tab ? null : { id, tab }
-    );
   };
 
   return (
     <View style={{ marginBottom: 4 }}>
       {label ? <Text style={s.muted}>{label}</Text> : null}
 
-      {rows.map((row) => {
-        const isLinkOpen = activePanel?.id === row.id && activePanel?.tab === 'link';
-        const isEmojiOpen = activePanel?.id === row.id && activePanel?.tab === 'emoji';
+      {rows.map((row, idx) => {
         const hasUrl = !!row.url.trim();
         const urlInvalid = hasUrl && !/^https?:\/\//i.test(row.url.trim());
-        const hasEmoji = !!row.emoji.trim();
-        const showStandardEmoji = hasEmoji && !isCustomOrShortcodeEmoji(row.emoji);
 
         return (
-          <View key={row.id} style={{ marginBottom: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View
+          <View
+            key={row.id}
+            style={{
+              marginBottom: 10,
+              paddingTop: idx === 0 ? 0 : 10,
+              borderTopWidth: idx === 0 ? 0 : 1,
+              borderColor: c.border,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TextInput
+                value={row.label}
+                onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
+                placeholder="Button name"
+                placeholderTextColor={c.muted}
+                maxLength={80}
                 style={{
                   flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
                   backgroundColor: c.cardAlt,
-                  borderWidth: isLinkOpen || isEmojiOpen ? 1 : 0,
-                  borderColor: c.accent,
                   borderRadius: 12,
-                  paddingLeft: 12,
-                  paddingRight: 6,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
                   minHeight: 44,
+                  fontFamily: FONT.regular,
+                  fontSize: SIZE.body,
+                  color: c.text,
                 }}
-              >
-                <TextInput
-                  value={row.label}
-                  onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
-                  placeholder="Button name"
-                  placeholderTextColor={c.muted}
-                  maxLength={80}
-                  style={{
-                    flex: 1,
-                    fontFamily: FONT.regular,
-                    fontSize: SIZE.body,
-                    color: c.text,
-                    paddingVertical: 10,
-                    paddingRight: 6,
-                  }}
-                />
+              />
 
-                <Pressable
-                  accessibilityLabel="Set button link"
-                  onPress={() => togglePanel(row.id, 'link')}
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 8,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginLeft: 2,
-                    backgroundColor:
-                      isLinkOpen || hasUrl ? '#132927' : 'transparent',
-                    borderWidth: 1,
-                    borderColor: isLinkOpen
-                      ? c.accent
-                      : urlInvalid
-                      ? c.danger
-                      : hasUrl
-                      ? c.accentDark
-                      : 'transparent',
-                  }}
-                >
-                  <Feather
-                    name="link-2"
-                    size={15}
-                    color={urlInvalid ? c.danger : isLinkOpen || hasUrl ? c.accent : c.muted}
-                  />
-                </Pressable>
-
-                <Pressable
-                  accessibilityLabel="Set button emoji"
-                  onPress={() => togglePanel(row.id, 'emoji')}
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 8,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    marginLeft: 4,
-                    backgroundColor:
-                      isEmojiOpen || hasEmoji ? '#132927' : 'transparent',
-                    borderWidth: 1,
-                    borderColor: isEmojiOpen
-                      ? c.accent
-                      : hasEmoji
-                      ? c.accentDark
-                      : 'transparent',
-                  }}
-                >
-                  {showStandardEmoji ? (
-                    <Text style={{ fontSize: 15 }}>{row.emoji.trim()}</Text>
-                  ) : (
-                    <Feather
-                      name="smile"
-                      size={15}
-                      color={isEmojiOpen || hasEmoji ? c.accent : c.muted}
-                    />
-                  )}
-                </Pressable>
-              </View>
+              <TextInput
+                value={row.emoji}
+                onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
+                placeholder="😁"
+                placeholderTextColor={c.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                accessibilityLabel="Button emoji"
+                style={{
+                  width: 68,
+                  backgroundColor: c.cardAlt,
+                  borderRadius: 12,
+                  paddingHorizontal: 8,
+                  paddingVertical: 10,
+                  minHeight: 44,
+                  textAlign: 'center',
+                  fontFamily: FONT.regular,
+                  fontSize: SIZE.body,
+                  color: c.text,
+                }}
+              />
 
               {max > 1 && rows.length > 1 ? (
                 <Pressable
                   accessibilityLabel="Remove button"
                   onPress={() => removeRow(row.id)}
                   style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: 8,
+                    width: 36,
+                    height: 44,
+                    borderRadius: 12,
                     alignItems: 'center',
                     justifyContent: 'center',
                     backgroundColor: c.cardAlt,
                   }}
                 >
-                  <Feather name="x" size={15} color={c.danger} />
+                  <Feather name="x" size={16} color={c.danger} />
                 </Pressable>
               ) : null}
             </View>
 
-            {isLinkOpen ? (
-              <View
-                style={{
-                  marginTop: 6,
-                  padding: 10,
-                  borderRadius: 10,
-                  backgroundColor: c.cardAlt,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    backgroundColor: c.bg,
-                    borderWidth: urlInvalid ? 1 : 0,
-                    borderColor: c.danger,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    minHeight: 38,
-                    gap: 8,
-                  }}
-                >
-                  <Feather name="link" size={14} color={c.muted} />
-                  <TextInput
-                    value={row.url}
-                    onChangeText={(v) => updateRow(row.id, { url: v.replace(/\|/g, '') })}
-                    placeholder="https://..."
-                    placeholderTextColor={c.muted}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="url"
-                    style={{
-                      flex: 1,
-                      fontFamily: FONT.regular,
-                      fontSize: SIZE.small,
-                      color: c.text,
-                      paddingVertical: 8,
-                    }}
-                  />
-                  {hasUrl ? (
-                    <Pressable
-                      accessibilityLabel="Clear link"
-                      onPress={() => updateRow(row.id, { url: '' })}
-                      style={{ padding: 4 }}
-                    >
-                      <Feather name="x" size={14} color={c.muted} />
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    accessibilityLabel="Close link input"
-                    onPress={() => togglePanel(row.id, 'link')}
-                    style={{ padding: 4 }}
-                  >
-                    <Feather name="check" size={15} color={c.accent} />
-                  </Pressable>
-                </View>
-                {urlInvalid ? (
-                  <Text style={[s.muted, { color: '#FF9E9E', marginTop: 4, marginBottom: 0 }]}>
-                    Link must start with https:// or http://
-                  </Text>
-                ) : null}
-              </View>
-            ) : null}
-
-            {isEmojiOpen ? (
-              <View
-                style={{
-                  marginTop: 6,
-                  padding: 10,
-                  borderRadius: 10,
-                  backgroundColor: c.cardAlt,
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    backgroundColor: c.cardAlt,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    minHeight: 38,
-                    gap: 8,
-                  }}
-                >
-                  <Feather name="smile" size={14} color={c.muted} />
-                  <TextInput
-                    value={row.emoji}
-                    onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
-                    placeholder="Emoji, :name:, or <:name:id>"
-                    placeholderTextColor={c.muted}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={{
-                      flex: 1,
-                      fontFamily: FONT.regular,
-                      fontSize: SIZE.small,
-                      color: c.text,
-                      paddingVertical: 8,
-                    }}
-                  />
-                  {hasEmoji ? (
-                    <Pressable
-                      accessibilityLabel="Clear emoji"
-                      onPress={() => updateRow(row.id, { emoji: '' })}
-                      style={{ padding: 4 }}
-                    >
-                      <Feather name="x" size={14} color={c.muted} />
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    accessibilityLabel="Close emoji input"
-                    onPress={() => togglePanel(row.id, 'emoji')}
-                    style={{ padding: 4 }}
-                  >
-                    <Feather name="check" size={15} color={c.accent} />
-                  </Pressable>
-                </View>
-              </View>
+            <TextInput
+              value={row.url}
+              onChangeText={(v) => updateRow(row.id, { url: v.replace(/\|/g, '') })}
+              placeholder="Button URL (optional)"
+              placeholderTextColor={c.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              style={{
+                marginTop: 8,
+                backgroundColor: c.cardAlt,
+                borderWidth: urlInvalid ? 1 : 0,
+                borderColor: c.danger,
+                borderRadius: 12,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                minHeight: 44,
+                fontFamily: FONT.regular,
+                fontSize: SIZE.body,
+                color: c.text,
+              }}
+            />
+            {urlInvalid ? (
+              <Text style={[s.muted, { color: '#FF9E9E', marginTop: 4, marginBottom: 0 }]}>
+                Link must start with https:// or http://
+              </Text>
             ) : null}
           </View>
         );
@@ -445,7 +298,7 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
             borderWidth: 1,
             borderColor: c.border,
             padding: 16,
-            minHeight: 280,
+            minHeight: 180,
             maxHeight: '80%',
           }}
         >
@@ -463,15 +316,8 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
             </Pressable>
           </View>
 
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            style={{
-              borderTopWidth: 1,
-              borderBottomWidth: 1,
-              borderColor: c.border,
-            }}
-          >
-            {imageFiles.map((file, idx) => (
+          <ScrollView keyboardShouldPersistTaps="handled">
+            {imageFiles.map((file) => (
               <Pressable
                 key={file.id}
                 onPress={() => {
@@ -482,9 +328,11 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
                   minHeight: BTN_HEIGHT,
                   paddingHorizontal: 14,
                   paddingVertical: 10,
-                  borderTopWidth: idx === 0 ? 0 : 1,
+                  marginBottom: 8,
+                  borderRadius: 12,
+                  borderWidth: 1,
                   borderColor: c.border,
-                  backgroundColor: pressed ? c.cardAlt : 'transparent',
+                  backgroundColor: pressed ? '#252E38' : c.cardAlt,
                   flexDirection: 'row',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -519,7 +367,13 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
             <Section title="Author">
               {f('author', 'Name', { maxLength: 256, suggest: true })}
               {f('authorUrl', 'Link')}
-              {f('authorIcon', 'Icon URL')}
+              <ImageUrlField
+                label="Icon URL"
+                value={e.authorIcon || ''}
+                onChangeText={(v) => set('authorIcon', v)}
+                imageFiles={imageFiles}
+                onPickAttachment={(ref) => set('authorIcon', ref)}
+              />
             </Section>
             <Section title="Body" start>
               {f('title', 'Title', { maxLength: 256, suggest: true })}
@@ -578,7 +432,13 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
             </Section>
             <Section title="Footer">
               {f('footer', 'Footer text', { maxLength: 2048, suggest: true })}
-              {f('footerIcon', 'Footer icon URL')}
+              <ImageUrlField
+                label="Footer icon URL"
+                value={e.footerIcon || ''}
+                onChangeText={(v) => set('footerIcon', v)}
+                imageFiles={imageFiles}
+                onPickAttachment={(ref) => set('footerIcon', ref)}
+              />
               {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
             </Section>
           </View>

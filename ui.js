@@ -739,6 +739,15 @@ export function Button({
   textStyle,
   compact,
 }) {
+  const isPrimaryDisabled = disabled && !quiet && !danger;
+  const iconColor = isPrimaryDisabled
+    ? '#8FB5B0'
+    : danger
+    ? '#FF9E9E'
+    : quiet
+    ? c.text
+    : '#081210';
+
   return (
     <PressScale
       onPress={onPress}
@@ -748,18 +757,17 @@ export function Button({
         compact && { height: BTN_SMALL, paddingHorizontal: 14 },
         quiet && s.btnQuiet,
         danger && s.btnDanger,
-        disabled && { opacity: 0.42 },
+        isPrimaryDisabled && {
+          backgroundColor: '#1B3A36',
+          borderWidth: 1,
+          borderColor: '#254C47',
+        },
+        disabled && !isPrimaryDisabled && { opacity: 0.48 },
         pressed && !disabled && { opacity: 0.88 },
         style,
       ]}
     >
-      {icon ? (
-        <Feather
-          name={icon}
-          size={16}
-          color={danger ? '#FF9E9E' : quiet ? c.text : '#081210'}
-        />
-      ) : null}
+      {icon ? <Feather name={icon} size={16} color={iconColor} /> : null}
       {title ? (
         <Text
           numberOfLines={1}
@@ -767,6 +775,7 @@ export function Button({
             s.btnText,
             quiet && s.btnQuietText,
             danger && s.btnDangerText,
+            isPrimaryDisabled && { color: '#8FB5B0' },
             textStyle,
           ]}
         >
