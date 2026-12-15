@@ -38,9 +38,9 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-export const BTN_HEIGHT = 48; // large: primary & dialog actions
-export const BTN_MEDIUM = 40; // medium: input-aligned buttons, bars & tabs
-export const BTN_SMALL = 36; // small: compact pills, chips & toolbar controls
+export const BTN_HEIGHT = 40; // primary: main actions, dialogs, tabs & input-aligned controls
+export const BTN_MEDIUM = 40; // alias for primary 40pt tier
+export const BTN_SMALL = 36; // compact: secondary pills, chips & toolbar controls
 
 export const RADIUS = {
   card: 16,
@@ -966,7 +966,7 @@ export function Button({
     : quiet
     ? colors.text
     : colors.accentText;
-  const iconSize = compact ? 14 : medium ? 15 : 16;
+  const iconSize = compact ? 14 : 15;
 
   return (
     <PressScale
@@ -974,7 +974,6 @@ export function Button({
       disabled={disabled}
       style={({ pressed }) => [
         styles.btn,
-        medium && { height: BTN_MEDIUM, paddingHorizontal: 14 },
         compact && { height: BTN_SMALL, paddingHorizontal: 14 },
         quiet && styles.btnQuiet,
         danger && styles.btnDanger,
@@ -1063,12 +1062,47 @@ export function registerSuggestHook(fn) {
   suggestHook = fn;
 }
 
+export function getCharCountdown(length, limit) {
+  if (!limit || limit <= 0) return null;
+  const remaining = limit - (length || 0);
+  const threshold = Math.max(10, Math.ceil(limit * 0.2));
+  if (remaining > threshold) return null;
+  return {
+    remaining,
+    text: String(remaining),
+    isOver: remaining < 0,
+    isZero: remaining === 0,
+  };
+}
+
+export function CharCountdown({ length, limit, style }) {
+  const { colors, isDark } = useTheme();
+  const info = getCharCountdown(length, limit);
+  if (!info) return null;
+  const warnColor = isDark ? '#F5B82E' : '#B45309';
+  return (
+    <Text
+      style={[
+        {
+          fontFamily: FONT.medium,
+          fontSize: SIZE.small,
+          color: info.isOver || info.isZero ? colors.dangerText : warnColor,
+        },
+        style,
+      ]}
+    >
+      {info.text}
+    </Text>
+  );
+}
+
 export function Field({
   label,
   value,
   onChangeText,
   style,
   suggest = false,
+  charLimit,
   onFocus,
   onBlur,
   onSelectionChange,
@@ -1077,6 +1111,11 @@ export function Field({
   const { colors, styles } = useTheme();
   const inputRef = useRef(null);
   const focusScroll = useContext(FocusScrollContext);
+  const effectiveLimit = charLimit ?? rest.maxLength;
+  const currentLen = (value || '').length;
+  const countdown = getCharCountdown(currentLen, effectiveLimit);
+  const isMultiline = !!rest.multiline;
+
   const suggestBindings =
     suggest && suggestHook
       ? suggestHook({ value, onChangeText, onFocus, onBlur, onSelectionChange })
@@ -1097,22 +1136,59 @@ export function Field({
 
   return (
     <View>
-      {label ? <Text style={styles.muted}>{label}</Text> : null}
-      <TextInput
-        ref={inputRef}
-        value={suggestBindings ? undefined : value}
-        onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
-        onFocus={handleFocus}
-        onBlur={suggestBindings ? suggestBindings.onBlur : onBlur}
-        onSelectionChange={
-          suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
-        }
-        placeholderTextColor={colors.muted}
-        style={[styles.input, style]}
-        {...rest}
-      >
-        {suggestBindings ? suggestBindings.content : null}
-      </TextInput>
+      {label || (isMultiline && countdown) ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 4,
+          }}
+        >
+          {label ? <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text> : <View />}
+          {isMultiline && countdown ? (
+            <CharCountdown length={currentLen} limit={effectiveLimit} />
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={{ position: 'relative', justifyContent: 'center' }}>
+        <TextInput
+          ref={inputRef}
+          value={suggestBindings ? undefined : value}
+          onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
+          onFocus={handleFocus}
+          onBlur={suggestBindings ? suggestBindings.onBlur : onBlur}
+          onSelectionChange={
+            suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
+          }
+          placeholderTextColor={colors.muted}
+          style={[
+            styles.input,
+            !isMultiline && { height: BTN_HEIGHT, paddingVertical: 0 },
+            !isMultiline && countdown ? { paddingRight: 44 } : null,
+            style,
+          ]}
+          {...rest}
+        >
+          {suggestBindings ? suggestBindings.content : null}
+        </TextInput>
+
+        {!isMultiline && countdown ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              right: 12,
+              top: 0,
+              bottom: 10,
+              justifyContent: 'center',
+            }}
+          >
+            <CharCountdown length={currentLen} limit={effectiveLimit} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }

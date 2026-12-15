@@ -284,6 +284,28 @@ function PickerOptionList({
                     <Text numberOfLines={1} style={[styles.medium, { flexShrink: 1 }]}>
                       {item.name}
                     </Text>
+                    {item.kindBadge ? (
+                      <View
+                        style={{
+                          paddingHorizontal: 8,
+                          paddingVertical: 2,
+                          borderRadius: RADIUS.pill,
+                          backgroundColor: colors.cardAlt,
+                          borderWidth: 1,
+                          borderColor: colors.border,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontFamily: FONT.medium,
+                            fontSize: SIZE.small,
+                            color: colors.muted,
+                          }}
+                        >
+                          {item.kindBadge}
+                        </Text>
+                      </View>
+                    ) : null}
                     {item.badge ? (
                       <View
                         style={{

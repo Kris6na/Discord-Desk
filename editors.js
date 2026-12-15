@@ -14,6 +14,8 @@ import {
   FONT,
   SIZE,
   ModalHeader,
+  CharCountdown,
+  getCharCountdown,
   BTN_HEIGHT,
   BTN_MEDIUM,
   BTN_SMALL,
@@ -24,17 +26,32 @@ import ColorField from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-function SuggestField({ label, value, onChangeText, style, ...extra }) {
+function SuggestField({ label, value, onChangeText, style, charLimit, ...extra }) {
   const { colors, styles } = useTheme();
+  const effectiveLimit = charLimit ?? extra.maxLength;
+  const currentLen = (value || '').length;
+  const countdown = getCharCountdown(currentLen, effectiveLimit);
   return (
     <View>
-      {label ? <Text style={styles.muted}>{label}</Text> : null}
+      {label || countdown ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 4,
+          }}
+        >
+          {label ? <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text> : <View />}
+          {countdown ? <CharCountdown length={currentLen} limit={effectiveLimit} /> : null}
+        </View>
+      ) : null}
       <SuggestTextInput
         allowTime
         value={value}
         onChangeText={onChangeText}
         placeholderTextColor={colors.muted}
-        style={[styles.input, style]}
+        style={[styles.input, { minHeight: BTN_HEIGHT, paddingVertical: 10 }, style]}
         {...extra}
       />
     </View>
@@ -177,26 +194,43 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <TextInput
-                value={row.label}
-                onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
-                placeholder="Button Label"
-                placeholderTextColor={colors.muted}
-                maxLength={80}
-                style={{
-                  flex: 1,
-                  backgroundColor: colors.cardAlt,
-                  borderWidth: 1,
-                  borderColor: colors.inputBorder,
-                  borderRadius: RADIUS.field,
-                  paddingHorizontal: 12,
-                  paddingVertical: 10,
-                  height: BTN_MEDIUM,
-                  fontFamily: FONT.regular,
-                  fontSize: SIZE.body,
-                  color: colors.text,
-                }}
-              />
+              <View style={{ flex: 1, position: 'relative', justifyContent: 'center' }}>
+                <TextInput
+                  value={row.label}
+                  onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
+                  placeholder="Button Label"
+                  placeholderTextColor={colors.muted}
+                  maxLength={80}
+                  style={{
+                    width: '100%',
+                    backgroundColor: colors.cardAlt,
+                    borderWidth: 1,
+                    borderColor: colors.inputBorder,
+                    borderRadius: RADIUS.field,
+                    paddingHorizontal: 12,
+                    paddingRight: getCharCountdown((row.label || '').length, 80) ? 40 : 12,
+                    paddingVertical: 0,
+                    height: BTN_HEIGHT,
+                    fontFamily: FONT.regular,
+                    fontSize: SIZE.body,
+                    color: colors.text,
+                  }}
+                />
+                {getCharCountdown((row.label || '').length, 80) ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: 0,
+                      bottom: 0,
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <CharCountdown length={(row.label || '').length} limit={80} />
+                  </View>
+                ) : null}
+              </View>
 
               <View
                 style={{
@@ -253,15 +287,12 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 <Pressable
                   accessibilityLabel="Remove button"
                   onPress={() => removeRow(row.id)}
+                  hitSlop={6}
                   style={{
-                    width: BTN_SMALL,
-                    height: BTN_MEDIUM,
-                    borderRadius: RADIUS.field,
-                    borderWidth: 1,
-                    borderColor: colors.border,
+                    padding: 6,
+                    borderRadius: 8,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: colors.cardAlt,
                   }}
                 >
                   <Feather name="x" size={16} color={colors.danger} />
@@ -419,26 +450,24 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
 
             {showSelect ? (
               <Pressable
+                accessibilityLabel="Select attachment"
                 onPress={() => handleSelectPress(row.id)}
                 style={({ pressed }) => ({
-                  height: BTN_MEDIUM,
-                  paddingHorizontal: 14,
-                  borderRadius: RADIUS.pill,
+                  width: BTN_HEIGHT,
+                  height: BTN_HEIGHT,
+                  borderRadius: RADIUS.field,
                   backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
                   borderWidth: 1,
-                  borderColor: hasAttachments ? colors.accentBorder : colors.border,
+                  borderColor: hasAttachments ? colors.accentBorder : colors.inputBorder,
                   alignItems: 'center',
                   justifyContent: 'center',
                 })}
               >
-                <Text
-                  style={[
-                    styles.medium,
-                    { color: hasAttachments ? colors.accent : colors.muted },
-                  ]}
-                >
-                  Select
-                </Text>
+                <Feather
+                  name="paperclip"
+                  size={16}
+                  color={hasAttachments ? colors.accent : colors.muted}
+                />
               </Pressable>
             ) : null}
 
@@ -446,15 +475,12 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
               <Pressable
                 accessibilityLabel="Remove image"
                 onPress={() => removeRow(row.id)}
+                hitSlop={6}
                 style={{
-                  width: BTN_SMALL,
-                  height: BTN_MEDIUM,
-                  borderRadius: RADIUS.field,
-                  borderWidth: 1,
-                  borderColor: colors.border,
+                  padding: 6,
+                  borderRadius: 8,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  backgroundColor: colors.cardAlt,
                 }}
               >
                 <Feather name="x" size={16} color={colors.danger} />
@@ -574,26 +600,24 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
 
         {showSelect ? (
           <Pressable
+            accessibilityLabel="Select attachment"
             onPress={handleSelectPress}
             style={({ pressed }) => ({
-              height: BTN_MEDIUM,
-              paddingHorizontal: 14,
-              borderRadius: RADIUS.pill,
+              width: BTN_HEIGHT,
+              height: BTN_HEIGHT,
+              borderRadius: RADIUS.field,
               backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
               borderWidth: 1,
-              borderColor: hasAttachments ? colors.accentBorder : colors.border,
+              borderColor: hasAttachments ? colors.accentBorder : colors.inputBorder,
               alignItems: 'center',
               justifyContent: 'center',
             })}
           >
-            <Text
-              style={[
-                styles.medium,
-                { color: hasAttachments ? colors.accent : colors.muted },
-              ]}
-            >
-              Select
-            </Text>
+            <Feather
+              name="paperclip"
+              size={16}
+              color={hasAttachments ? colors.accent : colors.muted}
+            />
           </Pressable>
         ) : null}
       </View>
@@ -675,6 +699,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               {f('body', 'Description', {
                 ...long,
                 suggestTime: true,
+                charLimit: 4096,
                 ...(autoSplit ? {} : { maxLength: 4096 }),
               })}
               {f('url', 'Title Link')}
@@ -867,6 +892,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
             {f('text', 'Content', {
               ...long,
               suggestTime: true,
+              charLimit: 4000,
               ...(autoSplit ? {} : { maxLength: 4000 }),
             })}
             <Text style={styles.muted}>Side Accessory</Text>

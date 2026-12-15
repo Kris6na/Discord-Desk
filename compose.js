@@ -40,6 +40,7 @@ import {
   RADIUS,
   FONT,
   SIZE,
+  CharCountdown,
   BTN_MEDIUM,
   BTN_SMALL,
   showAlert,
@@ -1376,19 +1377,19 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     const def = getDefaultSender(cfg);
     const botItems = bots.map((b) => ({
       id: `bot:${b.id}`,
-      group: 'Bots',
       icon: 'cpu',
       avatarUrl: b.avatarUrl || '',
       name: b.name || b.discordName || 'Bot',
+      kindBadge: 'Bot',
       badge: def?.kind === 'bot' && def.id === b.id ? 'Default' : '',
       subtitle: b.discordName ? `@${b.discordName}` : 'Discord Bot',
     }));
     const hookItems = hooks.map((h) => ({
       id: `webhook:${h.id}`,
-      group: 'Webhooks',
       icon: 'link',
       avatarUrl: h.avatarUrl || '',
       name: h.name || h.discordName || 'Webhook',
+      kindBadge: 'Webhook',
       badge: def?.kind === 'webhook' && def.id === h.id ? 'Default' : '',
       subtitle: h.channelId
         ? channelDisplay(list, h.channelId)
@@ -2347,74 +2348,105 @@ export function Compose({ navigation, route }) {
                   </Pressable>
 
                   {isWebhookSender && !editing ? (
-                    <View style={{ marginTop: 8 }}>
+                    <View
+                      style={{
+                        marginTop: 8,
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor:
+                          hookOverridesOpen ||
+                          (f.username || '').trim() ||
+                          (f.avatar || '').trim()
+                            ? colors.accentBorder
+                            : colors.border,
+                        borderRadius: hookOverridesOpen ? RADIUS.card : RADIUS.pill,
+                        overflow: 'hidden',
+                      }}
+                    >
                       <Pressable
                         onPress={() => {
                           easeLayout();
                           setHookOverridesOpen((v) => !v);
                         }}
-                        style={{
-                          height: BTN_SMALL,
+                        style={({ pressed }) => ({
+                          height: BTN_MEDIUM,
                           flexDirection: 'row',
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           paddingHorizontal: 14,
-                          borderRadius: RADIUS.pill,
-                          borderWidth: 1,
-                          borderColor:
-                            hookOverridesOpen ||
-                            (f.username || '').trim() ||
-                            (f.avatar || '').trim()
-                              ? colors.accentBorder
-                              : colors.border,
-                          backgroundColor:
-                            hookOverridesOpen ||
-                            (f.username || '').trim() ||
-                            (f.avatar || '').trim()
-                              ? colors.accentSoft
-                              : colors.card,
-                        }}
+                          backgroundColor: pressed ? colors.cardAlt : 'transparent',
+                        })}
                       >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                          <Feather name="sliders" size={13} color={colors.accent} />
-                          <Text style={styles.smallMedium}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                          <Feather
+                            name="sliders"
+                            size={15}
+                            color={
+                              hookOverridesOpen ||
+                              (f.username || '').trim() ||
+                              (f.avatar || '').trim()
+                                ? colors.accent
+                                : colors.muted
+                            }
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.medium,
+                              {
+                                color:
+                                  (f.username || '').trim() || (f.avatar || '').trim()
+                                    ? colors.accent
+                                    : colors.text,
+                              },
+                            ]}
+                          >
                             {(f.username || '').trim()
                               ? `Posting as "${f.username.trim()}"`
                               : 'Customize webhook name & avatar'}
                           </Text>
                         </View>
                         <Feather
-                          name={hookOverridesOpen ? 'chevron-up' : 'chevron-down'}
-                          size={14}
-                          color={colors.muted}
+                          name={hookOverridesOpen ? 'minus' : 'plus'}
+                          size={15}
+                          color={
+                            hookOverridesOpen ||
+                            (f.username || '').trim() ||
+                            (f.avatar || '').trim()
+                              ? colors.accent
+                              : colors.muted
+                          }
                         />
                       </Pressable>
 
                       {hookOverridesOpen ? (
-                        <View style={[styles.card, { marginTop: 8, marginBottom: 0 }]}>
-                          <Field
-                            label="Webhook username (optional)"
-                            value={f.username || ''}
-                            onChangeText={(v) => setF((old) => ({ ...old, username: v }))}
-                            maxLength={80}
-                            placeholder={
-                              activeHook?.discordName ||
-                              activeHook?.name ||
-                              'Default webhook name'
-                            }
-                          />
-                          <Field
-                            label="Webhook avatar URL (optional)"
-                            value={f.avatar || ''}
-                            onChangeText={(v) => setF((old) => ({ ...old, avatar: v }))}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            placeholder={
-                              activeHook?.avatarUrl
-                                ? 'Using webhook Discord avatar'
-                                : 'https://...'
-                            }
-                          />
+                        <View>
+                          <View style={styles.divider} />
+                          <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 }}>
+                            <Field
+                              label="Webhook username (optional)"
+                              value={f.username || ''}
+                              onChangeText={(v) => setF((old) => ({ ...old, username: v }))}
+                              maxLength={80}
+                              placeholder={
+                                activeHook?.discordName ||
+                                activeHook?.name ||
+                                'Default webhook name'
+                              }
+                            />
+                            <Field
+                              label="Webhook avatar URL (optional)"
+                              value={f.avatar || ''}
+                              onChangeText={(v) => setF((old) => ({ ...old, avatar: v }))}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              placeholder={
+                                activeHook?.avatarUrl
+                                  ? 'Using webhook Discord avatar'
+                                  : 'https://...'
+                              }
+                            />
+                          </View>
                         </View>
                       ) : null}
                     </View>
@@ -2490,17 +2522,14 @@ export function Compose({ navigation, route }) {
                         <Text style={[styles.smallMedium, { color: colors.muted }]}>
                           {type === 'Embed' ? 'Message Content' : 'Message'}
                         </Text>
-                        <Text
-                          style={[
-                            styles.smallMedium,
-                            { color: overCharLimit ? colors.dangerText : colors.muted },
-                          ]}
-                        >
-                          {fmtNum(mainText.length)} / {fmtNum(maxLimit)}
-                          {splitting
-                            ? ` · ${parts.length} ${parts.length === 1 ? 'part' : 'parts'}`
-                            : ''}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          {splitting && parts.length > 1 ? (
+                            <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                              {parts.length} parts
+                            </Text>
+                          ) : null}
+                          <CharCountdown length={mainText.length} limit={maxLimit} />
+                        </View>
                       </View>
 
                       <SuggestTextInput
