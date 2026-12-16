@@ -76,6 +76,13 @@ const MONTHS = {
   dec: 11, december: 11,
 };
 
+function makeStrictDate(y, mo, day, now) {
+  if (mo < 0 || mo > 11 || day < 1 || day > 31) return null;
+  const d = new Date(y, mo, day, now.getHours(), now.getMinutes(), 0, 0);
+  if (d.getFullYear() !== y || d.getMonth() !== mo || d.getDate() !== day) return null;
+  return d;
+}
+
 function applyClock(baseDate, hourRaw, minRaw, secRaw, ampmRaw) {
   let h = Number(hourRaw);
   const m = minRaw !== undefined ? Number(minRaw) : 0;
@@ -138,8 +145,8 @@ function tryParseDateTime(str, now) {
     const y = Number(iso[1]);
     const mo = Number(iso[2]) - 1;
     const day = Number(iso[3]);
-    if (mo < 0 || mo > 11 || day < 1 || day > 31) return null;
-    const base = new Date(y, mo, day, now.getHours(), now.getMinutes(), 0, 0);
+    const base = makeStrictDate(y, mo, day, now);
+    if (!base) return null;
     if (iso[4] !== undefined) {
       return applyClock(base, iso[4], iso[5], iso[6], iso[7]);
     }
@@ -154,8 +161,8 @@ function tryParseDateTime(str, now) {
     const mo = Number(us[1]) - 1;
     const day = Number(us[2]);
     const y = Number(us[3]);
-    if (mo < 0 || mo > 11 || day < 1 || day > 31) return null;
-    const base = new Date(y, mo, day, now.getHours(), now.getMinutes(), 0, 0);
+    const base = makeStrictDate(y, mo, day, now);
+    if (!base) return null;
     if (us[4] !== undefined) {
       return applyClock(base, us[4], us[5], us[6], us[7]);
     }
@@ -170,8 +177,8 @@ function tryParseDateTime(str, now) {
     const mo = MONTHS[mon[1].toLowerCase()];
     const day = Number(mon[2]);
     const y = mon[3] ? Number(mon[3]) : now.getFullYear();
-    if (day < 1 || day > 31) return null;
-    const base = new Date(y, mo, day, now.getHours(), now.getMinutes(), 0, 0);
+    const base = makeStrictDate(y, mo, day, now);
+    if (!base) return null;
     if (mon[4] !== undefined) {
       return applyClock(base, mon[4], mon[5], mon[6], mon[7]);
     }

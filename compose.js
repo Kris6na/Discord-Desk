@@ -1483,10 +1483,13 @@ export function Compose({ navigation, route }) {
     const selStart = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
     const selEnd = Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart));
     const selected = shown.slice(selStart, selEnd);
-    const wrapped = selected
-      ? `${prefix}${selected}${suffix}`
-      : `${prefix}${placeholder}${suffix}`;
+    const innerText = selected || placeholder;
+    const wrapped = `${prefix}${innerText}${suffix}`;
     const nextShown = `${shown.slice(0, selStart)}${wrapped}${shown.slice(selEnd)}`;
+    selectionRef.current = {
+      start: selStart + prefix.length,
+      end: selStart + prefix.length + innerText.length,
+    };
     setMainText(toRaw(nextShown, map));
     msgInputRef.current?.focus();
   };
@@ -1497,9 +1500,15 @@ export function Compose({ navigation, route }) {
     const selStart = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
     const selEnd = Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart));
     const selected = shown.slice(selStart, selEnd);
+    const innerText = selected || placeholder;
     const needsNewline = selStart > 0 && shown[selStart - 1] !== '\n';
-    const inserted = `${needsNewline ? '\n' : ''}${prefix}${selected || placeholder}`;
+    const lead = `${needsNewline ? '\n' : ''}${prefix}`;
+    const inserted = `${lead}${innerText}`;
     const nextShown = `${shown.slice(0, selStart)}${inserted}${shown.slice(selEnd)}`;
+    selectionRef.current = {
+      start: selStart + lead.length,
+      end: selStart + lead.length + innerText.length,
+    };
     setMainText(toRaw(nextShown, map));
     msgInputRef.current?.focus();
   };

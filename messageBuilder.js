@@ -590,6 +590,9 @@ export function check(m, files = []) {
       ) {
         return at + 'it is empty.';
       }
+      if (e.fields.length > 25) {
+        return at + 'over 25 fields.';
+      }
       if (
         e.fields.some(
           (x) =>

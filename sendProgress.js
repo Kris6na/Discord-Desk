@@ -121,6 +121,21 @@ async function appendSentHistory(entries) {
   } catch {}
 }
 
+async function removeSentHistoryForThread(threadId) {
+  if (!threadId) return;
+  try {
+    const raw = await Cache.getItem(SENT_HISTORY_KEY);
+    const prev = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(prev) || !prev.length) return;
+    const next = prev.filter(
+      (x) => x && x.threadId !== threadId && x.channel !== threadId
+    );
+    if (next.length !== prev.length) {
+      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
+    }
+  } catch {}
+}
+
 export function useSendProgress({ onSuccess }) {
   const [visible, setVisible] = useState(false);
   const [status, setStatus] = useState('idle'); // idle | running | done | failed | cancelled
@@ -441,6 +456,7 @@ export function useSendProgress({ onSuccess }) {
     addLog('Cleaning up thread...');
     try {
       await discord(job.activeToken, `/channels/${createdThreadId}`, undefined, 'DELETE');
+      await removeSentHistoryForThread(createdThreadId);
       markLastLogOk();
       addLog('Thread deleted.', 'ok');
       stateRef.current.createdThreadId = '';

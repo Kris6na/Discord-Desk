@@ -134,44 +134,40 @@ function GradientSlider({ label, valueLabel, value, min, max, stops, onChange })
   const trackWidthRef = useRef(1);
   const trackXRef = useRef(0);
   const trackRef = useRef(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
-  const clampRatio = (pageX) => {
-    const w = Math.max(1, trackWidthRef.current);
-    const rel = Math.max(0, Math.min(w, pageX - trackXRef.current));
-    return rel / w;
-  };
+  const panResponder = useMemo(() => {
+    const emitFromPageX = (pageX) => {
+      const w = Math.max(1, trackWidthRef.current);
+      const rel = Math.max(0, Math.min(w, pageX - trackXRef.current));
+      const ratio = rel / w;
+      const next = Math.round(min + ratio * (max - min));
+      onChangeRef.current?.(next);
+    };
 
-  const emitFromPageX = (pageX) => {
-    const ratio = clampRatio(pageX);
-    const next = Math.round(min + ratio * (max - min));
-    onChange(next);
-  };
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
-        onMoveShouldSetPanResponder: () => true,
-        onPanResponderGrant: (e) => {
-          const pageX = e.nativeEvent.pageX;
-          if (trackRef.current && trackRef.current.measureInWindow) {
-            trackRef.current.measureInWindow((x, _y, width) => {
-              if (width > 0) {
-                trackXRef.current = x;
-                trackWidthRef.current = width;
-              }
-              emitFromPageX(pageX);
-            });
-          } else {
+    return PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (e) => {
+        const pageX = e.nativeEvent.pageX;
+        if (trackRef.current && trackRef.current.measureInWindow) {
+          trackRef.current.measureInWindow((x, _y, width) => {
+            if (width > 0) {
+              trackXRef.current = x;
+              trackWidthRef.current = width;
+            }
             emitFromPageX(pageX);
-          }
-        },
-        onPanResponderMove: (e) => {
-          emitFromPageX(e.nativeEvent.pageX);
-        },
-      }),
-    [min, max, onChange]
-  );
+          });
+        } else {
+          emitFromPageX(pageX);
+        }
+      },
+      onPanResponderMove: (e) => {
+        emitFromPageX(e.nativeEvent.pageX);
+      },
+    });
+  }, [min, max]);
 
   const pct = ((value - min) / Math.max(1, max - min)) * 100;
 
@@ -272,9 +268,11 @@ export function ColorPickerModal({ visible, value, onSelect, onClose }) {
   };
 
   const updateHsl = (patch) => {
-    const next = { ...hsl, ...patch };
-    setHsl(next);
-    setDraft(hslToHex(next.h, next.s, next.l));
+    setHsl((prev) => {
+      const next = { ...prev, ...patch };
+      setDraft(hslToHex(next.h, next.s, next.l));
+      return next;
+    });
   };
 
   const satStops = useMemo(

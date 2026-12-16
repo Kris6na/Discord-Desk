@@ -57,9 +57,12 @@ async function call(url, opts) {
 
 function makeRequest(body, files) {
   if (!files || !files.length) {
+    if (body === undefined) {
+      return { headers: {}, body: undefined };
+    }
     return {
       headers: { 'Content-Type': 'application/json' },
-      body: body && JSON.stringify(body),
+      body: JSON.stringify(body),
     };
   }
   const form = new FormData();
@@ -305,13 +308,19 @@ export async function verifyWebhookUrl(url) {
 }
 
 export async function webhook(url, { id, body, method, threadId, files }) {
+  const m = (method || 'POST').toUpperCase();
   const path = id ? `${url}/messages/${id}` : url;
-  const query = `wait=true&with_components=true${
-    threadId ? `&thread_id=${encodeURIComponent(threadId)}` : ''
-  }`;
+  const params = [];
+  if (m === 'POST' || m === 'PATCH') {
+    params.push('wait=true', 'with_components=true');
+  }
+  if (threadId) {
+    params.push(`thread_id=${encodeURIComponent(threadId)}`);
+  }
+  const fullUrl = params.length ? `${path}?${params.join('&')}` : path;
   const req = makeRequest(body, files);
-  const text = await call(`${path}?${query}`, {
-    method: method || 'POST',
+  const text = await call(fullUrl, {
+    method: m,
     headers: req.headers,
     body: req.body,
   });

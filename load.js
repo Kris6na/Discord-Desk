@@ -6,10 +6,10 @@ const no = () => {
 };
 
 const line = (b) => {
-  if (b.style !== 5) no();
+  if (!b || b.style !== 5) no();
   const e = b.emoji;
   const emoji = e ? (e.id ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : e.name) : '';
-  return [b.label || '', b.url, emoji].map(escapeButtonPart).join(' | ');
+  return [b.label || '', b.url || '', emoji].map(escapeButtonPart).join(' | ');
 };
 
 // Image descriptions and spoilers, keyed by URL so they follow the image
@@ -29,6 +29,7 @@ const mediaMeta = (items) => {
 const disabledLinks = (buttons) => buttons.filter((b) => b?.disabled).map((b) => b.url);
 
 function block(p, i) {
+  if (!p || typeof p !== 'object') no();
   const id = `${Date.now()}-${i}-${Math.random()}`;
   if (p.type === 17) {
     return {
@@ -39,19 +40,20 @@ function block(p, i) {
       blocks: (p.components || []).map(block),
     };
   }
-  if (p.type === 10) return { id, kind: 'Text', text: p.content };
+  if (p.type === 10) return { id, kind: 'Text', text: p.content || '' };
   if (p.type === 14) return { id, kind: 'Separator', line: p.divider !== false, large: p.spacing === 2 };
   if (p.type === 12) {
-    const items = p.items || [];
+    const items = Array.isArray(p.items) ? p.items : [];
+    const urls = items.map((x) => x?.media?.url).filter(Boolean);
     return {
       id,
       kind: 'Gallery',
-      images: items.map((x) => x.media.url).join('\n'),
+      images: urls.join('\n'),
       mediaMeta: mediaMeta(items),
     };
   }
   if (p.type === 1) {
-    const buttons = p.components || [];
+    const buttons = Array.isArray(p.components) ? p.components : [];
     return {
       id,
       kind: 'Buttons',
@@ -69,7 +71,7 @@ function block(p, i) {
     return {
       id,
       kind: 'Text',
-      text: (p.components || []).map((x) => x.content).join('\n'),
+      text: (p.components || []).map((x) => x?.content || '').join('\n'),
       ...sideProps,
     };
   }

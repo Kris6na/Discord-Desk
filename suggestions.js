@@ -109,7 +109,15 @@ function parseModalDateTime(dateStr, timeStr) {
     return null;
   }
   const dt = new Date(y, mo, day, h, m, sec, 0);
-  return isNaN(dt.getTime()) ? null : dt;
+  if (
+    isNaN(dt.getTime()) ||
+    dt.getFullYear() !== y ||
+    dt.getMonth() !== mo ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return dt;
 }
 
 export function SuggestionsProvider({
@@ -735,9 +743,9 @@ export function SuggestionsPopup({ onTouch }) {
         })
       );
     measure();
-    const timer = setInterval(measure, 50);
+    const timer = setInterval(measure, 200);
     return () => clearInterval(timer);
-  }, [visible, node]);
+  }, [visible, node, active?.cursor]);
 
   const flat = StyleSheet.flatten(active?.style) || {};
   const before = visible ? (active.value || '').slice(0, active.cursor) + '|' : '';

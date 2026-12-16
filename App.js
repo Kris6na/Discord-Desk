@@ -144,7 +144,7 @@ function resolveTokenForItem(cfg, item) {
   const bots = getBots(cfg);
   if (item?.botId) {
     const hit = bots.find((b) => b.id === item.botId);
-    if (hit?.token) return hit.token;
+    return hit?.token || '';
   }
   return bots[0]?.token || (cfg?.token || '').trim();
 }
@@ -704,7 +704,12 @@ export default function App() {
     }
     const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showAlert(
+        item.botId ? 'Bot missing' : 'Bot Token Required',
+        item.botId
+          ? 'The bot that sent this message is no longer saved in Credentials, so this message cannot be loaded.'
+          : 'Add a bot token in Credentials first.'
+      );
       return;
     }
     setLoadingHistoryId(item.id);
@@ -803,7 +808,12 @@ export default function App() {
     }
     const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showAlert(
+        item.botId ? 'Bot missing' : 'Bot Token Required',
+        item.botId
+          ? 'The bot that sent this message is no longer saved in Credentials, so this message cannot be deleted on Discord.'
+          : 'Add a bot token in Credentials first.'
+      );
       return;
     }
     showAlert(
