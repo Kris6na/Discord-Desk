@@ -667,8 +667,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     [files, f.spoilerImages]
   );
 
-  const plainSplitEnabled = cfg.split?.enabled !== false;
-  const splitting = (type === 'Plain' ? plainSplitEnabled && splitEnabled : splitEnabled) && !editing;
+  const autoSplitSetting = cfg.split?.enabled !== false;
+  const splitting = autoSplitSetting && splitEnabled && !editing;
 
   const splitOpts = useMemo(
     () => ({
