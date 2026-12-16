@@ -136,6 +136,16 @@ function defaultFormFromCfg(cfg) {
   };
 }
 
+// The server a bot opens on, and that server's saved default channel
+function defaultTargetFor(bot, serverId) {
+  const list = Array.isArray(bot?.servers) ? bot.servers : [];
+  const srv =
+    list.find((x) => x.id === serverId) ||
+    list.find((x) => x.id === bot?.defaultServerId) ||
+    list[0];
+  return { guildId: srv?.id || '', channel: srv?.defaultChannelId || '' };
+}
+
 function hasEmbedContent(form) {
   return (form?.embeds || []).some(
     (e) =>
@@ -417,9 +427,10 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
     if (!guildId) {
       setGuildId(preferredServerId);
+      if (!channel) setChannel(defaultTargetFor(activeBot, preferredServerId).channel);
     } else if (!servers.some((srv) => srv.id === guildId)) {
       setGuildId(preferredServerId);
-      setChannel('');
+      setChannel(defaultTargetFor(activeBot, preferredServerId).channel);
     }
   }, [ready, editing, senderKind, activeBot, servers, guildId, channel]);
 
@@ -477,6 +488,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           setSenderKind('bot');
           setBotId(bt?.id || '');
           setHookId('');
+          const target = defaultTargetFor(bt);
+          setGuildId(target.guildId);
+          setChannel(target.channel);
         }
       } else if (initialLoad.kind === 'saved') {
         const item = initialLoad.item;
@@ -878,8 +892,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       setBotId(found.id);
       setHookId('');
       setHookOverridesOpen(false);
-      setGuildId('');
-      setChannel('');
+      const target = defaultTargetFor(found);
+      setGuildId(target.guildId);
+      setChannel(target.channel);
       setF((old) => ({ ...old, threadId: '', threadName: '' }));
       return;
     }
@@ -1677,7 +1692,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
-            setChannel('');
+            setChannel(senderKind === 'bot' ? defaultTargetFor(activeBot, id).channel : '');
             setF((old) => ({ ...old, threadId: '', threadName: '' }));
           }
         }}
