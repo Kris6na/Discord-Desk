@@ -625,7 +625,7 @@ function LinkButtonsEditor({ label, value, onChange, emojis = [], max = 5 }) {
 
       {max > 1 && rows.length < max ? (
         <Button
-          medium
+          compact
           quiet
           icon="plus"
           title="Add Button"
@@ -794,7 +794,7 @@ function GalleryEditor({ value, onChange, imageFiles = [], showSelect = true, ma
 
       {rows.length < max ? (
         <Button
-          medium
+          compact
           quiet
           icon="plus"
           title="Add Image"
@@ -1022,6 +1022,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                   name="Field"
                   max={25}
                   adds={[['Field', {}]]}
+                  compact
                   addButtonLabel="Add new field"
                   addButtonIcon={null}
                   renderHeaderActions={(x, put) => (
@@ -1150,6 +1151,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], auto
         name="Block"
         max={autoSplit ? 80 : 40}
         adds={nested ? inner : outer}
+        compact={!!nested}
         addMenuTitle={nested ? 'Add Inside Container' : 'Add Component Block'}
         addButtonLabel={nested ? 'Add Inner Block' : 'Add Block'}
         renderHeaderActions={(x, put) =>

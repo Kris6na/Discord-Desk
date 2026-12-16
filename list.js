@@ -146,6 +146,7 @@ export default function List({
   addMenuTitle,
   addButtonLabel,
   addButtonIcon = 'plus',
+  compact = false,
   hideAdd = false,
 }) {
   const { colors, styles } = useTheme();
@@ -205,7 +206,8 @@ export default function List({
         useSheet ? (
           <View style={{ marginTop: items.length ? 10 : 0 }}>
             <Button
-              medium
+              compact={compact}
+              medium={!compact}
               quiet
               icon={addButtonIcon}
               title={addButtonLabel || `Add ${name}`}
@@ -215,7 +217,8 @@ export default function List({
         ) : adds.length === 1 ? (
           <View style={{ marginTop: items.length ? 10 : 0 }}>
             <Button
-              medium
+              compact={compact}
+              medium={!compact}
               quiet
               icon={addButtonIcon}
               title={addButtonLabel || `Add ${adds[0][0]}`}
@@ -227,7 +230,8 @@ export default function List({
             {adds.map(([title, from]) => (
               <Button
                 key={title}
-                medium
+                compact={compact}
+                medium={!compact}
                 quiet
                 icon={addButtonIcon}
                 title={`Add ${title}`}

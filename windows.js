@@ -3,6 +3,7 @@ import { View, Text, Pressable, ScrollView, TextInput, Image, Dimensions } from 
 import { Feather } from '@expo/vector-icons';
 import {
   Button,
+  AvatarBadge,
   CenterModal,
   FocusScrollView,
   ScreenHeader,
@@ -273,10 +274,13 @@ function PickerOptionList({
                 }}
                 style={({ pressed }) => rowStyle(active, pressed, isFirstRow && !showGroup)}
               >
-                {validAvatar ? (
-                  <Image
-                    source={{ uri: item.avatarUrl }}
-                    style={{ width: 28, height: 28, borderRadius: 14 }}
+                {validAvatar || item.icon ? (
+                  <AvatarBadge
+                    uri={item.avatarUrl}
+                    fallback={item.name}
+                    icon={item.icon}
+                    size={28}
+                    accent={active}
                   />
                 ) : null}
                 <View style={{ flex: 1 }}>
