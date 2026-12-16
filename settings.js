@@ -63,8 +63,7 @@ function SettingChip({ label, active, onPress, icon = null }) {
 const MENTION_TYPE_OPTIONS = [
   { key: 'users', label: 'Users' },
   { key: 'roles', label: 'Roles' },
-  { key: 'everyone', label: '@everyone' },
-  { key: 'here', label: '@here' },
+  { key: 'everyone', label: '@everyone & @here' },
 ];
 
 const APPEARANCE_OPTIONS = [
@@ -322,11 +321,21 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
               <View style={rowStyle}>
                 <Text style={styles.medium}>{opt.label}</Text>
                 <Switch
-                  value={{ ...DEFAULT_MENTION_TYPES, ...d.mentionTypes }[opt.key]}
+                  value={
+                    opt.key === 'everyone'
+                      ? Boolean(
+                          d.mentionTypes?.everyone || d.mentionTypes?.here
+                        )
+                      : { ...DEFAULT_MENTION_TYPES, ...d.mentionTypes }[opt.key]
+                  }
                   onValueChange={(v) =>
                     persistUpdate((prev) => ({
                       ...prev,
-                      mentionTypes: { ...prev.mentionTypes, [opt.key]: v },
+                      mentionTypes: {
+                        ...prev.mentionTypes,
+                        [opt.key]: v,
+                        ...(opt.key === 'everyone' ? { here: v } : {}),
+                      },
                     }))
                   }
                   trackColor={{ false: colors.border, true: colors.accent }}

@@ -16,25 +16,6 @@ const allowedMentions = (mentions) => {
   };
 };
 
-// When only one of @everyone / @here is allowed, put an invisible space in the
-// other so Discord doesn't read it as a ping
-const separatePings = (value, mentions) => {
-  const t = { ...DEFAULT_MENTION_TYPES, ...(mentions || {}) };
-  const blocked = mentions && t.everyone !== t.here ? (t.everyone ? 'here' : 'everyone') : null;
-  const walk = (v) => {
-    if (typeof v === 'string') {
-      const clean = v.replace(/@\u200b(everyone|here)/g, '@$1');
-      return blocked ? clean.split('@' + blocked).join('@\u200b' + blocked) : clean;
-    }
-    if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === 'object') {
-      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
-    }
-    return v;
-  };
-  return walk(value);
-};
-
 export function parseMessageRef(raw) {
   const s = String(raw || '').trim();
   if (!s) return null;
@@ -346,7 +327,6 @@ function assignFilesToMessages(messages, files) {
 }
 
 export function buildMessage(type, f, mentions, files = [], emojis = []) {
-  f = separatePings(f, mentions);
   const replyRef = parseMessageRef(f.replyTo);
   const base = {
     allowed_mentions: allowedMentions(mentions),
@@ -382,7 +362,6 @@ export function buildMessages(
   splitOpts = DEFAULT_SPLIT,
   emojis = []
 ) {
-  f = separatePings(f, mentions);
   if (!splitOpts?.enabled) {
     return [{ message: buildMessage(type, f, mentions, files, emojis), files }];
   }

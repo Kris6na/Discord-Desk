@@ -45,7 +45,6 @@ export const DEFAULT_MENTION_TYPES = {
   users: true,
   roles: true,
   everyone: false,
-  here: false,
 };
 
 export const DEFAULT_DELIVERY_OPTIONS = {
