@@ -351,37 +351,41 @@ export function Credentials({ cfg, save, navigation }) {
       return;
     }
     setAddingHook(true);
-    let channelId = '';
-    let guildIdFound = '';
-    let avatarUrl = '';
-    let discordName = '';
     try {
-      const info = await verifyWebhookUrl(cleanUrl);
-      channelId = info?.channel_id || '';
-      guildIdFound = info?.guild_id || '';
-      avatarUrl = webhookAvatarUrl(info);
-      discordName = info?.name || '';
-    } catch {}
-    easeLayout();
-    const cur = dRef.current;
-    const newId = `${Date.now()}`;
-    const nextHooks = [
-      ...(cur.webhooks || []),
-      {
-        id: newId,
-        name: label,
-        url: cleanUrl,
-        channelId,
-        guildId: guildIdFound,
-        avatarUrl,
-        discordName,
-      },
-    ];
-    const nextDefault = cur.defaultSender || { kind: 'webhook', id: newId };
-    setHookName('');
-    setHookUrl('');
-    setAddHookOpen(false);
-    await persistHooksAndDefault(nextHooks, nextDefault);
+      let channelId = '';
+      let guildIdFound = '';
+      let avatarUrl = '';
+      let discordName = '';
+      try {
+        const info = await verifyWebhookUrl(cleanUrl);
+        channelId = info?.channel_id || '';
+        guildIdFound = info?.guild_id || '';
+        avatarUrl = webhookAvatarUrl(info);
+        discordName = info?.name || '';
+      } catch {}
+      easeLayout();
+      const cur = dRef.current;
+      const newId = `${Date.now()}`;
+      const nextHooks = [
+        ...(cur.webhooks || []),
+        {
+          id: newId,
+          name: label,
+          url: cleanUrl,
+          channelId,
+          guildId: guildIdFound,
+          avatarUrl,
+          discordName,
+        },
+      ];
+      const nextDefault = cur.defaultSender || { kind: 'webhook', id: newId };
+      setHookName('');
+      setHookUrl('');
+      setAddHookOpen(false);
+      await persistHooksAndDefault(nextHooks, nextDefault);
+    } finally {
+      setAddingHook(false);
+    }
   };
 
   const removeWebhook = (hookItem) => {

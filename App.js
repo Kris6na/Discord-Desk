@@ -44,8 +44,13 @@ import {
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
+const LEGACY_SECRETS_KEY = 'discord_desk_secrets';
 const STALE_SYNC_AGE_MS = 3 * 24 * 60 * 60 * 1000;
 const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
+const sanitizeSecretKey = (prefix, id) =>
+  `${prefix}${String(id || '').replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+const botSecretKey = (id) => sanitizeSecretKey('dd_bot_', id);
+const hookSecretKey = (id) => sanitizeSecretKey('dd_hook_', id);
 
 const Stack = createNativeStackNavigator();
 
@@ -527,16 +532,25 @@ export default function App() {
       webhook: '',
     };
 
+    const prevBots = Array.isArray(cfgRef.current?.bots) ? cfgRef.current.bots : [];
+    const prevHooks = Array.isArray(cfgRef.current?.webhooks) ? cfgRef.current.webhooks : [];
+    const nextBotIds = new Set(cleanBots.map((b) => b.id));
+    const nextHookIds = new Set(cleanHooks.map((h) => h.id));
+
+    const secretOps = [
+      ...cleanBots.map((b) => Store.setItemAsync(botSecretKey(b.id), b.token.trim())),
+      ...cleanHooks.map((h) => Store.setItemAsync(hookSecretKey(h.id), h.url.trim())),
+      ...prevBots
+        .filter((b) => b?.id && !nextBotIds.has(b.id))
+        .map((b) => Store.deleteItemAsync(botSecretKey(b.id)).catch(() => {})),
+      ...prevHooks
+        .filter((h) => h?.id && !nextHookIds.has(h.id))
+        .map((h) => Store.deleteItemAsync(hookSecretKey(h.id)).catch(() => {})),
+      Store.deleteItemAsync(LEGACY_SECRETS_KEY).catch(() => {}),
+    ];
+
     await Promise.all([
-      Store.setItemAsync(
-        'discord_desk_secrets',
-        JSON.stringify({
-          token: primaryToken,
-          botTokens,
-          webhook: primaryWebhook,
-          webhookUrls,
-        })
-      ),
+      ...secretOps,
       Cache.setItem('discord_desk_prefs', JSON.stringify(prefsToStore)),
     ]);
 
@@ -556,16 +570,42 @@ export default function App() {
     (async () => {
       try {
         const [secRaw, prefRaw] = await Promise.all([
-          Store.getItemAsync('discord_desk_secrets').catch(() => null),
+          Store.getItemAsync(LEGACY_SECRETS_KEY).catch(() => null),
           Cache.getItem('discord_desk_prefs').catch(() => null),
         ]);
-        const sec = secRaw ? JSON.parse(secRaw) : {};
+        const legacySec = secRaw ? JSON.parse(secRaw) : {};
         const pref = prefRaw ? JSON.parse(prefRaw) : {};
-        const merged = mergeCfg(sec, pref);
+
+        const botTokens =
+          legacySec.botTokens && typeof legacySec.botTokens === 'object'
+            ? { ...legacySec.botTokens }
+            : {};
+        const webhookUrls =
+          legacySec.webhookUrls && typeof legacySec.webhookUrls === 'object'
+            ? { ...legacySec.webhookUrls }
+            : {};
+
+        const prefBots = Array.isArray(pref.bots) ? pref.bots : [];
+        const prefHooks = Array.isArray(pref.webhooks) ? pref.webhooks : [];
+
+        await Promise.all([
+          ...prefBots.map(async (b) => {
+            if (!b?.id) return;
+            const tok = await Store.getItemAsync(botSecretKey(b.id)).catch(() => null);
+            if (tok) botTokens[b.id] = tok;
+          }),
+          ...prefHooks.map(async (h) => {
+            if (!h?.id) return;
+            const url = await Store.getItemAsync(hookSecretKey(h.id)).catch(() => null);
+            if (url) webhookUrls[h.id] = url;
+          }),
+        ]);
+
+        const merged = mergeCfg({ ...legacySec, botTokens, webhookUrls }, pref);
         const hadPlaintextHooks =
           Boolean((pref.webhook || '').trim()) ||
-          (Array.isArray(pref.webhooks) && pref.webhooks.some((h) => Boolean((h?.url || '').trim())));
-        if (hadPlaintextHooks) {
+          prefHooks.some((h) => Boolean((h?.url || '').trim()));
+        if (hadPlaintextHooks || Boolean(secRaw)) {
           await saveCfg(merged, { silent: true });
         } else {
           setCfg(merged);

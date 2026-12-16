@@ -220,9 +220,13 @@ export function ComposeProvider({ cfg, children }) {
     [cfg.deliveryOptions]
   );
 
+  const existingAttachmentCount =
+    type === 'Components' ? 0 : editing?.attachments?.length || 0;
+
   const attachments = useAttachments({
     compressPhotos,
     spoilerImages: f.spoilerImages,
+    existingCount: existingAttachmentCount,
   });
   const { files, effectiveFiles, resetAttachments } = attachments;
 
@@ -703,11 +707,19 @@ export function ComposeProvider({ cfg, children }) {
       easeLayout();
       if (nextType === 'Plain') {
         setType('Plain');
-        setF((old) => ({ ...old, embeds: [], blocks: [] }));
+        setF((old) => ({
+          ...old,
+          body: type === 'Embed' ? old.above || old.body || '' : old.body || '',
+          above: type === 'Embed' ? '' : old.above || '',
+          embeds: [],
+          blocks: [],
+        }));
       } else if (nextType === 'Embed') {
         setType('Embed');
         setF((old) => ({
           ...old,
+          above: type === 'Plain' ? old.body || old.above || '' : old.above || '',
+          body: type === 'Plain' ? '' : old.body || '',
           blocks: [],
           embeds: old.embeds && old.embeds.length ? old.embeds : [{ id: `${Date.now()}` }],
         }));
@@ -1174,7 +1186,7 @@ export function ComposeProvider({ cfg, children }) {
 
       <AttachSheetModal
         visible={attachments.attachSheetOpen}
-        count={files.length}
+        count={files.length + existingAttachmentCount}
         onPickPhotos={attachments.pickPhotos}
         onPickFiles={attachments.pickFiles}
         onClose={() => attachments.setAttachSheetOpen(false)}

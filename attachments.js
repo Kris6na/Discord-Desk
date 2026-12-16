@@ -43,7 +43,11 @@ export function dedupeAttachmentName(cleanName, usedNames) {
   return candidate;
 }
 
-export function useAttachments({ compressPhotos = true, spoilerImages = false }) {
+export function useAttachments({
+  compressPhotos = true,
+  spoilerImages = false,
+  existingCount = 0,
+}) {
   const [files, setFiles] = useState([]);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
@@ -52,7 +56,7 @@ export function useAttachments({ compressPhotos = true, spoilerImages = false })
     () =>
       files.map((file) => {
         const cleanBase = sanitizeAttachmentName(file.name, 'file');
-        const isSpoiler = !!(file.spoiler || spoilerImages) && file.isImage;
+        const isSpoiler = !!file.spoiler || (!!spoilerImages && file.isImage);
         if (isSpoiler) {
           const name = cleanBase.startsWith('SPOILER_')
             ? cleanBase
@@ -70,8 +74,14 @@ export function useAttachments({ compressPhotos = true, spoilerImages = false })
     setAttachSheetOpen(false);
   };
 
+  const maxNewFiles = Math.max(0, 10 - existingCount);
+
   const pickPhotos = async () => {
     setAttachSheetOpen(false);
+    if (files.length + existingCount >= 10) {
+      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
+      return;
+    }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       showAlert('Permission Required', 'Allow photo library access to attach images.');
@@ -79,7 +89,7 @@ export function useAttachments({ compressPhotos = true, spoilerImages = false })
     }
     const res = await ImagePicker.launchImageLibraryAsync({
       allowsMultipleSelection: true,
-      selectionLimit: Math.max(1, 10 - files.length),
+      selectionLimit: Math.max(1, 10 - existingCount - files.length),
       quality: compressPhotos ? 0.78 : 1,
     });
     if (res.canceled || !res.assets) return;
@@ -100,14 +110,14 @@ export function useAttachments({ compressPhotos = true, spoilerImages = false })
           spoiler: false,
         };
       });
-      return [...prev, ...next].slice(0, 10);
+      return [...prev, ...next].slice(0, maxNewFiles);
     });
     setAttachmentsOpen(true);
   };
 
   const pickFiles = async () => {
     setAttachSheetOpen(false);
-    if (files.length >= 10) {
+    if (files.length + existingCount >= 10) {
       showAlert('Attachment limit', 'You can attach up to 10 files per message.');
       return;
     }
@@ -127,13 +137,13 @@ export function useAttachments({ compressPhotos = true, spoilerImages = false })
           spoiler: false,
         };
       });
-      return [...prev, ...next].slice(0, 10);
+      return [...prev, ...next].slice(0, maxNewFiles);
     });
     setAttachmentsOpen(true);
   };
 
   const pasteFromClipboard = async () => {
-    if (files.length >= 10) {
+    if (files.length + existingCount >= 10) {
       showAlert('Attachment limit', 'You can attach up to 10 files per message.');
       return;
     }
@@ -166,7 +176,7 @@ export function useAttachments({ compressPhotos = true, spoilerImages = false })
           isImage: true,
           spoiler: false,
         };
-        return [...prev, item].slice(0, 10);
+        return [...prev, item].slice(0, maxNewFiles);
       });
       setAttachmentsOpen(true);
     } catch (e) {
@@ -249,6 +259,7 @@ export function AttachmentsCard({
   onRemoveDiscordAttachment,
 }) {
   const { colors, styles } = useTheme();
+  const totalCount = files.length + onDiscord.length;
   return (
     <View
       style={{
@@ -256,7 +267,7 @@ export function AttachmentsCard({
         backgroundColor: colors.card,
         borderWidth: 1,
         borderColor:
-          files.length > 0 || open ? colors.accentBorder : colors.border,
+          totalCount > 0 || open ? colors.accentBorder : colors.border,
         borderRadius: open ? RADIUS.card : RADIUS.pill,
         overflow: 'hidden',
       }}
@@ -279,15 +290,15 @@ export function AttachmentsCard({
           numberOfLines={1}
           style={[
             styles.medium,
-            { color: files.length > 0 ? colors.accent : colors.text },
+            { color: totalCount > 0 ? colors.accent : colors.text },
           ]}
         >
-          Attachments ({files.length + onDiscord.length}/10)
+          Attachments ({totalCount}/10)
         </Text>
         <Feather
           name={open ? 'minus' : 'plus'}
           size={15}
-          color={open || files.length > 0 ? colors.accent : colors.muted}
+          color={open || totalCount > 0 ? colors.accent : colors.muted}
         />
       </Pressable>
 
@@ -356,7 +367,7 @@ export function AttachmentsCard({
                   compact
                   quiet
                   title="Add Files"
-                  disabled={files.length >= 10}
+                  disabled={totalCount >= 10}
                   onPress={onOpenSheet}
                 />
               </View>
@@ -365,7 +376,7 @@ export function AttachmentsCard({
                   compact
                   quiet
                   title="Paste Image"
-                  disabled={files.length >= 10}
+                  disabled={totalCount >= 10}
                   onPress={onPasteImage}
                 />
               </View>
