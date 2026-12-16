@@ -771,7 +771,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const selectedChObj = useMemo(() => list.find((x) => x.id === channel) || null, [list, channel]);
   const isForumChannel = selectedChObj?.type === 15;
   const canReply =
-    senderKind === 'bot' && !editing && !attachThreadOpen && !(f.threadName || '').trim();
+    senderKind === 'bot' && !editing && !(f.threadName || '').trim();
   const canAttachThread =
     senderKind === 'bot' &&
     !editing &&
@@ -811,12 +811,12 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   );
 
   const buildPartsFromSaved = useCallback(
-    (savedItem) => {
+    (savedItem, { replyTo = '' } = {}) => {
       if (!savedItem) return [];
       const savedForm = {
         ...defaultFormFromCfg(cfg),
         ...(savedItem.f || {}),
-        replyTo: '',
+        replyTo,
       };
       const savedMentionArg = savedItem.mentions
         ? cfg.mentionTypes || DEFAULT_MENTION_TYPES
@@ -840,8 +840,11 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   );
 
   const attachParentParts = useMemo(
-    () => buildPartsFromSaved(selectedAttachParentSaved),
-    [buildPartsFromSaved, selectedAttachParentSaved]
+    () =>
+      buildPartsFromSaved(selectedAttachParentSaved, {
+        replyTo: canReply && replyOpen ? f.replyTo || '' : '',
+      }),
+    [buildPartsFromSaved, selectedAttachParentSaved, canReply, replyOpen, f.replyTo]
   );
 
   const selectedAttachSaved = useMemo(
@@ -935,9 +938,19 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       const found = hooks.find((h) => h.id === rawId);
       if (!found) return;
       easeLayout();
+      if (replyOpen || attachThreadOpen) {
+        setReplyOpen(false);
+        setAttachThreadOpen(false);
+        setAttachThreadName('');
+        setAttachParentLink('');
+        setAttachParentSentId('');
+        setAttachParentSavedId('');
+        setAttachThreadSavedId('');
+        showToast('Options Cleared', 'Reply and Attach Thread are only available for bots.', 'info');
+      }
       setSenderKind('webhook');
       setHookId(found.id);
-      setF((old) => ({ ...old, threadId: '', threadName: '' }));
+      setF((old) => ({ ...old, threadId: '', threadName: '', replyTo: '' }));
       if (found.channelId) {
         setChannel(found.channelId);
         const hit = list.find((x) => x.id === found.channelId);
@@ -1148,7 +1161,11 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       : '';
 
   const attachParentErr = attachThreadOpen
-    ? selectedAttachParentSaved
+    ? replyOpen
+      ? selectedAttachParentSaved
+        ? checkParts(attachParentParts)
+        : 'Select a Saved Message as parent while Reply mode is active.'
+      : selectedAttachParentSaved
       ? checkParts(attachParentParts)
       : selectedAttachParentSent
       ? ''
@@ -1168,7 +1185,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
   const partsErr = checkParts(parts);
   const validationErr = attachThreadOpen
-    ? attachThreadErr
+    ? replyErr || attachThreadErr
     : replyErr ||
       (keptAttachments.length + effectiveFiles.length > 10
         ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
@@ -2000,6 +2017,7 @@ export function Compose({ navigation, route }) {
     setAttachParentLink,
     attachParentLinkParsed,
     attachParentLinkValid,
+    attachParentSentId,
     setAttachParentSentId,
     setAttachParentSavedId,
     selectedAttachParentSent,
@@ -2828,9 +2846,37 @@ export function Compose({ navigation, route }) {
 
                     {/* 1. Parent Message */}
                     <Text style={[styles.smallMedium, { color: colors.muted, marginBottom: 6 }]}>
-                      Parent message
+                      {replyOpen ? 'Parent message (Saved Messages only)' : 'Parent message'}
                     </Text>
-                    {selectedAttachParentSent || selectedAttachParentSaved ? (
+                    {replyOpen && !selectedAttachParentSaved ? (
+                      <View style={{ marginBottom: 12 }}>
+                        <Pressable
+                          onPress={() => {
+                            Keyboard.dismiss();
+                            refreshSavedPickerList();
+                            setSavedPickerTarget('parent');
+                          }}
+                          style={({ pressed }) => ({
+                            minHeight: BTN_MEDIUM,
+                            borderRadius: RADIUS.field,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                            backgroundColor: pressed ? colors.hoverFill : colors.bg,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                          })}
+                        >
+                          <Text numberOfLines={1} style={[styles.medium, { color: colors.muted, flex: 1 }]}>
+                            Select from Saved Messages...
+                          </Text>
+                          <Feather name="chevron-down" size={15} color={colors.muted} />
+                        </Pressable>
+                      </View>
+                    ) : selectedAttachParentSent || selectedAttachParentSaved ? (
                       <View style={{ marginBottom: 12 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                           <Pressable
@@ -3325,7 +3371,7 @@ export function Compose({ navigation, route }) {
           title="Advanced Options"
           onClose={() => setComposeMenuOpen(false)}
           actions={[
-            senderKind === 'bot' && !editing && !(f.threadName || '').trim()
+            canReply
               ? {
                   key: 'toggle-reply',
                   icon: 'corner-up-left',
@@ -3337,13 +3383,27 @@ export function Compose({ navigation, route }) {
                       setF((old) => ({ ...old, replyTo: '' }));
                       setReplyOpen(false);
                     } else {
-                      setAttachThreadOpen(false);
-                      setAttachThreadName('');
-                      setAttachParentLink('');
-                      setAttachParentSentId('');
-                      setAttachParentSavedId('');
-                      setAttachThreadSavedId('');
                       refreshSentPickerList();
+                      if (attachThreadOpen) {
+                        const hadExistingParent = Boolean(
+                          attachParentSentId || attachParentLink.trim()
+                        );
+                        if (hadExistingParent) {
+                          setAttachParentSentId('');
+                          setAttachParentLink('');
+                          showToast(
+                            'Parent Cleared',
+                            'Only Saved Messages can be used as parent while Reply mode is active.',
+                            'info'
+                          );
+                        } else {
+                          showToast(
+                            'Saved Parent Only',
+                            'Parent message is restricted to Saved Messages while Reply mode is active.',
+                            'info'
+                          );
+                        }
+                      }
                       setReplyOpen(true);
                     }
                   },
@@ -3365,10 +3425,15 @@ export function Compose({ navigation, route }) {
                       setAttachThreadSavedId('');
                       setAttachThreadOpen(false);
                     } else {
-                      setReplyOpen(false);
-                      setF((old) => ({ ...old, replyTo: '' }));
                       refreshSavedPickerList();
                       refreshSentPickerList();
+                      if (replyOpen) {
+                        showToast(
+                          'Saved Parent Only',
+                          'Reply applies to the Saved parent message before attaching the thread.',
+                          'info'
+                        );
+                      }
                       setAttachThreadOpen(true);
                     }
                   },
