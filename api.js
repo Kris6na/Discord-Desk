@@ -21,6 +21,7 @@ export {
   buildMessages,
   check,
   checkParts,
+  parseMessageRef,
 } from './messageBuilder';
 
 function extractDiscordErrorDetail(obj) {
@@ -38,9 +39,27 @@ function extractDiscordErrorDetail(obj) {
   return '';
 }
 
-function sendWithProgress(url, opts, onProgress) {
+function makeAbortError() {
+  const err = new Error('Request cancelled.');
+  err.name = 'AbortError';
+  return err;
+}
+
+function sendWithProgress(url, opts, onProgress, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(makeAbortError());
+      return;
+    }
     const xhr = new XMLHttpRequest();
+    const cleanup = () => {
+      signal?.removeEventListener?.('abort', onAbort);
+    };
+    const onAbort = () => {
+      xhr.abort();
+    };
+    signal?.addEventListener?.('abort', onAbort);
+
     xhr.open(opts.method || 'GET', url);
     const headers = opts.headers || {};
     Object.entries(headers).forEach(([k, v]) => {
@@ -61,6 +80,7 @@ function sendWithProgress(url, opts, onProgress) {
       };
     }
     xhr.onload = () => {
+      cleanup();
       const status = xhr.status || 0;
       resolve({
         ok: status >= 200 && status < 300,
@@ -69,14 +89,34 @@ function sendWithProgress(url, opts, onProgress) {
         retryAfter: xhr.getResponseHeader('retry-after'),
       });
     };
-    xhr.onerror = () => reject(new Error('Network error'));
-    xhr.ontimeout = () => reject(new Error('Network timeout'));
-    xhr.onabort = () => reject(new Error('Request aborted'));
+    xhr.onerror = () => {
+      cleanup();
+      reject(new Error('Network error'));
+    };
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error('Network timeout'));
+    };
+    xhr.onabort = () => {
+      cleanup();
+      reject(makeAbortError());
+    };
     xhr.send(opts.body);
   });
 }
 
-async function call(url, opts, { onProgress, onRetry } = {}) {
+async function abortableSleep(ms, signal) {
+  let elapsed = 0;
+  while (elapsed < ms) {
+    if (signal?.aborted) throw makeAbortError();
+    const chunk = Math.min(100, ms - elapsed);
+    await sleep(chunk);
+    elapsed += chunk;
+  }
+  if (signal?.aborted) throw makeAbortError();
+}
+
+async function call(url, opts, { onProgress, onRetry, signal } = {}) {
   const useXhr =
     typeof onProgress === 'function' &&
     typeof XMLHttpRequest !== 'undefined' &&
@@ -84,25 +124,30 @@ async function call(url, opts, { onProgress, onRetry } = {}) {
     opts.body instanceof FormData;
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (signal?.aborted) throw makeAbortError();
     let status;
     let ok;
     let text;
     let retryHeader;
     try {
       if (useXhr) {
-        const res = await sendWithProgress(url, opts, onProgress);
+        const res = await sendWithProgress(url, opts, onProgress, signal);
         status = res.status;
         ok = res.ok;
         text = res.text;
         retryHeader = res.retryAfter;
       } else {
-        const res = await fetch(url, opts);
+        const fetchOpts = signal ? { ...opts, signal } : opts;
+        const res = await fetch(url, fetchOpts);
         status = res.status;
         ok = res.ok;
         text = await res.text();
         retryHeader = res.headers?.get?.('retry-after');
       }
-    } catch {
+    } catch (e) {
+      if (signal?.aborted || e?.name === 'AbortError') {
+        throw makeAbortError();
+      }
       throw new Error('Could not reach Discord. Check your internet connection.');
     }
 
@@ -117,7 +162,7 @@ async function call(url, opts, { onProgress, onRetry } = {}) {
       } catch {}
       const waitMs = Math.min(Math.max(Math.ceil((retrySec || 1.5) * 1000) + 150, 500), 30000);
       onRetry?.({ attempt: attempt + 1, waitMs, retrySec });
-      await sleep(waitMs);
+      await abortableSleep(waitMs, signal);
       continue;
     }
 
@@ -196,6 +241,7 @@ export async function createThread(
     files = [],
     onProgress,
     onRetry,
+    signal,
   }
 ) {
   const cleanName = (name || '').trim().slice(0, 100);
@@ -208,7 +254,7 @@ export async function createThread(
         { name: cleanName, message },
         'POST',
         undefined,
-        { onRetry }
+        { onRetry, signal }
       );
     }
     const form = new FormData();
@@ -239,7 +285,7 @@ export async function createThread(
         },
         body: form,
       },
-      { onProgress, onRetry }
+      { onProgress, onRetry, signal }
     );
     return text ? JSON.parse(text) : {};
   }
@@ -252,7 +298,7 @@ export async function createThread(
     },
     'POST',
     undefined,
-    { onRetry }
+    { onRetry, signal }
   );
 }
 
@@ -410,7 +456,7 @@ export async function verifyWebhookUrl(url) {
 
 export async function webhook(
   url,
-  { id, body, method, threadId, files, onProgress, onRetry }
+  { id, body, method, threadId, files, onProgress, onRetry, signal }
 ) {
   const m = (method || 'POST').toUpperCase();
   const path = id ? `${url}/messages/${id}` : url;
@@ -430,7 +476,7 @@ export async function webhook(
       headers: req.headers,
       body: req.body,
     },
-    { onProgress, onRetry }
+    { onProgress, onRetry, signal }
   );
   return text ? JSON.parse(text) : {};
 }

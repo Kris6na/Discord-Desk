@@ -169,7 +169,10 @@ function AppShell({
   refreshLists,
   handleLoadSaved,
   handleDeleteSaved,
+  handleImportSaved,
   handlePickSentHistory,
+  handleReuseSentHistory,
+  handleLoadByLink,
   handleDeleteSent,
   handleClearHistoryItem,
 }) {
@@ -424,6 +427,7 @@ function AppShell({
                     items={savedItems}
                     onUse={(item) => handleLoadSaved(item, navigation)}
                     onDelete={handleDeleteSaved}
+                    onImport={handleImportSaved}
                     onBack={() => navigation.goBack()}
                   />
                 )}
@@ -435,6 +439,8 @@ function AppShell({
                     history={sentHistory}
                     loadingId={loadingHistoryId}
                     onPick={(item) => handlePickSentHistory(item, navigation)}
+                    onReuse={(item) => handleReuseSentHistory(item, navigation)}
+                    onLoadByLink={(target) => handleLoadByLink(target, navigation)}
                     onDelete={handleDeleteSent}
                     onClear={handleClearHistoryItem}
                     onBack={() => navigation.goBack()}
@@ -750,7 +756,34 @@ export default function App() {
     await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
   };
 
-  const handlePickSentHistory = async (item, navigation) => {
+  const handleImportSaved = async (imported) => {
+    const existing = savedItemsRef.current || [];
+    const existingIds = new Set(existing.map((x) => x.id));
+    const normalized = imported.map((item, idx) => {
+      const baseId = item.id ? String(item.id) : `${Date.now()}-${idx}`;
+      const id = existingIds.has(baseId) ? `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}` : baseId;
+      existingIds.add(id);
+      return {
+        ...item,
+        id,
+        title: String(item.title || 'Imported Message').trim() || 'Imported Message',
+        type: item.type || 'Plain',
+        f: item.f && typeof item.f === 'object' ? item.f : {},
+        updatedAt: item.updatedAt || Date.now(),
+      };
+    });
+    const next = [...normalized, ...existing].slice(0, 50);
+    savedItemsRef.current = next;
+    setSavedItems(next);
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
+    showToast(
+      'Backup Imported',
+      `Imported ${normalized.length} saved ${normalized.length === 1 ? 'message' : 'messages'}.`,
+      'success'
+    );
+  };
+
+  const loadSentItem = async (item, navigation, { reuse = false } = {}) => {
     const activeCfg = cfgRef.current;
     const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
     if (item.hook && !hookUrl) {
@@ -770,7 +803,7 @@ export default function App() {
       );
       return;
     }
-    setLoadingHistoryId(item.id);
+    setLoadingHistoryId(reuse ? `reuse:${item.id}` : item.id);
     try {
       const msg = item.hook
         ? await webhook(hookUrl, {
@@ -783,7 +816,7 @@ export default function App() {
       navigation.replace('Compose', {
         loadKey: Date.now(),
         initialLoad: {
-          kind: 'editSent',
+          kind: reuse ? 'reuseSent' : 'editSent',
           parsed,
           meta: {
             id: item.id,
@@ -804,6 +837,67 @@ export default function App() {
             username: item.username || msg?.author?.username || '',
             avatar: item.avatar || '',
             mentions: typeof item.mentions === 'boolean' ? item.mentions : false,
+            silent: !!(msg?.flags & 4096),
+            noPreview: !!(msg?.flags & 4),
+          },
+        },
+      });
+    } catch (e) {
+      showAlert('Could not load message', e.message);
+    } finally {
+      setLoadingHistoryId('');
+    }
+  };
+
+  const handlePickSentHistory = (item, navigation) =>
+    loadSentItem(item, navigation, { reuse: false });
+
+  const handleReuseSentHistory = (item, navigation) =>
+    loadSentItem(item, navigation, { reuse: true });
+
+  const handleLoadByLink = async ({ guildId, channelId, messageId, mode }, navigation) => {
+    const activeCfg = cfgRef.current;
+    const bots = getBots(activeCfg);
+    const matchedBot =
+      (guildId &&
+        bots.find((b) => Array.isArray(b.servers) && b.servers.some((s) => s.id === guildId))) ||
+      (activeCfg?.defaultSender?.kind === 'bot' &&
+        bots.find((b) => b.id === activeCfg.defaultSender.id)) ||
+      bots[0] ||
+      null;
+    const botToken = matchedBot?.token || (activeCfg?.token || '').trim();
+    if (!botToken) {
+      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      return;
+    }
+    setLoadingHistoryId(`link:${messageId}`);
+    try {
+      const msg = await discord(botToken, `/channels/${channelId}/messages/${messageId}`);
+      const parsed = fromMessage(msg);
+      navigation.replace('Compose', {
+        loadKey: Date.now(),
+        initialLoad: {
+          kind: mode === 'reuse' ? 'reuseSent' : 'editSent',
+          parsed,
+          meta: {
+            id: messageId,
+            channel: channelId,
+            attachments: (msg?.attachments || []).map((a) => ({
+              id: a.id,
+              filename: a.filename,
+            })),
+            channelName: '',
+            guildId: guildId || '',
+            senderKind: 'bot',
+            botId: matchedBot?.id || '',
+            senderName: matchedBot?.name || 'Bot',
+            hook: false,
+            hookId: '',
+            hookUrl: '',
+            threadId: '',
+            username: '',
+            avatar: '',
+            mentions: false,
             silent: !!(msg?.flags & 4096),
             noPreview: !!(msg?.flags & 4),
           },
@@ -908,7 +1002,10 @@ ${item.snippet || ''}`,
           refreshLists={refreshLists}
           handleLoadSaved={handleLoadSaved}
           handleDeleteSaved={handleDeleteSaved}
+          handleImportSaved={handleImportSaved}
           handlePickSentHistory={handlePickSentHistory}
+          handleReuseSentHistory={handleReuseSentHistory}
+          handleLoadByLink={handleLoadByLink}
           handleDeleteSent={handleDeleteSent}
           handleClearHistoryItem={handleClearHistoryItem}
         />

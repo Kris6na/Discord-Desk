@@ -35,6 +35,27 @@ const separatePings = (value, mentions) => {
   return walk(value);
 };
 
+export function parseMessageRef(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const link = s.match(
+    /^https?:\/\/(?:\w+\.)?discord(?:app)?\.com\/channels\/(\d+|@me)\/(\d{17,20})\/(\d{17,20})(?:[/?#].*)?$/i
+  );
+  if (link) {
+    return {
+      guildId: link[1] === '@me' ? '' : link[1],
+      channelId: link[2],
+      messageId: link[3],
+      isLink: true,
+    };
+  }
+  const idOnly = s.match(/^(\d{17,20})$/);
+  if (idOnly) {
+    return { guildId: '', channelId: '', messageId: idOnly[1], isLink: false };
+  }
+  return null;
+}
+
 export function editBody(m, keepIds = [], removed = false) {
   const v2 = !!(m.flags & 32768);
   const base = {
@@ -326,8 +347,12 @@ function assignFilesToMessages(messages, files) {
 
 export function buildMessage(type, f, mentions, files = [], emojis = []) {
   f = separatePings(f, mentions);
+  const replyRef = parseMessageRef(f.replyTo);
   const base = {
     allowed_mentions: allowedMentions(mentions),
+    ...(replyRef
+      ? { message_reference: { message_id: replyRef.messageId, fail_if_not_exists: false } }
+      : {}),
     ...(files.length
       ? {
           attachments: files.map((file, idx) => ({
@@ -365,9 +390,22 @@ export function buildMessages(
   const allowed_mentions = allowedMentions(mentions);
   const baseFlags = (f.silent ? 4096 : 0) | (type === 'Plain' && f.noPreview ? 4 : 0);
 
+  const replyRef = parseMessageRef(f.replyTo);
+  const attachReply = (msgs) => {
+    if (replyRef && msgs.length) {
+      msgs[0] = {
+        ...msgs[0],
+        message_reference: { message_id: replyRef.messageId, fail_if_not_exists: false },
+      };
+    }
+    return msgs;
+  };
+
   if (type === 'Plain') {
     const chunks = splitText(f.body || '', 2000, splitOpts);
-    const msgs = chunks.map((content) => ({ allowed_mentions, flags: baseFlags, content }));
+    const msgs = attachReply(
+      chunks.map((content) => ({ allowed_mentions, flags: baseFlags, content }))
+    );
     return assignFilesToMessages(msgs, files);
   }
 
@@ -453,7 +491,7 @@ export function buildMessages(
       });
     }
 
-    return assignFilesToMessages(msgs, files);
+    return assignFilesToMessages(attachReply(msgs), files);
   }
 
   const rawBlocks = f.blocks || [];
@@ -553,7 +591,7 @@ export function buildMessages(
   if (bucket.length) {
     msgs.push({ allowed_mentions, flags: baseFlags | 32768, components: bucket });
   }
-  return assignFilesToMessages(msgs, files);
+  return assignFilesToMessages(attachReply(msgs), files);
 }
 
 const httpOnly = (u) => !u || /^https?:\/\/\S+$/.test(u);

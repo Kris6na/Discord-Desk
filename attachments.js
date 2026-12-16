@@ -15,6 +15,16 @@ import {
   showAlert,
 } from './ui';
 
+export const DISCORD_FILE_LIMIT_BYTES = 10 * 1024 * 1024;
+
+export function formatFileSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function sanitizeAttachmentName(rawName, fallback = 'file') {
   const base = String(rawName || '')
     .split(/[\\/]/)
@@ -111,6 +121,7 @@ export function useAttachments({
           uri: a.uri,
           name: dedupeAttachmentName(clean, usedNames),
           mimeType: a.mimeType || 'image/jpeg',
+          size: typeof a.fileSize === 'number' ? a.fileSize : 0,
           isImage: true,
           spoiler: false,
         };
@@ -137,6 +148,7 @@ export function useAttachments({
           uri: a.uri,
           name: dedupeAttachmentName(clean, usedNames),
           mimeType: a.mimeType || 'application/octet-stream',
+          size: typeof a.size === 'number' ? a.size : 0,
           isImage: (a.mimeType || '').startsWith('image/'),
           spoiler: false,
         };
@@ -169,6 +181,8 @@ export function useAttachments({
       await FileSystem.writeAsStringAsync(fileUri, base64, {
         encoding: FileSystem.EncodingType.Base64,
       });
+      const clipInfo = await FileSystem.getInfoAsync(fileUri).catch(() => null);
+      const clipSize = typeof clipInfo?.size === 'number' ? clipInfo.size : 0;
       easeLayout();
       setFiles((prev) => {
         const usedNames = new Set(prev.map((x) => sanitizeAttachmentName(x.name, 'file')));
@@ -177,6 +191,7 @@ export function useAttachments({
           uri: fileUri,
           name: dedupeAttachmentName(fileName, usedNames),
           mimeType: 'image/png',
+          size: clipSize,
           isImage: true,
           spoiler: false,
           isTempCache: true,
@@ -301,35 +316,65 @@ export function AttachmentsCard({
 
             {effectiveFiles.length > 0 ? (
               <View style={{ marginBottom: 10 }}>
-                {effectiveFiles.map((file, fIdx) => (
-                  <View
-                    key={file.id}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      paddingVertical: 8,
-                      borderTopWidth: fIdx === 0 ? 0 : 1,
-                      borderColor: colors.border,
-                    }}
+                {effectiveFiles.map((file, fIdx) => {
+                  const sizeLabel = formatFileSize(file.size);
+                  const isLarge = Number(file.size) > DISCORD_FILE_LIMIT_BYTES;
+                  return (
+                    <View
+                      key={file.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        paddingVertical: 8,
+                        borderTopWidth: fIdx === 0 ? 0 : 1,
+                        borderColor: colors.border,
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={styles.small}>
+                          {fIdx + 1}. {file.name}
+                        </Text>
+                        {sizeLabel ? (
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.muted,
+                              {
+                                marginBottom: 0,
+                                color: isLarge ? colors.dangerText : colors.muted,
+                              },
+                            ]}
+                          >
+                            {isLarge ? `${sizeLabel} · Over 10 MB` : sizeLabel}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Pill
+                        label="Spoiler"
+                        tone={file.spoiler ? 'accent' : 'neutral'}
+                        accessibilityLabel="Mark as spoiler"
+                        onPress={() => onToggleSpoiler(file.id)}
+                      />
+                      <Pill
+                        icon="x"
+                        accessibilityLabel="Remove attachment"
+                        onPress={() => onRemoveFile(file.id)}
+                      />
+                    </View>
+                  );
+                })}
+                {effectiveFiles.some((file) => Number(file.size) > DISCORD_FILE_LIMIT_BYTES) ? (
+                  <Text
+                    style={[
+                      styles.muted,
+                      { color: colors.dangerText, marginTop: 6, marginBottom: 0 },
+                    ]}
                   >
-                    <Text numberOfLines={1} style={[styles.small, { flex: 1 }]}>
-                      {fIdx + 1}. {file.name}
-                    </Text>
-                    <Pill
-                      label="Spoiler"
-                      tone={file.spoiler ? 'accent' : 'neutral'}
-                      accessibilityLabel="Mark as spoiler"
-                      onPress={() => onToggleSpoiler(file.id)}
-                    />
-                    <Pill
-                      icon="x"
-                      accessibilityLabel="Remove attachment"
-                      onPress={() => onRemoveFile(file.id)}
-                    />
-                  </View>
-                ))}
+                    Files over 10 MB may be rejected on unboosted servers.
+                  </Text>
+                ) : null}
               </View>
             ) : null}
 

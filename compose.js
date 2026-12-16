@@ -60,6 +60,7 @@ import {
   DEFAULT_MENTION_TYPES,
   buildMessages,
   checkParts,
+  parseMessageRef,
   DEFAULT_SPLIT,
   DEFAULT_SUGGESTION_TYPES,
   DEFAULT_TOOLBAR_BUTTONS,
@@ -84,6 +85,7 @@ function defaultFormFromCfg(cfg) {
     blocks: [],
     threadId: '',
     threadName: '',
+    replyTo: '',
     silent: !!cfg.defaultSilent,
     noPreview: !!cfg.defaultNoPreview,
     spoilerImages: false,
@@ -130,6 +132,7 @@ function hasBlockContent(form) {
 function hasRealMessageContent(type, f, files, cfg) {
   if (files && files.length > 0) return true;
   if ((f.threadName || '').trim()) return true;
+  if ((f.replyTo || '').trim()) return true;
   if ((f.username || '').trim() !== (cfg?.defaultWebhookName || '').trim()) return true;
   if ((f.avatar || '').trim() !== (cfg?.defaultWebhookAvatar || '').trim()) return true;
   if (type === 'Plain') return !!(f.body || '').trim();
@@ -190,6 +193,7 @@ export function ComposeProvider({ cfg, children }) {
   const [savedId, setSavedId] = useState('');
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
+  const [replyOpen, setReplyOpen] = useState(false);
 
   const [pickerModal, setPickerModal] = useState(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -399,6 +403,7 @@ export function ComposeProvider({ cfg, children }) {
       onLeaveAfterSaveRef.current = null;
       setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
+      setReplyOpen(false);
       resetAttachments();
       jsonEditor.resetJson();
 
@@ -463,7 +468,8 @@ export function ComposeProvider({ cfg, children }) {
           setGuildId(item.guildId || '');
           setChannel(item.channel || '');
         }
-      } else if (initialLoad.kind === 'editSent') {
+      } else if (initialLoad.kind === 'editSent' || initialLoad.kind === 'reuseSent') {
+        const isEdit = initialLoad.kind === 'editSent';
         const { parsed, meta } = initialLoad;
         const resolvedType = parsed.type || 'Plain';
         setType(resolvedType);
@@ -477,7 +483,7 @@ export function ComposeProvider({ cfg, children }) {
           avatar: meta.avatar || '',
         });
         setMentions(!!meta.mentions);
-        setSplitEnabled(false);
+        setSplitEnabled(!isEdit);
         setSavedTitle('');
 
         if (meta.hook || meta.senderKind === 'webhook') {
@@ -490,11 +496,18 @@ export function ComposeProvider({ cfg, children }) {
           setBotId(bots[0]?.id || '');
           setGuildId(meta.guildId || '');
           setChannel(meta.channel || matchedHook?.channelId || '');
-          setEditing({
-            ...meta,
-            hookUrl: matchedHook?.url || meta.hookUrl || '',
-            parsedType: resolvedType,
-          });
+          if (!isEdit && ((meta.username || '').trim() || (meta.avatar || '').trim())) {
+            setHookOverridesOpen(true);
+          }
+          setEditing(
+            isEdit
+              ? {
+                  ...meta,
+                  hookUrl: matchedHook?.url || meta.hookUrl || '',
+                  parsedType: resolvedType,
+                }
+              : null
+          );
         } else {
           const matchedBot =
             (meta.botId && bots.find((b) => b.id === meta.botId)) ||
@@ -505,7 +518,7 @@ export function ComposeProvider({ cfg, children }) {
           setHookId('');
           setGuildId(meta.guildId || '');
           setChannel(meta.channel || '');
-          setEditing({ ...meta, parsedType: resolvedType });
+          setEditing(isEdit ? { ...meta, parsedType: resolvedType } : null);
         }
       }
       setBaselineSnapshot(null);
@@ -627,16 +640,22 @@ export function ComposeProvider({ cfg, children }) {
     : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
+  const canReply = senderKind === 'bot' && !editing && !(f.threadName || '').trim();
+  const buildForm = useMemo(
+    () => (canReply ? f : { ...f, replyTo: '' }),
+    [canReply, f]
+  );
+
   const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
   const parts = useMemo(
-    () => buildMessages(type, f, mentionArg, effectiveFiles, splitOpts, emojis),
-    [type, f, mentionArg, effectiveFiles, splitOpts, emojis]
+    () => buildMessages(type, buildForm, mentionArg, effectiveFiles, splitOpts, emojis),
+    [type, buildForm, mentionArg, effectiveFiles, splitOpts, emojis]
   );
   const message =
-    parts[0]?.message || buildMessage(type, f, mentionArg, effectiveFiles, emojis);
+    parts[0]?.message || buildMessage(type, buildForm, mentionArg, effectiveFiles, emojis);
 
   const currentPayloadObject = useMemo(() => {
-    const whole = buildMessage(type, f, mentionArg, effectiveFiles, emojis);
+    const whole = buildMessage(type, buildForm, mentionArg, effectiveFiles, emojis);
     if (senderKind === 'webhook' && (activeHook || editing?.hook)) {
       return {
         ...whole,
@@ -646,7 +665,7 @@ export function ComposeProvider({ cfg, children }) {
       };
     }
     return whole;
-  }, [type, f, mentionArg, effectiveFiles, emojis, senderKind, activeHook, editing]);
+  }, [type, buildForm, f, mentionArg, effectiveFiles, emojis, senderKind, activeHook, editing]);
 
   const handleModeChange = (tab) => {
     if (tab === mode) return;
@@ -870,13 +889,20 @@ export function ComposeProvider({ cfg, children }) {
     ? !!activeHook
     : !!(activeBot && (channel || '').trim());
   const keptAttachments = editing?.attachments || [];
+  const replyInput = (f.replyTo || '').trim();
+  const replyParsed = canReply && replyInput ? parseMessageRef(replyInput) : null;
+  const replyErr =
+    canReply && replyInput && !replyParsed
+      ? 'Enter a valid Discord message link or message ID to reply to.'
+      : '';
   const partsErr = checkParts(parts);
   const validationErr =
-    keptAttachments.length + effectiveFiles.length > 10
+    replyErr ||
+    (keptAttachments.length + effectiveFiles.length > 10
       ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
       : keptAttachments.length && partsErr === 'Write a message or attach a file.'
       ? ''
-      : partsErr;
+      : partsErr);
   const canSend = !sendProgress.busy && hasDestination && !validationErr;
 
   const performSend = () => {
@@ -1086,6 +1112,10 @@ export function ComposeProvider({ cfg, children }) {
     savedTitle,
     hookOverridesOpen,
     setHookOverridesOpen,
+    replyOpen,
+    setReplyOpen,
+    canReply,
+    replyParsed,
     attachmentsOpen: attachments.attachmentsOpen,
     setAttachmentsOpen: attachments.setAttachmentsOpen,
     setPickerModal,
@@ -1375,6 +1405,12 @@ export function Compose({ navigation, route }) {
     savedTitle,
     hookOverridesOpen,
     setHookOverridesOpen,
+    replyOpen,
+    setReplyOpen,
+    canReply,
+    replyParsed,
+    setGuildId,
+    setChannel,
     attachmentsOpen,
     setAttachmentsOpen,
     setPickerModal,
@@ -1966,6 +2002,139 @@ export function Compose({ navigation, route }) {
                       color={colors.muted}
                     />
                   </Pressable>
+
+                  {canReply ? (
+                    <View
+                      style={{
+                        marginTop: 8,
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor:
+                          replyOpen || (f.replyTo || '').trim()
+                            ? colors.accentBorder
+                            : colors.border,
+                        borderRadius: replyOpen ? RADIUS.card : RADIUS.pill,
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          easeLayout();
+                          setReplyOpen((v) => !v);
+                        }}
+                        style={({ pressed }) => ({
+                          height: BTN_MEDIUM,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingHorizontal: 14,
+                          backgroundColor: pressed ? colors.cardAlt : 'transparent',
+                        })}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                          <Feather
+                            name="corner-up-left"
+                            size={15}
+                            color={
+                              replyOpen || (f.replyTo || '').trim()
+                                ? colors.accent
+                                : colors.muted
+                            }
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.medium,
+                              {
+                                color: (f.replyTo || '').trim()
+                                  ? colors.accent
+                                  : colors.text,
+                              },
+                            ]}
+                          >
+                            {replyParsed
+                              ? `Replying to #${replyParsed.messageId.slice(-6)}`
+                              : 'Reply to a message (optional)'}
+                          </Text>
+                        </View>
+                        <Feather
+                          name={replyOpen ? 'minus' : 'plus'}
+                          size={15}
+                          color={
+                            replyOpen || (f.replyTo || '').trim()
+                              ? colors.accent
+                              : colors.muted
+                          }
+                        />
+                      </Pressable>
+
+                      {replyOpen ? (
+                        <View>
+                          <View style={styles.divider} />
+                          <View style={{ paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10 }}>
+                            <Field
+                              label="Message link or ID"
+                              value={f.replyTo || ''}
+                              onChangeText={(v) => {
+                                setF((old) => ({ ...old, replyTo: v }));
+                                const parsed = parseMessageRef(v);
+                                if (parsed?.channelId && !channel) {
+                                  const hit = list.find((x) => x.id === parsed.channelId);
+                                  if (hit) {
+                                    if (hit.guildId) setGuildId(hit.guildId);
+                                    setChannel(hit.id);
+                                  }
+                                }
+                              }}
+                              autoCapitalize="none"
+                              autoCorrect={false}
+                              placeholder="https://discord.com/channels/... or message ID"
+                            />
+                            {(f.replyTo || '').trim() ? (
+                              <View
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'space-between',
+                                  gap: 8,
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.muted,
+                                    {
+                                      flex: 1,
+                                      marginBottom: 0,
+                                      color: !replyParsed
+                                        ? colors.dangerText
+                                        : replyParsed.channelId &&
+                                          (f.threadId || channel) &&
+                                          replyParsed.channelId !== (f.threadId || channel)
+                                        ? colors.dangerText
+                                        : colors.accent,
+                                    },
+                                  ]}
+                                >
+                                  {!replyParsed
+                                    ? 'Paste a valid Discord message link or 17–20 digit ID.'
+                                    : replyParsed.channelId &&
+                                      (f.threadId || channel) &&
+                                      replyParsed.channelId !== (f.threadId || channel)
+                                    ? 'Link is from a different channel — Discord requires replies in the same channel.'
+                                    : `Will reply to message ${replyParsed.messageId}`}
+                                </Text>
+                                <Pill
+                                  icon="x"
+                                  label="Clear"
+                                  onPress={() => setF((old) => ({ ...old, replyTo: '' }))}
+                                />
+                              </View>
+                            ) : null}
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
 
                 {/* 3. Message Card + Docked Toolbar */}

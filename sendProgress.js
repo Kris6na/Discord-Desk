@@ -1,13 +1,16 @@
 import { useState, useRef, useCallback } from 'react';
 import { View, Text, ScrollView, Dimensions } from 'react-native';
 import Cache from '@react-native-async-storage/async-storage';
+import * as Clipboard from 'expo-clipboard';
 import {
   CenterModal,
   Button,
+  Pill,
   useTheme,
   RADIUS,
   FONT,
   SIZE,
+  showToast,
 } from './ui';
 import { discord, createThread, webhook, editBody, sleep } from './api';
 import { channelDisplay } from './windows';
@@ -218,6 +221,7 @@ export function useSendProgress({ onSuccess }) {
   const [title, setTitle] = useState('Sending Message');
 
   const cancelRef = useRef(false);
+  const abortRef = useRef(null);
   const jobRef = useRef(null);
   const runStartRef = useRef(Date.now());
   const stateRef = useRef({
@@ -276,6 +280,9 @@ export function useSendProgress({ onSuccess }) {
     async (job, { isRetry = false } = {}) => {
       jobRef.current = job;
       cancelRef.current = false;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      abortRef.current = controller;
+      const signal = controller?.signal;
       setCancelling(false);
       setCleaning(false);
       setStatus('running');
@@ -324,6 +331,7 @@ export function useSendProgress({ onSuccess }) {
       };
 
       const makeRequestHooks = (hasFiles) => ({
+        signal,
         onProgress: hasFiles
           ? ({ percent }) => updateLastLogSuffix(` (${percent}%)`)
           : undefined,
@@ -416,6 +424,7 @@ export function useSendProgress({ onSuccess }) {
             isForum: false,
             isAnnouncement,
             onRetry: makeRequestHooks(false).onRetry,
+            signal,
           });
           createdThreadId = created?.id || '';
           createdThreadByBot = !!createdThreadId;
@@ -581,6 +590,23 @@ export function useSendProgress({ onSuccess }) {
         onSuccess?.({ editing: false, totalParts: total });
       } catch (e) {
         clearLastLogProgress();
+        if (cancelRef.current || e?.name === 'AbortError') {
+          const total = parts.length;
+          addLog(
+            editing
+              ? 'Cancelled. Message not updated.'
+              : nextIndex > 0
+              ? `Cancelled after part ${nextIndex}/${total}.`
+              : total === 1
+              ? 'Cancelled. Message not sent.'
+              : 'Cancelled. No parts sent.',
+            'muted'
+          );
+          setStatus('cancelled');
+          setCanRetry(true);
+          syncCleanupFlag();
+          return;
+        }
         const { message: failLine, retryable } = classifyFailure(e, {
           partIndex: nextIndex,
           totalParts: parts.length,
@@ -591,6 +617,7 @@ export function useSendProgress({ onSuccess }) {
         setCanRetry(retryable);
         syncCleanupFlag();
       } finally {
+        abortRef.current = null;
         setCancelling(false);
         await appendSentHistory(sentEntries);
       }
@@ -610,6 +637,7 @@ export function useSendProgress({ onSuccess }) {
     cancelRef.current = true;
     setCancelling(true);
     addLog('Cancelling...', 'muted');
+    abortRef.current?.abort();
   }, [status, addLog]);
 
   const handleRetry = useCallback(() => {
@@ -746,6 +774,19 @@ export function SendProgressModal({
           <Text numberOfLines={1} style={[styles.title, { flex: 1 }]}>
             {title}
           </Text>
+          {logs.length > 0 ? (
+            <Pill
+              icon="copy"
+              accessibilityLabel="Copy send log"
+              onPress={async () => {
+                const text = logs
+                  .map((e) => `${e.stamp ? `[${e.stamp}] ` : ''}${e.text}${e.suffix || ''}`)
+                  .join('\n');
+                await Clipboard.setStringAsync(text);
+                showToast('Copied', 'Send log copied to clipboard.', 'success');
+              }}
+            />
+          ) : null}
           {statusBadge ? (
             <View
               style={{
