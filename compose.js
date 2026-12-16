@@ -2066,27 +2066,7 @@ export function Compose({ navigation, route }) {
   const selectionRef = useRef({ start: 0, end: 0 });
   const loadKey = route?.params?.loadKey ?? 'default';
 
-  const [toolToast, setToolToast] = useState(null);
-  const [toolTipWidth, setToolTipWidth] = useState(0);
-  const [toolbarBoxWidth, setToolbarBoxWidth] = useState(0);
-  const [toolPositions, setToolPositions] = useState({});
-  const [toolbarScrollX, setToolbarScrollX] = useState(0);
-  const toastTimerRef = useRef(null);
 
-  useEffect(
-    () => () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    },
-    []
-  );
-
-  const showToolToast = (key, label) => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    setToolToast({ key, label });
-    toastTimerRef.current = setTimeout(() => {
-      setToolToast(null);
-    }, 1500);
-  };
 
   const suggestIndex = useMemo(
     () => makeIndex({ channels: list, roles, members, emojis }),
@@ -2350,7 +2330,7 @@ export function Compose({ navigation, route }) {
   // Components V2 files belong to their blocks, so they aren't listed here
   const onDiscord = type === 'Components' ? [] : editing?.attachments || [];
 
-  const activeToastPos = toolToast ? toolPositions[toolToast.key] : null;
+
 
   return (
     <SuggestionsProvider
@@ -2625,13 +2605,7 @@ export function Compose({ navigation, route }) {
 
                 {/* 3. Message Card + Docked Toolbar */}
                 {type !== 'Components' ? (
-                  <View
-                    onLayout={(e) => {
-                      const w = e.nativeEvent.layout.width;
-                      if (w > 0 && w !== toolbarBoxWidth) setToolbarBoxWidth(w);
-                    }}
-                    style={{ marginBottom: 12, position: 'relative', zIndex: 5 }}
-                  >
+                  <View style={{ marginBottom: 12 }}>
                     <View
                       style={{
                         backgroundColor: colors.card,
@@ -2701,8 +2675,6 @@ export function Compose({ navigation, route }) {
                             horizontal
                             showsHorizontalScrollIndicator={false}
                             keyboardShouldPersistTaps="always"
-                            onScroll={(e) => setToolbarScrollX(e.nativeEvent.contentOffset.x)}
-                            scrollEventThrottle={16}
                             contentContainerStyle={{
                               paddingHorizontal: 10,
                               gap: 4,
@@ -2734,18 +2706,9 @@ export function Compose({ navigation, route }) {
                               return (
                                 <Pressable
                                   key={tool.key}
+                                  accessibilityLabel={tool.name}
                                   disabled={isDisabled}
-                                  onLayout={(e) => {
-                                    const { x, width } = e.nativeEvent.layout;
-                                    setToolPositions((prev) => {
-                                      const cur = prev[tool.key];
-                                      if (cur && cur.x === x && cur.width === width) return prev;
-                                      return { ...prev, [tool.key]: { x, width } };
-                                    });
-                                  }}
                                   onPress={tool.onPress}
-                                  onLongPress={() => showToolToast(tool.key, tool.name)}
-                                  delayLongPress={260}
                                   style={({ pressed }) => ({
                                     minWidth: BTN_SMALL,
                                     height: BTN_SMALL,
@@ -2791,44 +2754,7 @@ export function Compose({ navigation, route }) {
                       ) : null}
                     </View>
 
-                    {toolToast && activeToastPos ? (
-                      <View
-                        pointerEvents="none"
-                        onLayout={(e) => {
-                          const w = e.nativeEvent.layout.width;
-                          if (w > 0 && w !== toolTipWidth) setToolTipWidth(w);
-                        }}
-                        style={{
-                          position: 'absolute',
-                          bottom: '100%',
-                          marginBottom: 6,
-                          left: Math.max(
-                            0,
-                            Math.min(
-                              Math.max(0, (toolbarBoxWidth || 320) - toolTipWidth),
-                              Math.round(
-                                activeToastPos.x +
-                                  activeToastPos.width / 2 -
-                                  toolbarScrollX -
-                                  toolTipWidth / 2
-                              )
-                            )
-                          ),
-                          opacity: toolTipWidth === 0 ? 0 : 1,
-                          backgroundColor: colors.toastBg,
-                          borderWidth: 1,
-                          borderColor: colors.accentBorder,
-                          paddingHorizontal: 12,
-                          paddingVertical: 4,
-                          borderRadius: RADIUS.pill,
-                          elevation: 8,
-                        }}
-                      >
-                        <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.text }]}>
-                          {toolToast.label}
-                        </Text>
-                      </View>
-                    ) : null}
+
                   </View>
                 ) : null}
 

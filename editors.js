@@ -86,9 +86,9 @@ function HeaderInlineButton({ inline, onPress }) {
       active={active}
       onPress={onPress}
     >
-      <Feather
-        name="columns"
-        size={15}
+      <MaterialCommunityIcons
+        name="view-column-outline"
+        size={17}
         color={active ? colors.accent : colors.muted}
       />
     </HeaderIconButton>
