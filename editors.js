@@ -21,7 +21,7 @@ import {
   BTN_SMALL,
 } from './ui';
 import { SuggestTextInput } from './suggestions';
-import List from './list';
+import List, { HeaderIconButton } from './list';
 import { ColorPickerModal, validHex } from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -79,23 +79,17 @@ function HeaderInlineButton({ inline, onPress }) {
   const { colors } = useTheme();
   const active = !!inline;
   return (
-    <Pressable
-      accessibilityLabel={active ? 'Disable inline field' : 'Make field inline'}
+    <HeaderIconButton
+      label={active ? 'Inline: On' : 'Inline field'}
+      active={active}
       onPress={onPress}
-      style={{
-        padding: 6,
-        borderRadius: 8,
-        backgroundColor: active ? colors.accentSoft : 'transparent',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
     >
       <Feather
         name="columns"
         size={15}
         color={active ? colors.accent : colors.muted}
       />
-    </Pressable>
+    </HeaderIconButton>
   );
 }
 
@@ -103,40 +97,28 @@ function HeaderSeparatorButtons({ line, large, onToggleLine, onToggleLarge }) {
   const { colors } = useTheme();
   return (
     <>
-      <Pressable
-        accessibilityLabel={line ? 'Hide divider line' : 'Show divider line'}
+      <HeaderIconButton
+        label={line ? 'Divider line: On' : 'Divider line'}
+        active={line}
         onPress={onToggleLine}
-        style={{
-          padding: 6,
-          borderRadius: 8,
-          backgroundColor: line ? colors.accentSoft : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
       >
         <Feather
           name="minus"
           size={15}
           color={line ? colors.accent : colors.muted}
         />
-      </Pressable>
-      <Pressable
-        accessibilityLabel={large ? 'Use normal spacing' : 'Use large spacing'}
+      </HeaderIconButton>
+      <HeaderIconButton
+        label={large ? 'Spacing: Large' : 'Large spacing'}
+        active={large}
         onPress={onToggleLarge}
-        style={{
-          padding: 6,
-          borderRadius: 8,
-          backgroundColor: large ? colors.accentSoft : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
       >
         <MaterialCommunityIcons
           name={large ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
           size={16}
           color={large ? colors.accent : colors.muted}
         />
-      </Pressable>
+      </HeaderIconButton>
     </>
   );
 }
@@ -145,16 +127,9 @@ function HeaderColorButton({ color, onPress }) {
   const { colors } = useTheme();
   const hasColor = validHex(color);
   return (
-    <Pressable
-      accessibilityLabel="Choose accent color"
+    <HeaderIconButton
+      label={hasColor ? `Accent #${color}` : 'Choose accent color'}
       onPress={onPress}
-      style={{
-        padding: 6,
-        borderRadius: 8,
-        position: 'relative',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
     >
       <MaterialCommunityIcons
         name="palette-outline"
@@ -176,7 +151,7 @@ function HeaderColorButton({ color, onPress }) {
           }}
         />
       ) : null}
-    </Pressable>
+    </HeaderIconButton>
   );
 }
 
@@ -184,22 +159,17 @@ function HeaderSpoilerButton({ spoiler, onPress }) {
   const { colors } = useTheme();
   const active = !!spoiler;
   return (
-    <Pressable
-      accessibilityLabel={active ? 'Disable spoiler' : 'Mark as spoiler'}
+    <HeaderIconButton
+      label={active ? 'Spoiler: On' : 'Mark as spoiler'}
+      active={active}
       onPress={onPress}
-      style={{
-        padding: 6,
-        borderRadius: 8,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
     >
       <Feather
         name={active ? 'eye-off' : 'eye'}
         size={15}
         color={active ? colors.accent : colors.text}
       />
-    </Pressable>
+    </HeaderIconButton>
   );
 }
 

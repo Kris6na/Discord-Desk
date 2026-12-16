@@ -2642,19 +2642,19 @@ export function Compose({ navigation, route }) {
                         pointerEvents="none"
                         style={{
                           position: 'absolute',
-                          top: '100%',
-                          marginTop: 6,
+                          bottom: '100%',
+                          marginBottom: 6,
                           left: Math.max(
                             8,
                             activeToastPos.x + activeToastPos.width / 2 - toolbarScrollX - 44
                           ),
                           backgroundColor: colors.toastBg,
                           borderWidth: 1,
-                          borderColor: colors.border,
+                          borderColor: colors.accentBorder,
                           paddingHorizontal: 12,
                           paddingVertical: 4,
                           borderRadius: RADIUS.pill,
-                          elevation: 6,
+                          elevation: 8,
                         }}
                       >
                         <Text style={[styles.smallMedium, { color: colors.text }]}>

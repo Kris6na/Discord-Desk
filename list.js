@@ -34,6 +34,78 @@ const KIND_ICONS = {
   Field: 'list',
 };
 
+export function HeaderIconButton({ label, onPress, disabled, active, style, children }) {
+  const { colors, styles } = useTheme();
+  const [hintOpen, setHintOpen] = useState(false);
+  const timerRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    []
+  );
+
+  const showHint = () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setHintOpen(true);
+    timerRef.current = setTimeout(() => {
+      setHintOpen(false);
+    }, 1500);
+  };
+
+  return (
+    <View style={{ position: 'relative', alignItems: 'center', justifyContent: 'center' }}>
+      {hintOpen ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            bottom: '100%',
+            right: 0,
+            marginBottom: 6,
+            backgroundColor: colors.toastBg,
+            borderWidth: 1,
+            borderColor: colors.accentBorder,
+            paddingHorizontal: 10,
+            paddingVertical: 4,
+            borderRadius: RADIUS.pill,
+            elevation: 8,
+            zIndex: 30,
+          }}
+        >
+          <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.text }]}>
+            {label}
+          </Text>
+        </View>
+      ) : null}
+      <Pressable
+        accessibilityLabel={label}
+        onPress={onPress}
+        onLongPress={showHint}
+        delayLongPress={260}
+        disabled={disabled}
+        style={({ pressed }) => [
+          {
+            padding: 6,
+            borderRadius: 8,
+            backgroundColor: active
+              ? colors.accentSoft
+              : pressed && !disabled
+              ? colors.hoverFill
+              : 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          },
+          style,
+        ]}
+      >
+        {children}
+      </Pressable>
+    </View>
+  );
+}
+
 function Card({ item, title, iconName, extraActions, actions, children }) {
   const { colors, styles } = useTheme();
   const [open, setOpen] = useState(true);
@@ -75,6 +147,7 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 6,
+          zIndex: 10,
         }}
       >
         <Pressable
@@ -109,23 +182,19 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
           {extraActions}
           {actions.map(([actIcon, label, go, off]) => (
-            <Pressable
+            <HeaderIconButton
               key={label}
-              accessibilityLabel={label}
+              label={label}
               onPress={go}
               disabled={off}
-              style={{
-                padding: 6,
-                borderRadius: 8,
-                opacity: off ? 0.28 : 1,
-              }}
+              style={{ opacity: off ? 0.28 : 1 }}
             >
               <Feather
                 name={actIcon}
                 size={15}
                 color={actIcon === 'trash-2' ? colors.danger : colors.text}
               />
-            </Pressable>
+            </HeaderIconButton>
           ))}
         </View>
       </View>
