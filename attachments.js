@@ -8,7 +8,6 @@ import { Feather } from '@expo/vector-icons';
 import {
   Button,
   Pill,
-  CenterModal,
   useTheme,
   easeLayout,
   RADIUS,
@@ -52,7 +51,6 @@ export function useAttachments({
   const filesRef = useRef(files);
   filesRef.current = files;
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
-  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
 
   const cleanupTempFile = (file) => {
     if (file?.isTempCache && file?.uri) {
@@ -80,13 +78,11 @@ export function useAttachments({
     filesRef.current.forEach(cleanupTempFile);
     setFiles([]);
     setAttachmentsOpen(false);
-    setAttachSheetOpen(false);
   };
 
   const maxNewFiles = Math.max(0, 10 - existingCount);
 
   const pickPhotos = async () => {
-    setAttachSheetOpen(false);
     if (files.length + existingCount >= 10) {
       showAlert('Attachment limit', 'You can attach up to 10 files per message.');
       return;
@@ -125,7 +121,6 @@ export function useAttachments({
   };
 
   const pickFiles = async () => {
-    setAttachSheetOpen(false);
     if (files.length + existingCount >= 10) {
       showAlert('Attachment limit', 'You can attach up to 10 files per message.');
       return;
@@ -213,8 +208,6 @@ export function useAttachments({
     effectiveFiles,
     attachmentsOpen,
     setAttachmentsOpen,
-    attachSheetOpen,
-    setAttachSheetOpen,
     resetAttachments,
     pickPhotos,
     pickFiles,
@@ -224,47 +217,14 @@ export function useAttachments({
   };
 }
 
-export function AttachSheetModal({ visible, count, onPickPhotos, onPickFiles, onClose }) {
-  const { styles } = useTheme();
-  return (
-    <CenterModal visible={visible} onClose={onClose} padding={20}>
-      <View style={styles.card}>
-        <Text style={[styles.title, { marginBottom: 4 }]}>Add Attachment</Text>
-        <Text style={[styles.muted, { marginBottom: 12 }]}>
-          Attach up to 10 photos or files ({count}/10 used)
-        </Text>
-        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-          <View style={{ flex: 1 }}>
-            <Button
-              icon="image"
-              title="Photos"
-              disabled={count >= 10}
-              onPress={onPickPhotos}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Button
-              quiet
-              icon="file"
-              title="Files"
-              disabled={count >= 10}
-              onPress={onPickFiles}
-            />
-          </View>
-        </View>
-        <Button quiet title="Cancel" onPress={onClose} />
-      </View>
-    </CenterModal>
-  );
-}
-
 export function AttachmentsCard({
   files,
   effectiveFiles,
   onDiscord,
   open,
   onToggleOpen,
-  onOpenSheet,
+  onPickPhotos,
+  onPickFiles,
   onPasteImage,
   onToggleSpoiler,
   onRemoveFile,
@@ -373,14 +333,15 @@ export function AttachmentsCard({
               </View>
             ) : null}
 
-            <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
               <View style={{ flex: 1 }}>
                 <Button
                   compact
                   quiet
-                  title="Add Files"
+                  title="Add Images"
                   disabled={totalCount >= 10}
-                  onPress={onOpenSheet}
+                  onPress={onPickPhotos}
+                  style={{ paddingHorizontal: 8 }}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -390,6 +351,17 @@ export function AttachmentsCard({
                   title="Paste Image"
                   disabled={totalCount >= 10}
                   onPress={onPasteImage}
+                  style={{ paddingHorizontal: 8 }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  compact
+                  quiet
+                  title="Add Files"
+                  disabled={totalCount >= 10}
+                  onPress={onPickFiles}
+                  style={{ paddingHorizontal: 8 }}
                 />
               </View>
             </View>

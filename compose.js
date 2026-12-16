@@ -67,7 +67,7 @@ import {
   HARD_LIMITS,
   MAX_SPLIT_PARTS,
 } from './api';
-import { useAttachments, AttachSheetModal, AttachmentsCard } from './attachments';
+import { useAttachments, AttachmentsCard } from './attachments';
 import { useJsonEditor, JsonEditorPane } from './jsonEditor';
 import { useSendProgress, SendProgressModal } from './sendProgress';
 
@@ -1089,7 +1089,6 @@ export function ComposeProvider({ cfg, children }) {
     attachmentsOpen: attachments.attachmentsOpen,
     setAttachmentsOpen: attachments.setAttachmentsOpen,
     setPickerModal,
-    setAttachSheetOpen: attachments.setAttachSheetOpen,
     suggestionsEnabled,
     suggestionTypes,
     toolbarEnabled,
@@ -1109,6 +1108,8 @@ export function ComposeProvider({ cfg, children }) {
     handleModeChange,
     jsonEditor,
     selectComposeType,
+    pickPhotos: attachments.pickPhotos,
+    pickFiles: attachments.pickFiles,
     pasteFromClipboard: attachments.pasteFromClipboard,
     toggleFileSpoiler: attachments.toggleFileSpoiler,
     removeFile: attachments.removeFile,
@@ -1182,14 +1183,6 @@ export function ComposeProvider({ cfg, children }) {
           setNewThreadModalOpen(true);
         }}
         onClose={() => setPickerModal(null)}
-      />
-
-      <AttachSheetModal
-        visible={attachments.attachSheetOpen}
-        count={files.length + existingAttachmentCount}
-        onPickPhotos={attachments.pickPhotos}
-        onPickFiles={attachments.pickFiles}
-        onClose={() => attachments.setAttachSheetOpen(false)}
       />
 
       <CenterModal
@@ -1385,7 +1378,6 @@ export function Compose({ navigation, route }) {
     attachmentsOpen,
     setAttachmentsOpen,
     setPickerModal,
-    setAttachSheetOpen,
     suggestionsEnabled,
     suggestionTypes,
     toolbarEnabled,
@@ -1404,6 +1396,8 @@ export function Compose({ navigation, route }) {
     handleModeChange,
     jsonEditor,
     selectComposeType,
+    pickPhotos,
+    pickFiles,
     pasteFromClipboard,
     toggleFileSpoiler,
     removeFile,
@@ -2134,7 +2128,8 @@ export function Compose({ navigation, route }) {
                   onDiscord={onDiscord}
                   open={attachmentsOpen}
                   onToggleOpen={() => setAttachmentsOpen((v) => !v)}
-                  onOpenSheet={() => setAttachSheetOpen(true)}
+                  onPickPhotos={pickPhotos}
+                  onPickFiles={pickFiles}
                   onPasteImage={pasteFromClipboard}
                   onToggleSpoiler={toggleFileSpoiler}
                   onRemoveFile={removeFile}
