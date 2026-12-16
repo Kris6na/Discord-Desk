@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Cache from '@react-native-async-storage/async-storage';
-import { Text, View, Pressable } from 'react-native';
+import { Text, View, Pressable, Keyboard } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Field,
   Button,
-  PressScale,
+  IconButton,
+  ActionSheetMenu,
+  CenterModal,
   SegmentedTabs,
   FocusScrollView,
   AvatarBadge,
@@ -15,6 +17,7 @@ import {
   BTN_SMALL,
   easeLayout,
   showAlert,
+  showToast,
 } from './ui';
 import { SearchablePickerModal, buildSettingsState } from './windows';
 import {
@@ -29,14 +32,50 @@ import {
 
 const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
+function formatSyncedAgo(ts) {
+  if (!ts) return 'Not synced';
+  const diff = Math.max(0, Date.now() - Number(ts));
+  if (diff < 60 * 1000) return 'Synced just now';
+  if (diff < 60 * 60 * 1000) return `Synced ${Math.floor(diff / 60000)}m ago`;
+  if (diff < 24 * 60 * 60 * 1000) return `Synced ${Math.floor(diff / 3600000)}h ago`;
+  return `Synced ${Math.floor(diff / 86400000)}d ago`;
+}
+
+function TagBadge({ label, accent = false }) {
+  const { colors, styles } = useTheme();
+  return (
+    <View
+      style={{
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: RADIUS.pill,
+        backgroundColor: accent ? colors.accentSoft : colors.cardAlt,
+        borderWidth: 1,
+        borderColor: accent ? colors.accentBorder : colors.border,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.smallMedium,
+          {
+            fontSize: 11,
+            color: accent ? colors.accent : colors.muted,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 export function Credentials({ cfg, save, navigation }) {
   const { colors, styles } = useTheme();
   const [tab, setTab] = useState('Bots');
   const [d, setD] = useState(() => buildSettingsState(cfg));
   const dRef = useRef(d);
   dRef.current = d;
-
-  const [editMode, setEditMode] = useState(false);
 
   const [addBotOpen, setAddBotOpen] = useState(false);
   const [botNickname, setBotNickname] = useState('');
@@ -47,6 +86,7 @@ export function Credentials({ cfg, save, navigation }) {
   const [guildPickerBot, setGuildPickerBot] = useState(null);
   const [availableGuilds, setAvailableGuilds] = useState([]);
   const [fetchingKey, setFetchingKey] = useState('');
+  const [syncingAllBotId, setSyncingAllBotId] = useState('');
   const [guildStats, setGuildStats] = useState({});
   const [channelPickerTarget, setChannelPickerTarget] = useState(null);
 
@@ -54,6 +94,12 @@ export function Credentials({ cfg, save, navigation }) {
   const [hookName, setHookName] = useState('');
   const [hookUrl, setHookUrl] = useState('');
   const [addingHook, setAddingHook] = useState(false);
+
+  const [botMenuTarget, setBotMenuTarget] = useState(null);
+  const [serverMenuTarget, setServerMenuTarget] = useState(null);
+  const [hookMenuTarget, setHookMenuTarget] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -133,6 +179,36 @@ export function Credentials({ cfg, save, navigation }) {
     await persistBotsAndDefault(nextBots, cur.defaultSender);
   };
 
+  const openRenameModal = (kind, item) => {
+    setRenameTarget({ kind, id: item.id, name: item.name || '' });
+    setRenameDraft(item.name || '');
+  };
+
+  const saveRename = async () => {
+    if (!renameTarget) return;
+    const clean = renameDraft.trim();
+    if (!clean) {
+      showAlert('Name Required', 'Enter a name to continue.');
+      return;
+    }
+    const cur = dRef.current;
+    if (renameTarget.kind === 'bot') {
+      const nextBots = (cur.bots || []).map((b) =>
+        b.id === renameTarget.id ? { ...b, name: clean } : b
+      );
+      setRenameTarget(null);
+      await persistBotsAndDefault(nextBots, cur.defaultSender);
+      showToast('Renamed', `Bot renamed to "${clean}".`, 'success');
+    } else {
+      const nextHooks = (cur.webhooks || []).map((h) =>
+        h.id === renameTarget.id ? { ...h, name: clean } : h
+      );
+      setRenameTarget(null);
+      await persistHooksAndDefault(nextHooks, cur.defaultSender);
+      showToast('Renamed', `Webhook renamed to "${clean}".`, 'success');
+    }
+  };
+
   const addBot = async () => {
     const cleanToken = botTokenDraft.trim();
     if (!cleanToken) {
@@ -178,12 +254,12 @@ export function Credentials({ cfg, save, navigation }) {
 
   const removeBot = (botItem) => {
     showAlert(
-      'Remove bot?',
+      'Delete bot?',
       `Remove "${botItem.name}" and clear its cached servers?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove',
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             for (const srv of botItem.servers || []) {
@@ -253,7 +329,7 @@ export function Credentials({ cfg, save, navigation }) {
     await persistBotsAndDefault(nextBots, cur.defaultSender);
   };
 
-  const runFetchGuildCache = async (botItem, srv) => {
+  const runFetchGuildCache = async (botItem, srv, { silent = false } = {}) => {
     const key = `${botItem.id}:${srv.id}`;
     setFetchingKey(key);
     try {
@@ -268,18 +344,51 @@ export function Credentials({ cfg, save, navigation }) {
           syncedAt: res.time,
         },
       }));
-      const memberHint =
-        res.members.length === 0
-          ? '\n\n0 members synced — enable Server Members Intent in the Discord Developer Portal if you want @member autocomplete.'
-          : '';
-      showAlert(
-        'Server Synced',
-        `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.members.length} members, and ${res.emojis.length} emojis for ${srv.name}.${memberHint}`
-      );
+      if (!silent) {
+        const memberHint =
+          res.members.length === 0
+            ? '\n\n0 members synced — enable Server Members Intent in the Discord Developer Portal if you want @member autocomplete.'
+            : '';
+        showAlert(
+          'Server Synced',
+          `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.members.length} members, and ${res.emojis.length} emojis for ${srv.name}.${memberHint}`
+        );
+      }
+      return true;
     } catch (e) {
-      showAlert('Sync Failed', e.message);
+      if (!silent) showAlert('Sync Failed', e.message);
+      return false;
     } finally {
       setFetchingKey('');
+    }
+  };
+
+  const runSyncAllServers = async (botItem) => {
+    const servers = Array.isArray(botItem?.servers) ? botItem.servers : [];
+    if (!servers.length || syncingAllBotId || fetchingKey) return;
+    setSyncingAllBotId(botItem.id);
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (const srv of servers) {
+        const ok = await runFetchGuildCache(botItem, srv, { silent: true });
+        if (ok) okCount += 1;
+        else failCount += 1;
+      }
+      if (failCount === 0) {
+        showToast(
+          'Servers Synced',
+          `Synced ${okCount} ${okCount === 1 ? 'server' : 'servers'} for ${botItem.name}.`,
+          'success'
+        );
+      } else {
+        showAlert(
+          'Sync Completed with Errors',
+          `Synced ${okCount} of ${servers.length} servers for ${botItem.name}. ${failCount} failed.`
+        );
+      }
+    } finally {
+      setSyncingAllBotId('');
     }
   };
 
@@ -300,12 +409,12 @@ export function Credentials({ cfg, save, navigation }) {
 
   const confirmRemoveGuild = (botItem, srv) => {
     showAlert(
-      'Remove server?',
+      'Delete server?',
       `Remove "${srv.name}" from ${botItem.name} and clear its cached data?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove',
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             await Cache.removeItem(botGuildCacheKey(botItem.id, srv.id)).catch(() => {});
@@ -390,12 +499,12 @@ export function Credentials({ cfg, save, navigation }) {
 
   const removeWebhook = (hookItem) => {
     showAlert(
-      'Remove webhook?',
+      'Delete webhook?',
       `Remove "${hookItem.name}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Remove',
+          text: 'Delete',
           style: 'destructive',
           onPress: async () => {
             easeLayout();
@@ -439,45 +548,30 @@ export function Credentials({ cfg, save, navigation }) {
     };
   }, [channelPickerTarget, d.bots, guildStats]);
 
-  const toggleEditMode = () => {
-    easeLayout();
-    setEditMode((v) => !v);
-  };
+  const activeBotMenu = useMemo(() => {
+    if (!botMenuTarget) return null;
+    return (d.bots || []).find((b) => b.id === botMenuTarget.id) || botMenuTarget;
+  }, [botMenuTarget, d.bots]);
 
-  const editHeaderButton = (
-    <PressScale
-      onPress={toggleEditMode}
-      style={({ pressed }) => ({
-        height: BTN_SMALL,
-        paddingHorizontal: 14,
-        borderRadius: RADIUS.pill,
-        backgroundColor: editMode ? colors.accentSoft : colors.cardAlt,
-        borderWidth: 1,
-        borderColor: editMode ? colors.accentBorder : colors.border,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        opacity: pressed ? 0.85 : 1,
-      })}
-    >
-      <Feather
-        name={editMode ? 'check' : 'edit-2'}
-        size={14}
-        color={editMode ? colors.accent : colors.text}
-      />
-      <Text style={[styles.smallMedium, { color: editMode ? colors.accent : colors.text }]}>
-        {editMode ? 'Done' : 'Edit'}
-      </Text>
-    </PressScale>
-  );
+  const activeServerMenu = useMemo(() => {
+    if (!serverMenuTarget) return null;
+    const latestBot =
+      (d.bots || []).find((b) => b.id === serverMenuTarget.botId) || null;
+    const latestSrv = latestBot
+      ? (latestBot.servers || []).find((s) => s.id === serverMenuTarget.serverId) || null
+      : null;
+    if (!latestBot || !latestSrv) return null;
+    return { bot: latestBot, srv: latestSrv };
+  }, [serverMenuTarget, d.bots]);
+
+  const activeHookMenu = useMemo(() => {
+    if (!hookMenuTarget) return null;
+    return (d.webhooks || []).find((h) => h.id === hookMenuTarget.id) || hookMenuTarget;
+  }, [hookMenuTarget, d.webhooks]);
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader
-        title="Credentials"
-        onBack={() => navigation?.goBack()}
-        right={editHeaderButton}
-      />
+      <ScreenHeader title="Credentials" onBack={() => navigation?.goBack()} />
 
       <View style={{ paddingHorizontal: 18, marginBottom: 14 }}>
         <SegmentedTabs
@@ -515,6 +609,7 @@ export function Credentials({ cfg, save, navigation }) {
                   botServers[0]?.id ||
                   '';
                 const isLoadingGuilds = loadingGuildsBotId === b.id;
+                const isSyncingAll = syncingAllBotId === b.id;
 
                 return (
                   <View key={b.id} style={styles.card}>
@@ -533,63 +628,37 @@ export function Credentials({ cfg, save, navigation }) {
                         accent={isDef}
                       />
                       <View style={{ flex: 1 }}>
-                        <Text numberOfLines={1} style={[styles.medium, { marginBottom: 2 }]}>
-                          {b.name}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.medium, { flexShrink: 1, marginBottom: 2 }]}
+                          >
+                            {b.name}
+                          </Text>
+                          {isDef ? <TagBadge label="Default" accent /> : null}
+                        </View>
                         <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                           {[
                             b.discordName ? `@${b.discordName}` : null,
                             `${botServers.length} ${
                               botServers.length === 1 ? 'server' : 'servers'
                             }`,
+                            isSyncingAll ? 'Syncing all…' : null,
                           ]
                             .filter(Boolean)
                             .join(' · ')}
                         </Text>
                       </View>
 
-                      <Pressable
-                        onPress={() => persistBotsAndDefault(d.bots || [], { kind: 'bot', id: b.id })}
-                        style={{
-                          height: BTN_SMALL,
-                          paddingHorizontal: 12,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: isDef ? colors.accentSoft : colors.cardAlt,
-                          borderWidth: 1,
-                          borderColor: isDef ? colors.accentBorder : colors.border,
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                      <IconButton
+                        compact
+                        icon="more-horizontal"
+                        accessibilityLabel={`More options for ${b.name}`}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setBotMenuTarget(b);
                         }}
-                      >
-                        <Text
-                          style={[
-                            styles.smallMedium,
-                            { color: isDef ? colors.accent : colors.muted },
-                          ]}
-                        >
-                          {isDef ? 'Default' : 'Set default'}
-                        </Text>
-                      </Pressable>
-
-                      {editMode ? (
-                        <Pressable
-                          accessibilityLabel={`Remove ${b.name}`}
-                          onPress={() => removeBot(b)}
-                          hitSlop={8}
-                          style={{
-                            width: BTN_SMALL,
-                            height: BTN_SMALL,
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: colors.dangerBg,
-                            borderWidth: 1,
-                            borderColor: colors.dangerBorder,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                          }}
-                        >
-                          <Feather name="x" size={15} color={colors.dangerText} />
-                        </Pressable>
-                      ) : null}
+                      />
                     </View>
 
                     <View
@@ -624,18 +693,18 @@ export function Credentials({ cfg, save, navigation }) {
                             <View
                               key={srv.id}
                               style={{
-                                paddingTop: 10,
-                                paddingBottom: 10,
-                                borderBottomWidth: sIdx === botServers.length - 1 ? 0 : 1,
+                                paddingTop: 12,
+                                paddingBottom: 12,
+                                borderBottomWidth: 1,
                                 borderColor: colors.border,
                               }}
                             >
                               <View
                                 style={{
                                   flexDirection: 'row',
-                                  alignItems: 'center',
+                                  alignItems: 'flex-start',
                                   justifyContent: 'space-between',
-                                  gap: 6,
+                                  gap: 8,
                                 }}
                               >
                                 <View style={{ flex: 1 }}>
@@ -678,74 +747,39 @@ export function Credentials({ cfg, save, navigation }) {
                                     </Pressable>
                                   ) : (
                                     <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
-                                      Not synced
+                                      No default channel set
                                     </Text>
                                   )}
                                 </View>
 
-                                <Pressable
-                                  onPress={() => setDefaultServerForBot(b, srv.id)}
-                                  style={{
-                                    height: BTN_SMALL,
-                                    paddingHorizontal: 12,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor: isSrvDef ? colors.accentSoft : colors.cardAlt,
-                                    borderWidth: 1,
-                                    borderColor: isSrvDef ? colors.accentBorder : colors.border,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
+                                <IconButton
+                                  compact
+                                  icon="more-horizontal"
+                                  accessibilityLabel={`More options for ${srv.name}`}
+                                  onPress={() => {
+                                    Keyboard.dismiss();
+                                    setServerMenuTarget({ botId: b.id, serverId: srv.id });
                                   }}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.smallMedium,
-                                      { color: isSrvDef ? colors.accent : colors.muted },
-                                    ]}
-                                  >
-                                    {isSrvDef ? 'Default' : 'Set default'}
-                                  </Text>
-                                </Pressable>
+                                />
+                              </View>
 
-                                <Pressable
-                                  disabled={!!fetchingKey}
-                                  onPress={() => confirmFetchGuild(b, srv)}
-                                  style={{
-                                    height: BTN_SMALL,
-                                    paddingHorizontal: 12,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor: colors.cardAlt,
-                                    borderWidth: 1,
-                                    borderColor: colors.border,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    gap: 5,
-                                  }}
-                                >
-                                  <Feather name="download" size={13} color={colors.accent} />
-                                  <Text style={styles.smallMedium}>
-                                    {isFetching ? 'Syncing…' : 'Sync'}
-                                  </Text>
-                                </Pressable>
-
-                                {editMode ? (
-                                  <Pressable
-                                    accessibilityLabel={`Remove ${srv.name}`}
-                                    onPress={() => confirmRemoveGuild(b, srv)}
-                                    hitSlop={8}
-                                    style={{
-                                      width: BTN_SMALL,
-                                      height: BTN_SMALL,
-                                      borderRadius: RADIUS.pill,
-                                      backgroundColor: colors.dangerBg,
-                                      borderWidth: 1,
-                                      borderColor: colors.dangerBorder,
-                                      alignItems: 'center',
-                                      justifyContent: 'center',
-                                    }}
-                                  >
-                                    <Feather name="x" size={14} color={colors.dangerText} />
-                                  </Pressable>
-                                ) : null}
+                              <View
+                                style={{
+                                  flexDirection: 'row',
+                                  flexWrap: 'wrap',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  marginTop: 6,
+                                }}
+                              >
+                                {isSrvDef ? <TagBadge label="Default" accent /> : null}
+                                <TagBadge
+                                  label={
+                                    isFetching
+                                      ? 'Syncing…'
+                                      : formatSyncedAgo(statObj?.syncedAt)
+                                  }
+                                />
                               </View>
 
                               {typeof cachedCount === 'number' && cachedMembers === 0 ? (
@@ -758,7 +792,7 @@ export function Credentials({ cfg, save, navigation }) {
                         })
                       )}
 
-                      <View style={{ marginTop: botServers.length > 0 ? 4 : 0 }}>
+                      <View style={{ marginTop: botServers.length > 0 ? 10 : 0 }}>
                         <Button
                           compact
                           quiet
@@ -869,56 +903,28 @@ export function Credentials({ cfg, save, navigation }) {
                       accent={isDef}
                     />
                     <View style={{ flex: 1 }}>
-                      <Text numberOfLines={1} style={[styles.medium, { marginBottom: 2 }]}>
-                        {h.name}
-                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.medium, { flexShrink: 1, marginBottom: 2 }]}
+                        >
+                          {h.name}
+                        </Text>
+                        {isDef ? <TagBadge label="Default" accent /> : null}
+                      </View>
                       <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
                         {destHint}
                       </Text>
                     </View>
-                    <Pressable
-                      onPress={() =>
-                        persistHooksAndDefault(d.webhooks || [], { kind: 'webhook', id: h.id })
-                      }
-                      style={{
-                        height: BTN_SMALL,
-                        paddingHorizontal: 12,
-                        borderRadius: RADIUS.pill,
-                        backgroundColor: isDef ? colors.accentSoft : colors.cardAlt,
-                        borderWidth: 1,
-                        borderColor: isDef ? colors.accentBorder : colors.border,
-                        alignItems: 'center',
-                        justifyContent: 'center',
+                    <IconButton
+                      compact
+                      icon="more-horizontal"
+                      accessibilityLabel={`More options for ${h.name}`}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setHookMenuTarget(h);
                       }}
-                    >
-                      <Text
-                        style={[
-                          styles.smallMedium,
-                          { color: isDef ? colors.accent : colors.muted },
-                        ]}
-                      >
-                        {isDef ? 'Default' : 'Set default'}
-                      </Text>
-                    </Pressable>
-                    {editMode ? (
-                      <Pressable
-                        accessibilityLabel={`Remove ${h.name}`}
-                        onPress={() => removeWebhook(h)}
-                        hitSlop={8}
-                        style={{
-                          width: BTN_SMALL,
-                          height: BTN_SMALL,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: colors.dangerBg,
-                          borderWidth: 1,
-                          borderColor: colors.dangerBorder,
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                      >
-                        <Feather name="x" size={15} color={colors.dangerText} />
-                      </Pressable>
-                    ) : null}
+                    />
                   </View>
                 );
               })
@@ -984,6 +990,209 @@ export function Credentials({ cfg, save, navigation }) {
           </View>
         )}
       </FocusScrollView>
+
+      {/* Bot Action Sheet */}
+      <ActionSheetMenu
+        visible={!!activeBotMenu}
+        title={activeBotMenu?.name || 'Bot'}
+        subtitle={activeBotMenu?.discordName ? `@${activeBotMenu.discordName}` : 'Discord Bot'}
+        onClose={() => setBotMenuTarget(null)}
+        actions={
+          activeBotMenu
+            ? (() => {
+                const isDef =
+                  d.defaultSender?.kind === 'bot' && d.defaultSender.id === activeBotMenu.id;
+                const hasServers = (activeBotMenu.servers || []).length > 0;
+                return [
+                  {
+                    key: 'default',
+                    icon: 'star',
+                    label: isDef ? 'Default sender' : 'Set as default sender',
+                    tone: isDef ? undefined : 'accent',
+                    disabled: isDef,
+                    onPress: () =>
+                      persistBotsAndDefault(dRef.current.bots || [], {
+                        kind: 'bot',
+                        id: activeBotMenu.id,
+                      }),
+                  },
+                  {
+                    key: 'sync-all',
+                    icon: 'refresh-cw',
+                    label: 'Sync all servers',
+                    disabled: !hasServers || !!fetchingKey || !!syncingAllBotId,
+                    onPress: () => runSyncAllServers(activeBotMenu),
+                  },
+                  {
+                    key: 'add-server',
+                    icon: 'plus',
+                    label: 'Add server',
+                    disabled: loadingGuildsBotId === activeBotMenu.id,
+                    onPress: () => openSelectServer(activeBotMenu),
+                  },
+                  {
+                    key: 'rename',
+                    icon: 'edit-2',
+                    label: 'Rename bot',
+                    onPress: () => openRenameModal('bot', activeBotMenu),
+                  },
+                  {
+                    key: 'delete',
+                    icon: 'trash-2',
+                    label: 'Delete bot',
+                    tone: 'danger',
+                    onPress: () => removeBot(activeBotMenu),
+                  },
+                ];
+              })()
+            : []
+        }
+      />
+
+      {/* Server Action Sheet */}
+      <ActionSheetMenu
+        visible={!!activeServerMenu}
+        title={activeServerMenu?.srv?.name || 'Server'}
+        subtitle={activeServerMenu?.bot?.name || ''}
+        onClose={() => setServerMenuTarget(null)}
+        actions={
+          activeServerMenu
+            ? (() => {
+                const { bot, srv } = activeServerMenu;
+                const statKey = `${bot.id}:${srv.id}`;
+                const statObj = guildStats[statKey];
+                const isSynced = typeof statObj?.channels === 'number';
+                const botServers = Array.isArray(bot.servers) ? bot.servers : [];
+                const effectiveDefId =
+                  (bot.defaultServerId &&
+                  botServers.some((sItem) => sItem.id === bot.defaultServerId)
+                    ? bot.defaultServerId
+                    : '') ||
+                  botServers[0]?.id ||
+                  '';
+                const isSrvDef = effectiveDefId === srv.id;
+                return [
+                  {
+                    key: 'sync',
+                    icon: 'download',
+                    label: isSynced ? 'Resync server' : 'Sync server',
+                    tone: 'accent',
+                    disabled: !!fetchingKey || !!syncingAllBotId,
+                    onPress: () => confirmFetchGuild(bot, srv),
+                  },
+                  {
+                    key: 'default-channel',
+                    icon: 'hash',
+                    label: 'Set default channel',
+                    disabled: !isSynced,
+                    onPress: () =>
+                      setChannelPickerTarget({
+                        botId: bot.id,
+                        serverId: srv.id,
+                        serverName: srv.name,
+                      }),
+                  },
+                  {
+                    key: 'default-server',
+                    icon: 'star',
+                    label: isSrvDef ? 'Default server' : 'Set as default server',
+                    disabled: isSrvDef,
+                    onPress: () => setDefaultServerForBot(bot, srv.id),
+                  },
+                  {
+                    key: 'delete',
+                    icon: 'trash-2',
+                    label: 'Delete server',
+                    tone: 'danger',
+                    onPress: () => confirmRemoveGuild(bot, srv),
+                  },
+                ];
+              })()
+            : []
+        }
+      />
+
+      {/* Webhook Action Sheet */}
+      <ActionSheetMenu
+        visible={!!activeHookMenu}
+        title={activeHookMenu?.name || 'Webhook'}
+        subtitle={
+          activeHookMenu?.channelId
+            ? `Channel ID: ${activeHookMenu.channelId}`
+            : activeHookMenu?.guildId
+            ? `Server ID: ${activeHookMenu.guildId}`
+            : 'Webhook'
+        }
+        onClose={() => setHookMenuTarget(null)}
+        actions={
+          activeHookMenu
+            ? (() => {
+                const isDef =
+                  d.defaultSender?.kind === 'webhook' &&
+                  d.defaultSender.id === activeHookMenu.id;
+                return [
+                  {
+                    key: 'default',
+                    icon: 'star',
+                    label: isDef ? 'Default sender' : 'Set as default sender',
+                    tone: isDef ? undefined : 'accent',
+                    disabled: isDef,
+                    onPress: () =>
+                      persistHooksAndDefault(dRef.current.webhooks || [], {
+                        kind: 'webhook',
+                        id: activeHookMenu.id,
+                      }),
+                  },
+                  {
+                    key: 'rename',
+                    icon: 'edit-2',
+                    label: 'Rename webhook',
+                    onPress: () => openRenameModal('webhook', activeHookMenu),
+                  },
+                  {
+                    key: 'delete',
+                    icon: 'trash-2',
+                    label: 'Delete webhook',
+                    tone: 'danger',
+                    onPress: () => removeWebhook(activeHookMenu),
+                  },
+                ];
+              })()
+            : []
+        }
+      />
+
+      {/* Rename Bot / Webhook Modal */}
+      <CenterModal
+        visible={!!renameTarget}
+        onClose={() => setRenameTarget(null)}
+        padding={20}
+      >
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 10 }]}>
+            {renameTarget?.kind === 'webhook' ? 'Rename Webhook' : 'Rename Bot'}
+          </Text>
+          <Field
+            label="Name"
+            value={renameDraft}
+            onChangeText={setRenameDraft}
+            placeholder="Enter new name"
+          />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <View style={{ flex: 1 }}>
+              <Button compact quiet title="Cancel" onPress={() => setRenameTarget(null)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                title="Save"
+                disabled={!renameDraft.trim()}
+                onPress={saveRename}
+              />
+            </View>
+          </View>
+        </View>
+      </CenterModal>
 
       <SearchablePickerModal
         visible={!!guildPickerBot}

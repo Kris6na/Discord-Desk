@@ -4,8 +4,10 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   Button,
+  Field,
   IconButton,
   ActionSheetMenu,
+  CenterModal,
   FocusScrollView,
   ScreenHeader,
   useTheme,
@@ -15,11 +17,22 @@ import {
 } from './ui';
 import { exportJsonFile } from './jsonEditor';
 
-export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onClearAll, onBack }) {
+export function SavedMessagesWindow({
+  items,
+  onUse,
+  onDelete,
+  onRename,
+  onDuplicate,
+  onImport,
+  onClearAll,
+  onBack,
+}) {
   const { colors, styles } = useTheme();
   const [search, setSearch] = useState('');
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const q = search.trim().toLowerCase();
   const filtered = q
@@ -95,6 +108,17 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onClearA
     }
   };
 
+  const confirmDeleteItem = (item) => {
+    showAlert(
+      'Delete saved message?',
+      `Remove "${item.title || 'Untitled Message'}" from Saved Messages?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => onDelete(item.id) },
+      ]
+    );
+  };
+
   const confirmClearAll = () => {
     if (!items || !items.length || !onClearAll) return;
     showAlert(
@@ -105,6 +129,19 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onClearA
         { text: 'Clear All', style: 'destructive', onPress: onClearAll },
       ]
     );
+  };
+
+  const submitRename = async () => {
+    if (!renameTarget || !onRename) return;
+    const clean = renameDraft.trim();
+    if (!clean) {
+      showAlert('Title Required', 'Enter a title for this saved message.');
+      return;
+    }
+    const targetId = renameTarget.id;
+    setRenameTarget(null);
+    setRenameDraft('');
+    await onRename(targetId, clean);
   };
 
   const headerMoreButton = (
@@ -217,6 +254,25 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onClearA
                   label: 'Load into Composer',
                   onPress: () => onUse(selectedItem),
                 },
+                onRename
+                  ? {
+                      key: 'rename',
+                      icon: 'edit-2',
+                      label: 'Rename',
+                      onPress: () => {
+                        setRenameTarget(selectedItem);
+                        setRenameDraft(selectedItem.title || '');
+                      },
+                    }
+                  : null,
+                onDuplicate
+                  ? {
+                      key: 'duplicate',
+                      icon: 'copy',
+                      label: 'Duplicate',
+                      onPress: () => onDuplicate(selectedItem),
+                    }
+                  : null,
                 {
                   key: 'export-one',
                   icon: 'upload',
@@ -235,12 +291,41 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onClearA
                   icon: 'trash-2',
                   label: 'Delete',
                   tone: 'danger',
-                  onPress: () => onDelete(selectedItem.id),
+                  onPress: () => confirmDeleteItem(selectedItem),
                 },
               ]
             : []
         }
       />
+
+      <CenterModal
+        visible={!!renameTarget}
+        onClose={() => setRenameTarget(null)}
+        padding={20}
+      >
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 10 }]}>Rename Saved Message</Text>
+          <Field
+            label="Title"
+            value={renameDraft}
+            onChangeText={setRenameDraft}
+            placeholder="Enter new title"
+          />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <View style={{ flex: 1 }}>
+              <Button compact quiet title="Cancel" onPress={() => setRenameTarget(null)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                title="Save"
+                disabled={!renameDraft.trim()}
+                onPress={submitRename}
+              />
+            </View>
+          </View>
+        </View>
+      </CenterModal>
     </View>
   );
 }

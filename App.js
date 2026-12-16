@@ -169,6 +169,8 @@ function AppShell({
   refreshLists,
   handleLoadSaved,
   handleDeleteSaved,
+  handleRenameSaved,
+  handleDuplicateSaved,
   handleImportSaved,
   handleClearAllSaved,
   handlePickSentHistory,
@@ -429,6 +431,8 @@ function AppShell({
                     items={savedItems}
                     onUse={(item) => handleLoadSaved(item, navigation)}
                     onDelete={handleDeleteSaved}
+                    onRename={handleRenameSaved}
+                    onDuplicate={handleDuplicateSaved}
                     onImport={handleImportSaved}
                     onClearAll={handleClearAllSaved}
                     onBack={() => navigation.goBack()}
@@ -760,6 +764,34 @@ export default function App() {
     await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
   };
 
+  const handleRenameSaved = async (id, nextTitle) => {
+    const clean = String(nextTitle || '').trim();
+    if (!clean) return;
+    const next = savedItemsRef.current.map((x) =>
+      x.id === id ? { ...x, title: clean, updatedAt: Date.now() } : x
+    );
+    savedItemsRef.current = next;
+    setSavedItems(next);
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
+    showToast('Renamed', `Renamed to "${clean}".`, 'success');
+  };
+
+  const handleDuplicateSaved = async (item) => {
+    if (!item) return;
+    const copyTitle = `${item.title || 'Untitled Message'} (Copy)`;
+    const dup = {
+      ...item,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: copyTitle,
+      updatedAt: Date.now(),
+    };
+    const next = [dup, ...savedItemsRef.current].slice(0, 50);
+    savedItemsRef.current = next;
+    setSavedItems(next);
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
+    showToast('Duplicated', `Created "${copyTitle}".`, 'success');
+  };
+
   const handleImportSaved = async (imported) => {
     const existing = savedItemsRef.current || [];
     const existingIds = new Set(existing.map((x) => x.id));
@@ -1020,6 +1052,8 @@ ${item.snippet || ''}`,
           refreshLists={refreshLists}
           handleLoadSaved={handleLoadSaved}
           handleDeleteSaved={handleDeleteSaved}
+          handleRenameSaved={handleRenameSaved}
+          handleDuplicateSaved={handleDuplicateSaved}
           handleImportSaved={handleImportSaved}
           handleClearAllSaved={handleClearAllSaved}
           handlePickSentHistory={handlePickSentHistory}
