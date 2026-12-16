@@ -819,7 +819,6 @@ export function Credentials({ cfg, save, navigation }) {
               </View>
             ) : (
               <Button
-                medium
                 quiet
                 icon="plus"
                 title="Add Bot Token"
@@ -969,7 +968,6 @@ export function Credentials({ cfg, save, navigation }) {
               </View>
             ) : (
               <Button
-                medium
                 quiet
                 icon="plus"
                 title="Add Webhook URL"

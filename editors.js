@@ -19,7 +19,6 @@ import {
   getCharCountdown,
   BTN_HEIGHT,
   BTN_MEDIUM,
-  BTN_SMALL,
 } from './ui';
 import { SuggestTextInput } from './suggestions';
 import { escapeButtonPart, splitButtonLine } from './buttonline';

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, Pressable, ScrollView, TextInput, Image, Dimensions } from 'react-native';
+import { View, Text, Pressable, ScrollView, TextInput, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Button,
@@ -14,7 +14,6 @@ import {
   SIZE,
   ModalHeader,
   BTN_HEIGHT,
-  BTN_MEDIUM,
 } from './ui';
 import { Embeds, Blocks } from './editors';
 import {
@@ -606,7 +605,7 @@ export function DestinationThreePanelModal({
         </View>
 
         <View style={{ marginTop: 14 }}>
-          <Button medium title="Done" onPress={onClose} />
+          <Button title="Done" onPress={onClose} />
         </View>
       </View>
     </CenterModal>

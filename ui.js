@@ -955,7 +955,6 @@ export function Button({
   style,
   textStyle,
   compact,
-  medium,
 }) {
   const { colors, styles } = useTheme();
   const isPrimaryDisabled = disabled && !quiet && !danger;

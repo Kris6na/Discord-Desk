@@ -90,7 +90,6 @@ const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
 const DRAFT_KEY = 'discord_desk_draft_v1';
 const MAX_SENT_HISTORY = 25;
 
-const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
 const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
 function sanitizeAttachmentName(rawName, fallback = 'file') {
@@ -192,7 +191,7 @@ function useCompose() {
 }
 
 export function ComposeProvider({ cfg, onSaveCfg, children }) {
-  const { colors, styles } = useTheme();
+  const { styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
   const cfgRef = useRef(cfg);
@@ -705,7 +704,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const message =
     parts[0]?.message || buildMessage(type, f, mentions, effectiveFiles, emojis);
 
-  const overCharLimit = mainText.length > maxLimit || (splitting && parts.length > maxSplitParts);
 
   const currentPayloadObject = useMemo(() => {
     const whole = buildMessage(type, f, mentions, effectiveFiles, emojis);
@@ -1214,7 +1212,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     ? !!activeHook
     : !!(activeBot && (channel || '').trim());
   const keptAttachments = editing?.attachments || [];
-  const partsErr = checkParts(parts, effectiveFiles);
+  const partsErr = checkParts(parts);
   const validationErr =
     keptAttachments.length + effectiveFiles.length > 10
       ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
@@ -1619,7 +1617,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     mainText,
     parts,
     message,
-    overCharLimit,
     handleModeChange,
     jsonText,
     jsonUndoStack,
@@ -2064,7 +2061,6 @@ export function Compose({ navigation, route }) {
     mainText,
     parts,
     message,
-    overCharLimit,
     handleModeChange,
     selectComposeType,
     pasteFromClipboard,

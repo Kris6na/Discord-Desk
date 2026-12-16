@@ -1026,7 +1026,7 @@ export function check(m, files = []) {
   );
 }
 
-export function checkParts(parts, files = []) {
+export function checkParts(parts) {
   if (!parts || !parts.length) return 'Write a message or attach a file.';
   const maxParts = MAX_SPLIT_PARTS;
   if (parts.length > maxParts) {
