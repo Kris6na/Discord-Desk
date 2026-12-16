@@ -8,6 +8,7 @@ import {
   createContext,
 } from 'react';
 import Cache from '@react-native-async-storage/async-storage';
+import * as Clipboard from 'expo-clipboard';
 import {
   Text,
   View,
@@ -19,11 +20,13 @@ import { Feather } from '@expo/vector-icons';
 import {
   Field,
   Button,
+  IconButton,
   Pill,
   PressScale,
   SegmentedTabs,
   SlideView,
   CenterModal,
+  ActionSheetMenu,
   FocusScrollView,
   AvatarBadge,
   ScreenHeader,
@@ -38,6 +41,7 @@ import {
   BTN_MEDIUM,
   BTN_SMALL,
   showAlert,
+  showToast,
 } from './ui';
 import {
   SuggestionsProvider,
@@ -1442,6 +1446,7 @@ export function Compose({ navigation, route }) {
     collapsedToLabel,
   } = useCompose();
 
+  const [composeMenuOpen, setComposeMenuOpen] = useState(false);
   const lastLoadKeyRef = useRef(null);
   const allowLeaveRef = useRef(false);
   const msgInputRef = useRef(null);
@@ -1730,7 +1735,23 @@ export function Compose({ navigation, route }) {
       activeGuildId={activeGuildId}
     >
       <View style={{ flex: 1 }}>
-        <ScreenHeader title={headerTitle} onBack={() => navigation.goBack()} />
+        <ScreenHeader
+          title={headerTitle}
+          onBack={() => navigation.goBack()}
+          right={
+            mode === 'Normal' ? (
+              <IconButton
+                compact
+                icon="more-horizontal"
+                accessibilityLabel="Message actions"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setComposeMenuOpen(true);
+                }}
+              />
+            ) : null
+          }
+        />
 
         <View style={{ paddingHorizontal: 18 }}>
           <SegmentedTabs
@@ -1762,6 +1783,9 @@ export function Compose({ navigation, route }) {
                 onCancel={jsonEditor.handleJsonCancel}
                 onExport={jsonEditor.handleJsonExport}
                 onImport={jsonEditor.handleJsonImportFile}
+                onCopy={jsonEditor.handleJsonCopy}
+                onPaste={jsonEditor.handleJsonPaste}
+                onClear={jsonEditor.handleJsonClear}
               />
             ) : null}
 
@@ -2429,6 +2453,63 @@ export function Compose({ navigation, route }) {
 
         <ComposeBottomBar />
         <SuggestionsPopup />
+
+        <ActionSheetMenu
+          visible={composeMenuOpen}
+          title="Message Actions"
+          onClose={() => setComposeMenuOpen(false)}
+          actions={[
+            type !== 'Components'
+              ? {
+                  key: 'copy-text',
+                  icon: 'copy',
+                  label: 'Copy message text',
+                  disabled: !mainText.trim(),
+                  onPress: async () => {
+                    await Clipboard.setStringAsync(mainText);
+                    showToast('Copied', 'Message text copied to clipboard.', 'success');
+                  },
+                }
+              : null,
+            type !== 'Components'
+              ? {
+                  key: 'paste-text',
+                  icon: 'clipboard',
+                  label: 'Paste text',
+                  onPress: async () => {
+                    const clip = await Clipboard.getStringAsync();
+                    if (!clip) {
+                      showToast('Clipboard empty', 'Nothing to paste.', 'info');
+                      return;
+                    }
+                    setMainText(mainText ? `${mainText}${clip}` : clip);
+                  },
+                }
+              : null,
+            !editing
+              ? {
+                  key: 'clear-draft',
+                  icon: 'trash-2',
+                  label: 'Clear draft',
+                  tone: 'danger',
+                  disabled: !isDirty && !mainText.trim() && files.length === 0,
+                  onPress: () => {
+                    showAlert('Clear draft?', 'Reset the current message fields and attachments?', [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Clear',
+                        style: 'destructive',
+                        onPress: () => {
+                          clearDraft();
+                          resetSession(null);
+                        },
+                      },
+                    ]);
+                  },
+                }
+              : null,
+          ]}
+        />
       </View>
     </SuggestionsProvider>
   );

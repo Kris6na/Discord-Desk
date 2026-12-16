@@ -1,17 +1,40 @@
 import { useState, useMemo } from 'react';
-import { Text, View, TextInput, Share, Keyboard } from 'react-native';
+import { Text, View, TextInput, Share, Keyboard, Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Clipboard from 'expo-clipboard';
 import {
   Button,
   IconButton,
+  ActionSheetMenu,
   useTheme,
   RADIUS,
   FONT,
   SIZE,
   showAlert,
+  showToast,
 } from './ui';
 import { fromMessage, parseDiscohookJson } from './load';
+
+export async function exportJsonFile(baseName, jsonString) {
+  if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
+    const perms =
+      await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+    if (!perms.granted) return false;
+    const cleanName = String(baseName || 'discord-desk').replace(/\.json$/i, '');
+    const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(
+      perms.directoryUri,
+      cleanName,
+      'application/json'
+    );
+    await FileSystem.writeAsStringAsync(fileUri, jsonString, {
+      encoding: FileSystem.EncodingType.UTF8,
+    });
+    return `${cleanName}.json`;
+  }
+  await Share.share({ message: jsonString });
+  return true;
+}
 
 export function useJsonEditor({
   editing,
@@ -148,10 +171,14 @@ export function useJsonEditor({
   };
 
   const handleJsonExport = async () => {
+    if (!jsonText.trim()) return;
     try {
-      await Share.share({ message: jsonText });
+      const saved = await exportJsonFile('discord-desk-message', jsonText);
+      if (typeof saved === 'string') {
+        showToast('Exported', `Saved ${saved}.`, 'success');
+      }
     } catch (e) {
-      showAlert('Export failed', e.message);
+      showAlert('Export failed', e?.message || 'Could not export JSON file.');
     }
   };
 
@@ -182,6 +209,35 @@ export function useJsonEditor({
     }
   };
 
+  const handleJsonCopy = async () => {
+    if (!jsonText.trim()) return;
+    await Clipboard.setStringAsync(jsonText);
+    showToast('Copied', 'JSON copied to clipboard.', 'success');
+  };
+
+  const handleJsonPaste = async () => {
+    try {
+      const clip = await Clipboard.getStringAsync();
+      if (!clip || !clip.trim()) {
+        showToast('Clipboard empty', 'Copy JSON text first.', 'info');
+        return;
+      }
+      let next = clip;
+      try {
+        next = JSON.stringify(JSON.parse(clip), null, 2);
+      } catch {}
+      handleJsonChange(next);
+      showToast('Pasted', 'Clipboard content inserted.', 'success');
+    } catch (e) {
+      showAlert('Paste failed', e?.message || 'Could not read clipboard.');
+    }
+  };
+
+  const handleJsonClear = () => {
+    if (!jsonText) return;
+    handleJsonChange('');
+  };
+
   return {
     jsonText,
     jsonUndoStack,
@@ -196,6 +252,9 @@ export function useJsonEditor({
     handleJsonCancel,
     handleJsonExport,
     handleJsonImportFile,
+    handleJsonCopy,
+    handleJsonPaste,
+    handleJsonClear,
   };
 }
 
@@ -211,8 +270,13 @@ export function JsonEditorPane({
   onCancel,
   onExport,
   onImport,
+  onCopy,
+  onPaste,
+  onClear,
 }) {
   const { colors, styles } = useTheme();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const hasText = Boolean((jsonText || '').trim());
 
   return (
     <View>
@@ -247,7 +311,7 @@ export function JsonEditorPane({
           </View>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 6 }}>
           <IconButton
             compact
             icon="rotate-ccw"
@@ -261,6 +325,15 @@ export function JsonEditorPane({
             accessibilityLabel="Redo JSON edit"
             disabled={!jsonRedoStack.length}
             onPress={onRedo}
+          />
+          <IconButton
+            compact
+            icon="more-horizontal"
+            accessibilityLabel="More JSON actions"
+            onPress={() => {
+              Keyboard.dismiss();
+              setMenuOpen(true);
+            }}
           />
         </View>
       </View>
@@ -286,44 +359,56 @@ export function JsonEditorPane({
         }}
       />
 
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+      <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
         <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Import"
-            onPress={onImport}
-            style={{ paddingHorizontal: 6 }}
-          />
+          <Button quiet title="Cancel" onPress={onCancel} />
         </View>
         <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Export"
-            onPress={onExport}
-            style={{ paddingHorizontal: 6 }}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            title="Apply"
-            disabled={!jsonValid}
-            onPress={onApply}
-            style={{ paddingHorizontal: 6 }}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Cancel"
-            onPress={onCancel}
-            style={{ paddingHorizontal: 6 }}
-          />
+          <Button title="Apply" disabled={!jsonValid} onPress={onApply} />
         </View>
       </View>
+
+      <ActionSheetMenu
+        visible={menuOpen}
+        title="JSON Actions"
+        onClose={() => setMenuOpen(false)}
+        actions={[
+          {
+            key: 'import',
+            icon: 'download',
+            label: 'Import .json file',
+            onPress: onImport,
+          },
+          {
+            key: 'export',
+            icon: 'upload',
+            label: 'Export .json file',
+            disabled: !hasText,
+            onPress: onExport,
+          },
+          {
+            key: 'copy',
+            icon: 'copy',
+            label: 'Copy JSON',
+            disabled: !hasText,
+            onPress: onCopy,
+          },
+          {
+            key: 'paste',
+            icon: 'clipboard',
+            label: 'Paste JSON',
+            onPress: onPaste,
+          },
+          {
+            key: 'clear',
+            icon: 'trash-2',
+            label: 'Clear',
+            tone: 'danger',
+            disabled: !jsonText,
+            onPress: onClear,
+          },
+        ]}
+      />
     </View>
   );
 }

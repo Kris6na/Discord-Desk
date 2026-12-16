@@ -1,19 +1,26 @@
 import { useState } from 'react';
-import { View, Text, TextInput, Share } from 'react-native';
+import { View, Text, TextInput, Keyboard } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
   Button,
+  IconButton,
+  ActionSheetMenu,
   FocusScrollView,
   ScreenHeader,
   useTheme,
   BTN_HEIGHT,
   showAlert,
+  showToast,
 } from './ui';
+import { exportJsonFile } from './jsonEditor';
 
-export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onBack }) {
+export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onClearAll, onBack }) {
   const { colors, styles } = useTheme();
   const [search, setSearch] = useState('');
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [selectedItem, setSelectedItem] = useState(null);
+
   const q = search.trim().toLowerCase();
   const filtered = q
     ? (items || []).filter(
@@ -23,20 +30,23 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onBack }
       )
     : items || [];
 
-  const handleExport = async () => {
-    if (!items || !items.length) return;
+  const handleExportList = async (listToExport, fileName = 'discord-desk-templates') => {
+    if (!listToExport || !listToExport.length) return;
     try {
       const payload = JSON.stringify(
         {
           app: 'discord-desk',
           version: 1,
           exportedAt: new Date().toISOString(),
-          items,
+          items: listToExport,
         },
         null,
         2
       );
-      await Share.share({ message: payload });
+      const saved = await exportJsonFile(fileName, payload);
+      if (typeof saved === 'string') {
+        showToast('Exported', `Saved ${saved}.`, 'success');
+      }
     } catch (e) {
       showAlert('Export failed', e?.message || 'Could not export saved messages.');
     }
@@ -85,9 +95,33 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onBack }
     }
   };
 
+  const confirmClearAll = () => {
+    if (!items || !items.length || !onClearAll) return;
+    showAlert(
+      'Clear all saved messages?',
+      `This removes all ${items.length} saved drafts and templates from this device.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear All', style: 'destructive', onPress: onClearAll },
+      ]
+    );
+  };
+
+  const headerMoreButton = (
+    <IconButton
+      compact
+      icon="more-horizontal"
+      accessibilityLabel="Saved messages actions"
+      onPress={() => {
+        Keyboard.dismiss();
+        setHeaderMenuOpen(true);
+      }}
+    />
+  );
+
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title="Saved Messages" onBack={onBack} />
+      <ScreenHeader title="Saved Messages" onBack={onBack} right={headerMoreButton} />
 
       <FocusScrollView
         style={{ flex: 1 }}
@@ -100,30 +134,6 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onBack }
           placeholderTextColor={colors.muted}
           style={[styles.input, { height: BTN_HEIGHT, paddingVertical: 0 }]}
         />
-
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-          <View style={{ flex: 1 }}>
-            <Button
-              compact
-              quiet
-              icon="upload"
-              title="Export Backup"
-              disabled={!items || items.length === 0}
-              onPress={handleExport}
-              style={{ paddingHorizontal: 8 }}
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Button
-              compact
-              quiet
-              icon="download"
-              title="Import Backup"
-              onPress={handleImport}
-              style={{ paddingHorizontal: 8 }}
-            />
-          </View>
-        </View>
 
         {filtered.length === 0 ? (
           <View style={styles.card}>
@@ -146,23 +156,91 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onImport, onBack }
               <Text numberOfLines={2} style={[styles.muted, { marginBottom: 10 }]}>
                 {item.snippet || '(No text content)'}
               </Text>
-              <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                 <View style={{ flex: 1 }}>
-                  <Button title="Load" icon="edit-3" onPress={() => onUse(item)} />
+                  <Button compact title="Load" icon="edit-3" onPress={() => onUse(item)} />
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Button
-                    danger
-                    title="Delete"
-                    icon="trash-2"
-                    onPress={() => onDelete(item.id)}
-                  />
-                </View>
+                <IconButton
+                  compact
+                  icon="more-horizontal"
+                  accessibilityLabel={`More options for ${item.title || 'saved message'}`}
+                  onPress={() => setSelectedItem(item)}
+                />
               </View>
             </View>
           ))
         )}
       </FocusScrollView>
+
+      <ActionSheetMenu
+        visible={headerMenuOpen}
+        title="Saved Messages"
+        onClose={() => setHeaderMenuOpen(false)}
+        actions={[
+          {
+            key: 'export-all',
+            icon: 'upload',
+            label: 'Export all as .json',
+            disabled: !items || items.length === 0,
+            onPress: () => handleExportList(items, 'discord-desk-templates'),
+          },
+          {
+            key: 'import',
+            icon: 'download',
+            label: 'Import .json backup',
+            onPress: handleImport,
+          },
+          onClearAll
+            ? {
+                key: 'clear-all',
+                icon: 'trash-2',
+                label: 'Clear all saved',
+                tone: 'danger',
+                disabled: !items || items.length === 0,
+                onPress: confirmClearAll,
+              }
+            : null,
+        ]}
+      />
+
+      <ActionSheetMenu
+        visible={!!selectedItem}
+        title={selectedItem?.title || 'Saved Message'}
+        subtitle={selectedItem?.type || 'Plain'}
+        onClose={() => setSelectedItem(null)}
+        actions={
+          selectedItem
+            ? [
+                {
+                  key: 'load',
+                  icon: 'edit-3',
+                  label: 'Load into Composer',
+                  onPress: () => onUse(selectedItem),
+                },
+                {
+                  key: 'export-one',
+                  icon: 'upload',
+                  label: 'Export as .json',
+                  onPress: () => {
+                    const slug = (selectedItem.title || 'template')
+                      .toLowerCase()
+                      .replace(/[^a-z0-9]+/g, '-')
+                      .replace(/^-|-$/g, '')
+                      .slice(0, 32);
+                    handleExportList([selectedItem], `discord-desk-${slug || 'template'}`);
+                  },
+                },
+                {
+                  key: 'delete',
+                  icon: 'trash-2',
+                  label: 'Delete',
+                  tone: 'danger',
+                  onPress: () => onDelete(selectedItem.id),
+                },
+              ]
+            : []
+        }
+      />
     </View>
   );
 }

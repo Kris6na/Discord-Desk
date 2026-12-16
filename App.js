@@ -170,11 +170,13 @@ function AppShell({
   handleLoadSaved,
   handleDeleteSaved,
   handleImportSaved,
+  handleClearAllSaved,
   handlePickSentHistory,
   handleReuseSentHistory,
   handleLoadByLink,
   handleDeleteSent,
   handleClearHistoryItem,
+  handleClearAllHistory,
 }) {
   const { colors, styles, isDark } = useTheme();
 
@@ -428,6 +430,7 @@ function AppShell({
                     onUse={(item) => handleLoadSaved(item, navigation)}
                     onDelete={handleDeleteSaved}
                     onImport={handleImportSaved}
+                    onClearAll={handleClearAllSaved}
                     onBack={() => navigation.goBack()}
                   />
                 )}
@@ -443,6 +446,7 @@ function AppShell({
                     onLoadByLink={(target) => handleLoadByLink(target, navigation)}
                     onDelete={handleDeleteSent}
                     onClear={handleClearHistoryItem}
+                    onClearAll={handleClearAllHistory}
                     onBack={() => navigation.goBack()}
                   />
                 )}
@@ -981,11 +985,25 @@ ${item.snippet || ''}`,
     );
   };
 
+  const handleClearAllSaved = async () => {
+    savedItemsRef.current = [];
+    setSavedItems([]);
+    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify([])).catch(() => {});
+    showToast('Cleared', 'All saved messages removed.', 'info');
+  };
+
   const handleClearHistoryItem = async (item) => {
     const next = sentHistoryRef.current.filter((x) => x.id !== item.id);
     sentHistoryRef.current = next;
     setSentHistory(next);
     await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
+  };
+
+  const handleClearAllHistory = async () => {
+    sentHistoryRef.current = [];
+    setSentHistory([]);
+    await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify([])).catch(() => {});
+    showToast('Cleared', 'Sent history cleared.', 'info');
   };
 
   return (
@@ -1003,11 +1021,13 @@ ${item.snippet || ''}`,
           handleLoadSaved={handleLoadSaved}
           handleDeleteSaved={handleDeleteSaved}
           handleImportSaved={handleImportSaved}
+          handleClearAllSaved={handleClearAllSaved}
           handlePickSentHistory={handlePickSentHistory}
           handleReuseSentHistory={handleReuseSentHistory}
           handleLoadByLink={handleLoadByLink}
           handleDeleteSent={handleDeleteSent}
           handleClearHistoryItem={handleClearHistoryItem}
+          handleClearAllHistory={handleClearAllHistory}
         />
       </ThemeProvider>
     </SafeAreaProvider>

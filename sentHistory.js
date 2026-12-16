@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, Keyboard } from 'react-native';
 import {
   Button,
   Field,
-  Pill,
+  IconButton,
+  ActionSheetMenu,
   CenterModal,
   FocusScrollView,
   ScreenHeader,
   useTheme,
+  showAlert,
 } from './ui';
 import { parseMessageRef } from './api';
 
@@ -19,11 +21,14 @@ export function EditHistoryWindow({
   onLoadByLink,
   onDelete,
   onClear,
+  onClearAll,
   onBack,
 }) {
   const { colors, styles } = useTheme();
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState('');
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [selectedItem, setSelectedItem] = useState(null);
 
   const parsedLink = parseMessageRef(linkDraft);
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
@@ -41,22 +46,34 @@ export function EditHistoryWindow({
     onLoadByLink(target);
   };
 
-  const loadLinkButton = onLoadByLink ? (
-    <Pill
-      icon="link"
-      label="Link"
-      tone="accent"
-      accessibilityLabel="Load message by Discord link"
+  const confirmClearAll = () => {
+    if (!history || !history.length || !onClearAll) return;
+    showAlert(
+      'Clear sent history?',
+      'This clears the local list on this device. Messages on Discord will not be deleted.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Clear All', style: 'destructive', onPress: onClearAll },
+      ]
+    );
+  };
+
+  const headerMoreButton = (
+    <IconButton
+      compact
+      icon="more-horizontal"
+      accessibilityLabel="Sent messages actions"
+      disabled={!!loadingId}
       onPress={() => {
-        setLinkDraft('');
-        setLinkModalOpen(true);
+        Keyboard.dismiss();
+        setHeaderMenuOpen(true);
       }}
     />
-  ) : null;
+  );
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title="Sent Messages" onBack={onBack} right={loadLinkButton} />
+      <ScreenHeader title="Sent Messages" onBack={onBack} right={headerMoreButton} />
 
       <FocusScrollView
         style={{ flex: 1 }}
@@ -70,8 +87,8 @@ export function EditHistoryWindow({
           </View>
         ) : (
           history.map((item) => {
-            const isLoadingEdit = loadingId === item.id;
-            const isLoadingReuse = loadingId === `reuse:${item.id}`;
+            const isLoadingThis =
+              loadingId === item.id || loadingId === `reuse:${item.id}`;
             return (
               <View key={item.id} style={styles.card}>
                 <View
@@ -95,62 +112,93 @@ export function EditHistoryWindow({
                 <Text numberOfLines={2} style={[styles.muted, { marginBottom: 10 }]}>
                   {item.snippet || '(Attachment / Embed / Components)'}
                 </Text>
-                <View style={{ gap: 8 }}>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <View style={{ flex: 1 }}>
-                      <Button
-                        compact
-                        title={isLoadingEdit ? 'Loading...' : 'Edit'}
-                        icon="edit-2"
-                        disabled={!!loadingId}
-                        onPress={() => onPick(item)}
-                        style={{ paddingHorizontal: 8 }}
-                      />
-                    </View>
-                    {onReuse ? (
-                      <View style={{ flex: 1 }}>
-                        <Button
-                          compact
-                          quiet
-                          title={isLoadingReuse ? 'Loading...' : 'Reuse'}
-                          icon="copy"
-                          disabled={!!loadingId}
-                          onPress={() => onReuse(item)}
-                          style={{ paddingHorizontal: 8 }}
-                        />
-                      </View>
-                    ) : null}
+                <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      compact
+                      title={isLoadingThis ? 'Loading...' : 'Edit'}
+                      icon="edit-2"
+                      disabled={!!loadingId}
+                      onPress={() => onPick(item)}
+                    />
                   </View>
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <View style={{ flex: 1 }}>
-                      <Button
-                        compact
-                        danger
-                        title="Delete"
-                        icon="trash-2"
-                        disabled={!!loadingId}
-                        onPress={() => onDelete(item)}
-                        style={{ paddingHorizontal: 8 }}
-                      />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Button
-                        compact
-                        quiet
-                        title="Clear"
-                        icon="x"
-                        disabled={!!loadingId}
-                        onPress={() => onClear(item)}
-                        style={{ paddingHorizontal: 8 }}
-                      />
-                    </View>
-                  </View>
+                  <IconButton
+                    compact
+                    icon="more-horizontal"
+                    accessibilityLabel="More options for sent message"
+                    disabled={!!loadingId}
+                    onPress={() => setSelectedItem(item)}
+                  />
                 </View>
               </View>
             );
           })
         )}
       </FocusScrollView>
+
+      <ActionSheetMenu
+        visible={headerMenuOpen}
+        title="Sent Messages"
+        onClose={() => setHeaderMenuOpen(false)}
+        actions={[
+          onLoadByLink
+            ? {
+                key: 'load-link',
+                icon: 'link',
+                label: 'Load by message link',
+                tone: 'accent',
+                onPress: () => {
+                  setLinkDraft('');
+                  setLinkModalOpen(true);
+                },
+              }
+            : null,
+          onClearAll
+            ? {
+                key: 'clear-all',
+                icon: 'trash-2',
+                label: 'Clear all history',
+                tone: 'danger',
+                disabled: !history || history.length === 0,
+                onPress: confirmClearAll,
+              }
+            : null,
+        ]}
+      />
+
+      <ActionSheetMenu
+        visible={!!selectedItem}
+        title={selectedItem?.channelName || 'Sent Message'}
+        subtitle={selectedItem?.senderName || ''}
+        onClose={() => setSelectedItem(null)}
+        actions={
+          selectedItem
+            ? [
+                onReuse
+                  ? {
+                      key: 'reuse',
+                      icon: 'copy',
+                      label: 'Reuse as new draft',
+                      onPress: () => onReuse(selectedItem),
+                    }
+                  : null,
+                {
+                  key: 'clear',
+                  icon: 'x',
+                  label: 'Remove from history',
+                  onPress: () => onClear(selectedItem),
+                },
+                {
+                  key: 'delete',
+                  icon: 'trash-2',
+                  label: 'Delete from Discord',
+                  tone: 'danger',
+                  onPress: () => onDelete(selectedItem),
+                },
+              ]
+            : []
+        }
+      />
 
       <CenterModal
         visible={linkModalOpen}

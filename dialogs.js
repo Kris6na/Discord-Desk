@@ -517,3 +517,79 @@ export function AppDialogHost() {
     </>
   );
 }
+
+export function ActionSheetMenu({ visible, title, subtitle, actions = [], onClose }) {
+  const { colors, styles } = useTheme();
+  const list = (actions || []).filter(Boolean);
+  return (
+    <BottomSheet visible={visible} onClose={onClose}>
+      {title ? (
+        <View style={{ marginBottom: 12 }}>
+          <Text numberOfLines={1} style={styles.title}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text numberOfLines={1} style={[styles.muted, { marginTop: 2, marginBottom: 0 }]}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+
+      <View
+        style={{
+          backgroundColor: colors.bg,
+          borderRadius: RADIUS.field,
+          borderWidth: 1,
+          borderColor: colors.border,
+          overflow: 'hidden',
+        }}
+      >
+        {list.map((act, idx) => {
+          const isDanger = act.tone === 'danger';
+          const isAccent = act.tone === 'accent';
+          const isDisabled = !!act.disabled;
+          const textColor = isDanger
+            ? colors.dangerText
+            : isAccent
+            ? colors.accent
+            : colors.text;
+          const iconColor = isDanger
+            ? colors.dangerText
+            : isAccent
+            ? colors.accent
+            : colors.muted;
+          return (
+            <Pressable
+              key={act.key || act.label}
+              disabled={isDisabled}
+              onPress={() => {
+                onClose?.();
+                if (act.onPress) {
+                  setTimeout(() => act.onPress(), 40);
+                }
+              }}
+              style={({ pressed }) => ({
+                minHeight: 48,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                borderTopWidth: idx === 0 ? 0 : 1,
+                borderColor: colors.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                backgroundColor: pressed && !isDisabled ? colors.cardAlt : 'transparent',
+                opacity: isDisabled ? 0.38 : 1,
+              })}
+            >
+              {act.icon ? <Feather name={act.icon} size={17} color={iconColor} /> : null}
+              <Text numberOfLines={1} style={[styles.medium, { color: textColor, flex: 1 }]}>
+                {act.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </BottomSheet>
+  );
+}
