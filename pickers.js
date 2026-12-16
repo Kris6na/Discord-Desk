@@ -318,6 +318,7 @@ export function DestinationThreePanelModal({
   selectedThreadName = '',
   threadName = '',
   threadEmptyText = 'No threads available.',
+  hideThread = false,
   onSelectServer,
   onSelectChannel,
   onSelectThread,
@@ -387,37 +388,39 @@ export function DestinationThreePanelModal({
         />
       ),
     },
-    {
-      key: 'thread',
-      title: 'Thread (Optional)',
-      value: threadValue || 'None',
-      render: () => (
-        <PickerOptionList
-          items={threads}
-          selectedId={selectedThreadId}
-          emptyText={threadEmptyText}
-          allowClear
-          actionLabel="New Thread"
-          actionActive={!!(threadName || '').trim()}
-          actionSubtitle={
-            (threadName || '').trim() ? (threadName || '').trim() : ''
-          }
-          onAction={() => {
-            onClose?.();
-            onCreateThread?.();
-          }}
-          onSelect={(id) => {
-            onSelectThread?.(id);
-            easeLayout();
-            setOpenSection('');
-          }}
-          onCloseAfterSelect={false}
-          onClose={onClose}
-          maxHeight={230}
-        />
-      ),
-    },
-  ];
+    !hideThread
+      ? {
+          key: 'thread',
+          title: 'Thread (Optional)',
+          value: threadValue || 'None',
+          render: () => (
+            <PickerOptionList
+              items={threads}
+              selectedId={selectedThreadId}
+              emptyText={threadEmptyText}
+              allowClear
+              actionLabel="New Thread"
+              actionActive={!!(threadName || '').trim()}
+              actionSubtitle={
+                (threadName || '').trim() ? (threadName || '').trim() : ''
+              }
+              onAction={() => {
+                onClose?.();
+                onCreateThread?.();
+              }}
+              onSelect={(id) => {
+                onSelectThread?.(id);
+                easeLayout();
+                setOpenSection('');
+              }}
+              onCloseAfterSelect={false}
+              onClose={onClose}
+              maxHeight={230}
+            />
+          ),
+        }
+      : null,
+  ].filter(Boolean);
 
   return (
     <CenterModal visible={visible} onClose={onClose} padding={16}>

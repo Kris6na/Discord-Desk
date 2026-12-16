@@ -1648,14 +1648,20 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         selectedServerId={activeGuildId}
         selectedServerName={activeGuildId ? selectedServerLabel : ''}
         serverEmptyText="No servers linked. Add one in Credentials."
-        channels={filteredChannels.map((ch) => ({
-          ...ch,
-          name: ch.label || ch.name,
-          subtitle: '',
-        }))}
+        channels={filteredChannels
+          .filter((ch) => (attachThreadOpen ? ch.type !== 15 : true))
+          .map((ch) => ({
+            ...ch,
+            name: ch.label || ch.name,
+            subtitle: '',
+          }))}
         selectedChannelId={channel}
         selectedChannelName={channel ? selectedChannelLabel : ''}
-        channelEmptyText="No channels synced. Sync this server in Credentials."
+        channelEmptyText={
+          attachThreadOpen
+            ? 'No text or announcement channels available for attaching threads.'
+            : 'No channels synced. Sync this server in Credentials.'
+        }
         threads={filteredThreads.map((th) => ({
           ...th,
           name: th.label || th.name,
@@ -1667,10 +1673,13 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         selectedThreadId={f.threadId}
         threadName={f.threadName || ''}
         threadEmptyText="No active threads found."
+        hideThread={attachThreadOpen}
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
-            setChannel(senderKind === 'bot' ? defaultTargetFor(activeBot, id).channel : '');
+            const nextDefault = senderKind === 'bot' ? defaultTargetFor(activeBot, id).channel : '';
+            const nextChObj = nextDefault ? list.find((x) => x.id === nextDefault) : null;
+            setChannel(attachThreadOpen && nextChObj?.type === 15 ? '' : nextDefault);
             setF((old) => ({ ...old, threadId: '', threadName: '' }));
           }
         }}
