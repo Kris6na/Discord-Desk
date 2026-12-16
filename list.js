@@ -7,6 +7,7 @@ import {
   useTheme,
   RADIUS,
   easeLayout,
+  showToast,
   MOTION,
   motionDuration,
 } from './ui';
@@ -89,6 +90,8 @@ export function HeaderIconButton({ label, onPress, disabled, active, style, chil
           {
             padding: 6,
             borderRadius: 8,
+            borderWidth: 1,
+            borderColor: active ? colors.accentBorder : 'transparent',
             backgroundColor: active
               ? colors.accentSoft
               : pressed && !disabled
@@ -237,9 +240,27 @@ export default function List({
     [n[i], n[to]] = [n[to], n[i]];
     onChange(n);
   };
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
   const remove = (i) => {
+    const removedItem = items[i];
+    if (!removedItem) return;
+    const label = removedItem.kind || name || 'Item';
     easeLayout();
     onChange(items.filter((_, n) => n !== i));
+    showToast(`${label} deleted`, '', 'info', {
+      label: 'Undo',
+      onPress: () => {
+        const current = itemsRef.current || [];
+        if (current.some((x) => x.id === removedItem.id)) return;
+        easeLayout();
+        const restored = [...current];
+        const insertAt = Math.min(Math.max(0, i), restored.length);
+        restored.splice(insertAt, 0, removedItem);
+        onChange(restored);
+      },
+    });
   };
 
   const useSheet = adds.length > 1;

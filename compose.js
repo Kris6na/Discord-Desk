@@ -1991,7 +1991,12 @@ function ComposeBottomBar() {
         }}
       >
         <View style={{ flex: 1 }}>
-          <Button quiet title="Save" onPress={() => openSaveModal(null)} />
+          <Button
+            quiet
+            title="Save"
+            disabled={!!validationErr}
+            onPress={() => openSaveModal(null)}
+          />
         </View>
         <View style={{ flex: 1 }}>
           <Button

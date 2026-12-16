@@ -76,27 +76,27 @@ export const DARK_COLORS = {
 
 export const LIGHT_COLORS = {
   isDark: false,
-  bg: '#F4F6F9',
+  bg: '#EEF2F6',
   card: '#FFFFFF',
-  cardAlt: '#EDF1F6',
-  border: '#DCE2EA',
-  inputBorder: '#D5DCE6',
-  text: '#111827',
-  muted: '#526071',
-  accent: '#167C6E',
+  cardAlt: '#E6ECF3',
+  border: '#CBD4E1',
+  inputBorder: '#BCC7D6',
+  text: '#0F172A',
+  muted: '#475569',
+  accent: '#136F63',
   accentText: '#FFFFFF',
-  accentSoft: '#E3F5F2',
-  accentBorder: '#8FD1C7',
-  accentDisabledBg: '#CFE7E3',
-  accentDisabledBorder: '#B3D7D1',
-  accentDisabledText: '#4F7A73',
-  danger: '#C93B3B',
-  dangerBg: '#FDECEC',
-  dangerBorder: '#F2B8B8',
-  dangerText: '#B92B2B',
-  overlay: 'rgba(15, 23, 42, 0.45)',
+  accentSoft: '#D5EFEA',
+  accentBorder: '#5EB8AA',
+  accentDisabledBg: '#CBE3DF',
+  accentDisabledBorder: '#A3CEC7',
+  accentDisabledText: '#47706A',
+  danger: '#C53030',
+  dangerBg: '#FDE4E4',
+  dangerBorder: '#E59898',
+  dangerText: '#9B2C2C',
+  overlay: 'rgba(15, 23, 42, 0.48)',
   toastBg: '#FFFFFF',
-  hoverFill: '#E4E9F0',
+  hoverFill: '#DCE3EC',
 };
 
 // Mutable active palette so legacy `c` references always stay in sync with current theme
@@ -1264,17 +1264,19 @@ function inferToastTone(title = '', message = '') {
   return 'info';
 }
 
-export function showToast(title, message = '', tone = 'auto') {
+export function showToast(title, message = '', tone = 'auto', action = null) {
   if (!toastListener) return;
   const resolvedTone = tone === 'auto' ? inferToastTone(title, message) : tone;
-  const textLen = (title || '').length + (message || '').length;
-  const duration = resolvedTone === 'error' || textLen > 65 ? 3800 : 2800;
+  const msgLen = (message || '').length;
+  const extraMs = msgLen > 0 ? Math.min(2000, Math.round(msgLen * 28)) : 0;
+  const duration = 2000 + extraMs;
   toastListener({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: title || '',
     message: message || '',
     tone: resolvedTone,
     duration,
+    action: action && action.label && typeof action.onPress === 'function' ? action : null,
   });
 }
 
@@ -1403,6 +1405,7 @@ export function AppDialogHost() {
           }}
         >
           <Animated.View
+            pointerEvents={toast.action ? 'box-none' : 'none'}
             style={{
               width: '100%',
               maxWidth: 420,
@@ -1410,8 +1413,8 @@ export function AppDialogHost() {
               transform: [{ translateY: toastTranslateY }, { scale: toastScale }],
             }}
           >
-            <Pressable
-              onPress={hideToast}
+            <View
+              pointerEvents={toast.action ? 'auto' : 'none'}
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -1423,7 +1426,7 @@ export function AppDialogHost() {
                 paddingHorizontal: 14,
                 paddingVertical: 11,
                 shadowColor: '#000',
-                shadowOpacity: isDark ? 0.4 : 0.12,
+                shadowOpacity: isDark ? 0.4 : 0.14,
                 shadowRadius: 12,
                 shadowOffset: { width: 0, height: 6 },
                 elevation: 10,
@@ -1458,7 +1461,31 @@ export function AppDialogHost() {
                   </Text>
                 ) : null}
               </View>
-            </Pressable>
+              {toast.action ? (
+                <Pressable
+                  onPress={() => {
+                    const fn = toast.action?.onPress;
+                    hideToast();
+                    if (fn) fn();
+                  }}
+                  style={({ pressed }) => ({
+                    height: 30,
+                    paddingHorizontal: 12,
+                    borderRadius: RADIUS.pill,
+                    backgroundColor: colors.accentSoft,
+                    borderWidth: 1,
+                    borderColor: colors.accentBorder,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    opacity: pressed ? 0.8 : 1,
+                  })}
+                >
+                  <Text style={[styles.smallMedium, { color: colors.accent }]}>
+                    {toast.action.label}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           </Animated.View>
         </View>
       ) : null}
