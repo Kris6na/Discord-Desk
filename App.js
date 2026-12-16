@@ -19,7 +19,7 @@ import { ComposeProvider, Compose } from './compose';
 import { Credentials } from './credentials';
 import { Settings } from './settings';
 import { useUpdater } from './updates';
-import { SavedMessagesWindow, EditHistoryWindow, getBots, getWebhooks } from './windows';
+import { SavedMessagesWindow, EditHistoryWindow, ThreadBuilderWindow, getBots, getWebhooks } from './windows';
 import { fromMessage } from './load';
 import {
   discord,
@@ -212,6 +212,19 @@ function AppShell({
 
   const navItems = [
     {
+      id: 'Compose',
+      title: 'New Message',
+      subtitle: 'Plain text, embeds & Components V2',
+      icon: 'edit-3',
+      params: () => ({ loadKey: Date.now(), initialLoad: null }),
+    },
+    {
+      id: 'ThreadBuilder',
+      title: 'Thread Builder',
+      subtitle: 'Create threads with queued messages',
+      icon: 'message-square',
+    },
+    {
       id: 'EditHistory',
       title: 'Sent Messages',
       subtitle: 'Manage recently sent messages',
@@ -249,7 +262,7 @@ function AppShell({
             theme={navTheme}
             onStateChange={(state) => {
               const current = state?.routes?.[state.index]?.name;
-              if (current === 'Home' || current === 'Saved' || current === 'EditHistory') {
+              if (current === 'Home' || current === 'Saved' || current === 'EditHistory' || current === 'ThreadBuilder') {
                 refreshLists();
               }
             }}
@@ -281,51 +294,6 @@ function AppShell({
                         Bot & webhook studio for Discord
                       </Text>
 
-                      {/* Hero Card: New Message */}
-                      <PressScale
-                        onPress={() =>
-                          navigation.navigate('Compose', {
-                            loadKey: Date.now(),
-                            initialLoad: null,
-                          })
-                        }
-                        style={({ pressed }) => ({
-                          backgroundColor: colors.accentSoft,
-                          borderRadius: RADIUS.card,
-                          borderWidth: 1,
-                          borderColor: colors.accentBorder,
-                          padding: 16,
-                          marginBottom: 14,
-                          opacity: pressed ? 0.9 : 1,
-                        })}
-                      >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                          <View
-                            style={{
-                              width: 48,
-                              height: 48,
-                              borderRadius: RADIUS.field,
-                              backgroundColor: colors.card,
-                              borderWidth: 1,
-                              borderColor: colors.accentBorder,
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <Feather name="edit-3" size={20} color={colors.accent} />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.medium, { marginBottom: 2 }]}>
-                              New Message
-                            </Text>
-                            <Text style={[styles.muted, { marginBottom: 0 }]}>
-                              Plain text, embeds & Components V2
-                            </Text>
-                          </View>
-                          <Feather name="chevron-right" size={18} color={colors.muted} />
-                        </View>
-                      </PressScale>
-
                       {/* Grouped Navigation Card */}
                       <View
                         style={{
@@ -344,7 +312,7 @@ function AppShell({
                             ) : null}
                             <PressScale
                               scaleTo={0.985}
-                              onPress={() => navigation.navigate(item.id)}
+                              onPress={() => navigation.navigate(item.id, item.params ? item.params() : undefined)}
                               style={({ pressed }) => ({
                                 paddingHorizontal: 16,
                                 paddingVertical: 15,
@@ -426,6 +394,18 @@ function AppShell({
               </Stack.Screen>
 
               <Stack.Screen name="Compose" component={Compose} />
+
+              <Stack.Screen name="ThreadBuilder">
+                {({ navigation }) => (
+                  <ThreadBuilderWindow
+                    cfg={cfg}
+                    savedItems={savedItems}
+                    sentHistory={sentHistory}
+                    onRefreshLists={refreshLists}
+                    onBack={() => navigation.goBack()}
+                  />
+                )}
+              </Stack.Screen>
 
               <Stack.Screen name="Saved">
                 {({ navigation }) => (

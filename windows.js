@@ -13,3 +13,4 @@ export {
 
 export { SavedMessagesWindow } from './savedMessages';
 export { EditHistoryWindow } from './sentHistory';
+export { ThreadBuilderWindow } from './threadBuilder';

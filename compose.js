@@ -168,7 +168,7 @@ function useCompose() {
   return ctx;
 }
 
-export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefreshLists, children }) {
+export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, children }) {
   const { colors, styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
@@ -201,39 +201,19 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
-  const [attachThreadOpen, setAttachThreadOpen] = useState(false);
-  const [attachThreadName, setAttachThreadName] = useState('');
-  const [attachParentLink, setAttachParentLink] = useState('');
-  const [attachParentSentId, setAttachParentSentId] = useState('');
-  const [attachParentSavedId, setAttachParentSavedId] = useState('');
-  const [attachThreadSavedId, setAttachThreadSavedId] = useState('');
-  const [savedPickerTarget, setSavedPickerTarget] = useState(null); // 'parent' | 'first' | null
-  const [sentPickerTarget, setSentPickerTarget] = useState(null); // 'parent' | 'reply' | null
-  const [localSavedItems, setLocalSavedItems] = useState(Array.isArray(savedItems) ? savedItems : []);
-  const [localSentHistory, setLocalSentHistory] = useState(Array.isArray(sentHistory) ? sentHistory : []);
+  const [replySentPickerOpen, setReplySentPickerOpen] = useState(false);
+  const [localSentHistory, setLocalSentHistory] = useState(
+    Array.isArray(sentHistory) ? sentHistory : []
+  );
   const [editLinkModalOpen, setEditLinkModalOpen] = useState(false);
   const [editLinkDraft, setEditLinkDraft] = useState('');
   const [loadingEditLink, setLoadingEditLink] = useState(false);
-
-  useEffect(() => {
-    if (Array.isArray(savedItems)) {
-      setLocalSavedItems(savedItems);
-    }
-  }, [savedItems]);
 
   useEffect(() => {
     if (Array.isArray(sentHistory)) {
       setLocalSentHistory(sentHistory);
     }
   }, [sentHistory]);
-
-  const refreshSavedPickerList = useCallback(async () => {
-    try {
-      const raw = await Cache.getItem(SAVED_MESSAGES_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) setLocalSavedItems(parsed);
-    } catch {}
-  }, []);
 
   const refreshSentPickerList = useCallback(async () => {
     try {
@@ -441,8 +421,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
   const resetSession = useCallback(
     (initialLoad) => {
-      loadedFromExistingRef.current =
-        !!initialLoad && initialLoad.kind !== 'composeInThread';
+      loadedFromExistingRef.current = !!initialLoad && initialLoad.kind !== 'composeInThread';
       setSavedId(initialLoad?.kind === 'saved' ? initialLoad.item.id : '');
       setMode('Normal');
       setSlideDir(0);
@@ -453,20 +432,11 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
       setReplyOpen(false);
-      setAttachThreadOpen(false);
-      setAttachThreadName('');
-      setAttachParentLink('');
-      setAttachParentSentId('');
-      setAttachParentSavedId('');
-      setAttachThreadSavedId('');
-      setSavedPickerTarget(null);
-      setSentPickerTarget(null);
+      setReplySentPickerOpen(false);
       setEditLinkModalOpen(false);
       setEditLinkDraft('');
       resetAttachments();
       jsonEditor.resetJson();
-      refreshSavedPickerList();
-      refreshSentPickerList();
 
       const defSender = getDefaultSender(cfg);
 
@@ -623,26 +593,8 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         files: files.map((x) => `${x.id}:${x.spoiler ? 1 : 0}`),
         kept: editing?.attachments?.map((x) => x.id),
         mentions,
-        attachThreadOpen,
-        attachThreadName,
-        attachParentLink,
-        attachParentSentId,
-        attachParentSavedId,
-        attachThreadSavedId,
       }),
-    [
-      type,
-      f,
-      files,
-      editing,
-      mentions,
-      attachThreadOpen,
-      attachThreadName,
-      attachParentLink,
-      attachParentSentId,
-      attachParentSavedId,
-      attachThreadSavedId,
-    ]
+    [type, f, files, editing, mentions]
   );
 
   useEffect(() => {
@@ -659,33 +611,10 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const isDirty = useMemo(() => {
     if (!ready || baselineSnapshot === null) return false;
     if (contentSnapshot === baselineSnapshot) return false;
-    if (attachThreadOpen) {
-      return Boolean(
-        attachThreadName.trim() ||
-          attachParentLink.trim() ||
-          attachParentSentId ||
-          attachParentSavedId ||
-          attachThreadSavedId
-      );
-    }
     // On a fresh blank message, only prompt if real message content exists
-    if (!loadedFromExistingRef.current && !editing && !hasContent) {
-      return false;
-    }
+    if (!loadedFromExistingRef.current && !editing && !hasContent) return false;
     return true;
-  }, [
-    ready,
-    baselineSnapshot,
-    contentSnapshot,
-    editing,
-    attachThreadOpen,
-    hasContent,
-    attachThreadName,
-    attachParentLink,
-    attachParentSentId,
-    attachParentSavedId,
-    attachThreadSavedId,
-  ]);
+  }, [ready, baselineSnapshot, contentSnapshot, editing, hasContent]);
 
   const canSave = hasContent || (editing?.attachments?.length || 0) > 0;
 
@@ -719,7 +648,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   }, [clearDraft, resetSession]);
 
   useEffect(() => {
-    if (!isDirty || editing || attachThreadOpen || cfg.autoSaveDraft === false) return;
+    if (!isDirty || editing || cfg.autoSaveDraft === false) return;
     const hasTextOrBlocks =
       !!(type === 'Embed' ? f.above : type === 'Plain' ? f.body : '')?.trim() ||
       (type === 'Embed' && hasEmbedContent(f)) ||
@@ -768,117 +697,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
-  const selectedChObj = useMemo(() => list.find((x) => x.id === channel) || null, [list, channel]);
-  const isForumChannel = selectedChObj?.type === 15;
-  const canReply =
-    senderKind === 'bot' && !editing && !(f.threadName || '').trim();
-  const canAttachThread =
-    senderKind === 'bot' &&
-    !editing &&
-    !isForumChannel &&
-    !(f.threadId || '').trim() &&
-    !(f.threadName || '').trim();
-
-  const selectedAttachParentSent = useMemo(
-    () =>
-      attachParentSentId
-        ? localSentHistory.find((x) => x.id === attachParentSentId) || null
-        : null,
-    [localSentHistory, attachParentSentId]
-  );
-
-  const selectedAttachParentSaved = useMemo(
-    () =>
-      attachParentSavedId
-        ? localSavedItems.find((x) => x.id === attachParentSavedId) || null
-        : null,
-    [localSavedItems, attachParentSavedId]
-  );
-
-  const attachParentLinkParsed = useMemo(
-    () => (attachParentLink.trim() ? parseMessageRef(attachParentLink) : null),
-    [attachParentLink]
-  );
-
-  const attachParentLinkValid = Boolean(
-    attachParentLinkParsed?.isLink &&
-      attachParentLinkParsed.channelId &&
-      attachParentLinkParsed.messageId
-  );
-
-  const isAttachParentExisting = Boolean(
-    attachThreadOpen && (selectedAttachParentSent || attachParentLinkValid)
-  );
-
-  const buildPartsFromSaved = useCallback(
-    (savedItem, { replyTo = '' } = {}) => {
-      if (!savedItem) return [];
-      const savedForm = {
-        ...defaultFormFromCfg(cfg),
-        ...(savedItem.f || {}),
-        replyTo,
-      };
-      const savedMentionArg = savedItem.mentions
-        ? cfg.mentionTypes || DEFAULT_MENTION_TYPES
-        : false;
-      const savedSplitOpts = {
-        ...DEFAULT_SPLIT,
-        ...(cfg.split || {}),
-        maxParts: MAX_SPLIT_PARTS,
-        enabled: autoSplitSetting && savedItem.splitEnabled !== false,
-      };
-      return buildMessages(
-        savedItem.type || 'Plain',
-        savedForm,
-        savedMentionArg,
-        [],
-        savedSplitOpts,
-        emojis
-      );
-    },
-    [cfg, autoSplitSetting, emojis]
-  );
-
-  const attachParentParts = useMemo(
-    () =>
-      buildPartsFromSaved(selectedAttachParentSaved, {
-        replyTo: canReply && replyOpen ? f.replyTo || '' : '',
-      }),
-    [buildPartsFromSaved, selectedAttachParentSaved, canReply, replyOpen, f.replyTo]
-  );
-
-  const selectedAttachSaved = useMemo(
-    () =>
-      attachThreadSavedId
-        ? localSavedItems.find((x) => x.id === attachThreadSavedId) || null
-        : null,
-    [localSavedItems, attachThreadSavedId]
-  );
-
-  const attachFirstParts = useMemo(
-    () => buildPartsFromSaved(selectedAttachSaved),
-    [buildPartsFromSaved, selectedAttachSaved]
-  );
-
-  const syncTargetFromChannel = useCallback(
-    ({ channelId: targetChId, guildId: targetGId, botId: targetBotId }) => {
-      if (targetBotId && bots.some((b) => b.id === targetBotId)) {
-        setBotId(targetBotId);
-      }
-      if (targetGId) {
-        setGuildId(targetGId);
-      } else if (targetChId) {
-        const hit = list.find((x) => x.id === targetChId);
-        if (hit?.guildId) setGuildId(hit.guildId);
-      }
-      if (targetChId) {
-        setChannel(targetChId);
-        setF((old) => ({ ...old, threadId: '', threadName: '' }));
-      }
-    },
-    [bots, list]
-  );
-
+  const canReply = senderKind === 'bot' && !editing && !(f.threadName || '').trim();
   const buildForm = useMemo(
     () => (canReply ? f : { ...f, replyTo: '' }),
     [canReply, f]
@@ -938,15 +757,9 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       const found = hooks.find((h) => h.id === rawId);
       if (!found) return;
       easeLayout();
-      if (replyOpen || attachThreadOpen) {
+      if (replyOpen) {
         setReplyOpen(false);
-        setAttachThreadOpen(false);
-        setAttachThreadName('');
-        setAttachParentLink('');
-        setAttachParentSentId('');
-        setAttachParentSavedId('');
-        setAttachThreadSavedId('');
-        showToast('Options Cleared', 'Reply and Attach Thread are only available for bots.', 'info');
+        showToast('Reply Cleared', 'Replying to a message is only available for bots.', 'info');
       }
       setSenderKind('webhook');
       setHookId(found.id);
@@ -1081,7 +894,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       const write = async () => {
         try {
           await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next));
-          setLocalSavedItems(next);
           onRefreshLists?.();
           clearDraft();
           setSavedId(id);
@@ -1123,17 +935,9 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   contentSnapshotRef.current = contentSnapshot;
 
   const sendProgress = useSendProgress({
-    onSuccess: ({ editing: wasEditing, attachThreadJob: wasAttachJob }) => {
+    onSuccess: ({ editing: wasEditing }) => {
       onRefreshLists?.();
-      if (wasAttachJob) {
-        setAttachThreadOpen(false);
-        setAttachThreadName('');
-        setAttachParentLink('');
-        setAttachParentSentId('');
-        setAttachParentSavedId('');
-        setAttachThreadSavedId('');
-        setBaselineSnapshot(contentSnapshotRef.current);
-      } else if (wasEditing) {
+      if (wasEditing) {
         resetSession(null);
       } else {
         clearDraft();
@@ -1144,14 +948,9 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
   const hasDestination = editing
     ? true
-    : attachThreadOpen
-    ? isAttachParentExisting
-      ? !!activeBot
-      : !!(activeBot && (channel || '').trim())
     : senderKind === 'webhook'
     ? !!activeHook
     : !!(activeBot && (channel || '').trim());
-
   const keptAttachments = editing?.attachments || [];
   const replyInput = (f.replyTo || '').trim();
   const replyParsed = canReply && replyInput ? parseMessageRef(replyInput) : null;
@@ -1159,114 +958,20 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     canReply && replyInput && !replyParsed
       ? 'Enter a valid Discord message link or message ID to reply to.'
       : '';
-
-  const attachParentErr = attachThreadOpen
-    ? replyOpen
-      ? selectedAttachParentSaved
-        ? checkParts(attachParentParts)
-        : 'Select a Saved Message as parent while Reply mode is active.'
-      : selectedAttachParentSaved
-      ? checkParts(attachParentParts)
-      : selectedAttachParentSent
-      ? ''
-      : attachParentLink.trim()
-      ? attachParentLinkValid
-        ? ''
-        : 'Paste a full Discord message link, or select from Sent / Saved Messages.'
-      : 'Select a parent message or paste a Discord message link.'
-    : '';
-  const attachFirstErr =
-    attachThreadOpen && selectedAttachSaved ? checkParts(attachFirstParts) : '';
-  const attachThreadErr = attachThreadOpen
-    ? !attachThreadName.trim()
-      ? 'Enter a thread name.'
-      : attachParentErr || attachFirstErr
-    : '';
-
   const partsErr = checkParts(parts);
-  const validationErr = attachThreadOpen
-    ? replyErr || attachThreadErr
-    : replyErr ||
-      (keptAttachments.length + effectiveFiles.length > 10
-        ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
-        : keptAttachments.length && partsErr === 'Write a message or attach a file.'
-        ? ''
-        : partsErr);
+  const validationErr =
+    replyErr ||
+    (keptAttachments.length + effectiveFiles.length > 10
+      ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
+      : keptAttachments.length && partsErr === 'Write a message or attach a file.'
+      ? ''
+      : partsErr);
   const canSend = !sendProgress.busy && hasDestination && !validationErr;
 
   const performSend = () => {
     if (!hasDestination) return;
     if (validationErr) {
       showAlert('Check message', validationErr);
-      return;
-    }
-
-    if (attachThreadOpen) {
-      const botToken =
-        (selectedAttachParentSent?.botId &&
-          bots.find((b) => b.id === selectedAttachParentSent.botId)?.token) ||
-        activeBot?.token ||
-        cfg.token ||
-        '';
-      if (!botToken.trim()) {
-        showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
-        return;
-      }
-
-      const parentKind = selectedAttachParentSaved
-        ? 'saved'
-        : selectedAttachParentSent
-        ? 'sent'
-        : 'link';
-
-      const parentChannelId =
-        parentKind === 'sent'
-          ? selectedAttachParentSent.channel
-          : parentKind === 'link'
-          ? attachParentLinkParsed.channelId
-          : channel;
-      const parentMessageId =
-        parentKind === 'sent'
-          ? selectedAttachParentSent.id
-          : parentKind === 'link'
-          ? attachParentLinkParsed.messageId
-          : '';
-      const parentGuildId =
-        parentKind === 'sent'
-          ? selectedAttachParentSent.guildId || activeGuildId || ''
-          : parentKind === 'link'
-          ? attachParentLinkParsed.guildId || activeGuildId || ''
-          : activeGuildId || '';
-      const parentChannelName =
-        parentKind === 'sent'
-          ? selectedAttachParentSent.channelName || ''
-          : '';
-
-      sendProgress.start({
-        attachThreadJob: {
-          parentKind,
-          parentMessageId,
-          parentChannelId,
-          parentParts: parentKind === 'saved' ? attachParentParts : [],
-          parentMentions: parentKind === 'saved' ? !!selectedAttachParentSaved?.mentions : false,
-          guildId: parentGuildId,
-          channelName: parentChannelName,
-          threadName: attachThreadName.trim(),
-          firstParts: selectedAttachSaved ? attachFirstParts : [],
-          firstMentions: !!selectedAttachSaved?.mentions,
-          botId: activeBot?.id || selectedAttachParentSent?.botId || '',
-          senderName: activeBot?.name || selectedAttachParentSent?.senderName || 'Bot',
-        },
-        activeToken: botToken,
-        senderKind: 'bot',
-        activeBot,
-        channel: parentChannelId,
-        activeGuildId: parentGuildId,
-        list,
-        f,
-        mentions: false,
-        splitOpts,
-      });
       return;
     }
 
@@ -1300,30 +1005,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   };
 
   const handleSendPress = () => {
-    if (attachThreadOpen) {
-      const parentCount = selectedAttachParentSaved ? attachParentParts.length : 0;
-      const firstCount = selectedAttachSaved ? attachFirstParts.length : 0;
-      const partsDesc = [];
-      if (parentCount > 0) {
-        partsDesc.push(
-          parentCount > 1
-            ? `send the saved parent (${parentCount} parts) and attach thread "${attachThreadName.trim()}" to the last part`
-            : `send the saved parent and attach thread "${attachThreadName.trim()}"`
-        );
-      } else {
-        partsDesc.push(`attach thread "${attachThreadName.trim()}" to the selected message`);
-      }
-      if (firstCount > 0) {
-        partsDesc.push(
-          `post ${firstCount > 1 ? `${firstCount} parts` : 'the starting message'} inside it`
-        );
-      }
-      showAlert('Attach thread?', `This will ${partsDesc.join(', then ')}.`, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Attach', onPress: performSend },
-      ]);
-      return;
-    }
     const action = editing ? 'Update' : 'Send';
     showAlert(
       `${action} message?`,
@@ -1552,41 +1233,15 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     busy: sendProgress.busy,
     activeGuildId,
     editing,
-    attachThreadOpen,
-    setAttachThreadOpen,
-    attachThreadName,
-    setAttachThreadName,
-    attachParentLink,
-    setAttachParentLink,
-    attachParentLinkParsed,
-    attachParentLinkValid,
-    attachParentSentId,
-    setAttachParentSentId,
-    attachParentSavedId,
-    setAttachParentSavedId,
-    selectedAttachParentSent,
-    selectedAttachParentSaved,
-    attachParentParts,
-    isAttachParentExisting,
-    attachThreadSavedId,
-    setAttachThreadSavedId,
-    canAttachThread,
-    selectedAttachSaved,
-    attachFirstParts,
-    localSavedItems,
-    localSentHistory,
-    setSavedPickerTarget,
-    setSentPickerTarget,
-    refreshSavedPickerList,
-    refreshSentPickerList,
-    syncTargetFromChannel,
-    setEditLinkModalOpen,
-    setEditLinkDraft,
     savedTitle,
     hookOverridesOpen,
     setHookOverridesOpen,
     replyOpen,
     setReplyOpen,
+    setReplySentPickerOpen,
+    refreshSentPickerList,
+    setEditLinkModalOpen,
+    setEditLinkDraft,
     canReply,
     replyParsed,
     attachmentsOpen: attachments.attachmentsOpen,
@@ -1648,20 +1303,14 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         selectedServerId={activeGuildId}
         selectedServerName={activeGuildId ? selectedServerLabel : ''}
         serverEmptyText="No servers linked. Add one in Credentials."
-        channels={filteredChannels
-          .filter((ch) => (attachThreadOpen ? ch.type !== 15 : true))
-          .map((ch) => ({
-            ...ch,
-            name: ch.label || ch.name,
-            subtitle: '',
-          }))}
+        channels={filteredChannels.map((ch) => ({
+          ...ch,
+          name: ch.label || ch.name,
+          subtitle: '',
+        }))}
         selectedChannelId={channel}
         selectedChannelName={channel ? selectedChannelLabel : ''}
-        channelEmptyText={
-          attachThreadOpen
-            ? 'No text or announcement channels available for attaching threads.'
-            : 'No channels synced. Sync this server in Credentials.'
-        }
+        channelEmptyText="No channels synced. Sync this server in Credentials."
         threads={filteredThreads.map((th) => ({
           ...th,
           name: th.label || th.name,
@@ -1673,13 +1322,10 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         selectedThreadId={f.threadId}
         threadName={f.threadName || ''}
         threadEmptyText="No active threads found."
-        hideThread={attachThreadOpen}
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
-            const nextDefault = senderKind === 'bot' ? defaultTargetFor(activeBot, id).channel : '';
-            const nextChObj = nextDefault ? list.find((x) => x.id === nextDefault) : null;
-            setChannel(attachThreadOpen && nextChObj?.type === 15 ? '' : nextDefault);
+            setChannel(senderKind === 'bot' ? defaultTargetFor(activeBot, id).channel : '');
             setF((old) => ({ ...old, threadId: '', threadName: '' }));
           }
         }}
@@ -1778,79 +1424,34 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       </CenterModal>
 
       <SearchablePickerModal
-        visible={!!savedPickerTarget}
-        title={
-          savedPickerTarget === 'parent'
-            ? 'Parent — Saved Messages'
-            : 'Starting Message — Saved Messages'
-        }
-        items={localSavedItems.map((item) => ({
+        visible={replySentPickerOpen}
+        title="Reply — Sent Messages"
+        items={localSentHistory.map((item) => ({
           id: item.id,
-          icon: 'bookmark',
-          name: item.title || 'Untitled Message',
-          badge: item.type || 'Plain',
-          subtitle: item.snippet || '(No text content)',
+          icon: 'message-circle',
+          name: item.channelName || 'Discord Channel',
+          badge: item.senderName || '',
+          subtitle: item.snippet || '(Attachment / Embed / Components)',
         }))}
-        selectedId={savedPickerTarget === 'parent' ? attachParentSavedId : attachThreadSavedId}
-        allowClear
-        emptyText="No saved messages yet. Save a message first to pick it here."
-        onSelect={(id) => {
-          if (savedPickerTarget === 'parent') {
-            setAttachParentSavedId(id || '');
-            if (id) {
-              setAttachParentSentId('');
-              setAttachParentLink('');
-            }
-          } else {
-            setAttachThreadSavedId(id || '');
-          }
-        }}
-        onClose={() => setSavedPickerTarget(null)}
-      />
-
-      <SearchablePickerModal
-        visible={!!sentPickerTarget}
-        title={
-          sentPickerTarget === 'parent'
-            ? 'Parent — Sent Messages'
-            : 'Reply — Sent Messages'
-        }
-        items={localSentHistory
-          .filter((item) => (sentPickerTarget === 'parent' ? !item.threadId : true))
-          .map((item) => ({
-            id: item.id,
-            icon: 'message-circle',
-            name: item.channelName || 'Discord Channel',
-            badge: item.senderName || '',
-            subtitle: item.snippet || '(Attachment / Embed / Components)',
-          }))}
-        selectedId={sentPickerTarget === 'parent' ? attachParentSentId : ''}
-        allowClear={sentPickerTarget === 'parent'}
+        selectedId=""
         emptyText="No sent messages found on this device yet."
         onSelect={(id) => {
           const hit = localSentHistory.find((x) => x.id === id) || null;
-          if (sentPickerTarget === 'parent') {
-            setAttachParentSentId(id || '');
-            if (hit) {
-              setAttachParentSavedId('');
-              setAttachParentLink('');
-              syncTargetFromChannel({
-                channelId: hit.channel,
-                guildId: hit.guildId || '',
-                botId: hit.botId || '',
-              });
-            }
-          } else if (sentPickerTarget === 'reply' && hit) {
-            const link = `https://discord.com/channels/${hit.guildId || '@me'}/${hit.channel}/${hit.id}`;
-            setF((old) => ({ ...old, replyTo: link }));
-            syncTargetFromChannel({
-              channelId: hit.channel,
-              guildId: hit.guildId || '',
-              botId: hit.botId || '',
-            });
+          if (!hit) return;
+          const link = `https://discord.com/channels/${hit.guildId || '@me'}/${hit.channel}/${hit.id}`;
+          setF((old) => ({ ...old, replyTo: link, threadId: '', threadName: '' }));
+          if (hit.botId && bots.some((b) => b.id === hit.botId)) {
+            setBotId(hit.botId);
           }
+          if (hit.guildId) {
+            setGuildId(hit.guildId);
+          } else if (hit.channel) {
+            const chHit = list.find((x) => x.id === hit.channel);
+            if (chHit?.guildId) setGuildId(chHit.guildId);
+          }
+          if (hit.channel) setChannel(hit.channel);
         }}
-        onClose={() => setSentPickerTarget(null)}
+        onClose={() => setReplySentPickerOpen(false)}
       />
 
       <CenterModal
@@ -1928,7 +1529,6 @@ function ComposeBottomBar() {
     canSave,
     busy,
     editing,
-    attachThreadOpen,
     canSend,
     handleSendPress,
   } = useCompose();
@@ -1964,29 +1564,17 @@ function ComposeBottomBar() {
           borderColor: colors.border,
         }}
       >
-        {!attachThreadOpen ? (
-          <View style={{ flex: 1 }}>
-            <Button
-              quiet
-              title="Save"
-              disabled={!canSave || busy}
-              onPress={() => openSaveModal(null)}
-            />
-          </View>
-        ) : null}
         <View style={{ flex: 1 }}>
           <Button
-            title={
-              busy
-                ? attachThreadOpen
-                  ? 'Attaching...'
-                  : 'Sending...'
-                : attachThreadOpen
-                ? 'Attach Thread'
-                : editing
-                ? 'Update'
-                : 'Send'
-            }
+            quiet
+            title="Save"
+            disabled={!canSave || busy}
+            onPress={() => openSaveModal(null)}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            title={busy ? 'Sending...' : editing ? 'Update' : 'Send'}
             disabled={!canSend}
             onPress={handleSendPress}
           />
@@ -2018,37 +1606,15 @@ export function Compose({ navigation, route }) {
     setMentions,
     activeGuildId,
     editing,
-    attachThreadOpen,
-    setAttachThreadOpen,
-    attachThreadName,
-    setAttachThreadName,
-    attachParentLink,
-    setAttachParentLink,
-    attachParentLinkParsed,
-    attachParentLinkValid,
-    attachParentSentId,
-    setAttachParentSentId,
-    setAttachParentSavedId,
-    selectedAttachParentSent,
-    selectedAttachParentSaved,
-    attachParentParts,
-    isAttachParentExisting,
-    setAttachThreadSavedId,
-    canAttachThread,
-    selectedAttachSaved,
-    attachFirstParts,
-    setSavedPickerTarget,
-    setSentPickerTarget,
-    refreshSavedPickerList,
-    refreshSentPickerList,
-    syncTargetFromChannel,
-    setEditLinkModalOpen,
-    setEditLinkDraft,
     savedTitle,
     hookOverridesOpen,
     setHookOverridesOpen,
     replyOpen,
     setReplyOpen,
+    setReplySentPickerOpen,
+    refreshSentPickerList,
+    setEditLinkModalOpen,
+    setEditLinkDraft,
     canReply,
     replyParsed,
     setGuildId,
@@ -2199,7 +1765,7 @@ export function Compose({ navigation, route }) {
     msgInputRef.current?.focus();
   };
 
-  const headerTitle = attachThreadOpen ? 'Attach Thread' : editing ? 'Editing Message' : savedTitle || 'New Message';
+  const headerTitle = editing ? 'Editing Message' : savedTitle || 'New Message';
 
   const isWebhookSender = senderKind === 'webhook' || !!editing?.hook;
   const senderDisplayName = isWebhookSender
@@ -2420,7 +1986,7 @@ export function Compose({ navigation, route }) {
               <IconButton
                 compact
                 icon="more-horizontal"
-                accessibilityLabel="Advanced options"
+                accessibilityLabel="Message actions"
                 onPress={() => {
                   Keyboard.dismiss();
                   setComposeMenuOpen(true);
@@ -2430,22 +1996,20 @@ export function Compose({ navigation, route }) {
           }
         />
 
-        {!attachThreadOpen ? (
-          <View style={{ paddingHorizontal: 18 }}>
-            <SegmentedTabs
-              options={[
-                { value: 'Normal', label: 'Editor' },
-                { value: 'JSON', label: 'JSON' },
-                { value: 'Preview', label: 'Preview' },
-              ]}
-              value={mode}
-              onChange={handleModeChange}
-              height={40}
-              fontSize={SIZE.body}
-              style={{ marginBottom: 10 }}
-            />
-          </View>
-        ) : null}
+        <View style={{ paddingHorizontal: 18 }}>
+          <SegmentedTabs
+            options={[
+              { value: 'Normal', label: 'Editor' },
+              { value: 'JSON', label: 'JSON' },
+              { value: 'Preview', label: 'Preview' },
+            ]}
+            value={mode}
+            onChange={handleModeChange}
+            height={40}
+            fontSize={SIZE.body}
+            style={{ marginBottom: 10 }}
+          />
+        </View>
 
         <ComposeScrollArea>
           <SlideView transitionKey={mode} direction={slideDir} duration={MOTION.open}>
@@ -2664,9 +2228,9 @@ export function Compose({ navigation, route }) {
                 </View>
 
                 {/* 2. To: Destination Card */}
-                <View style={{ marginBottom: 12, opacity: editing || isAttachParentExisting ? 0.55 : 1 }}>
+                <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
                   <Pressable
-                    disabled={!!editing || isAttachParentExisting}
+                    disabled={!!editing}
                     onPress={() => setPickerModal('to')}
                     style={{
                       minHeight: 54,
@@ -2700,7 +2264,7 @@ export function Compose({ navigation, route }) {
                       {collapsedToLabel}
                     </Text>
                     <Feather
-                      name={editing || isAttachParentExisting ? 'lock' : 'chevron-down'}
+                      name={editing ? 'lock' : 'chevron-down'}
                       size={16}
                       color={colors.muted}
                     />
@@ -2771,7 +2335,7 @@ export function Compose({ navigation, route }) {
                       onPress={() => {
                         Keyboard.dismiss();
                         refreshSentPickerList();
-                        setSentPickerTarget('reply');
+                        setReplySentPickerOpen(true);
                       }}
                       style={{ marginBottom: (f.replyTo || '').trim() ? 8 : 0 }}
                     />
@@ -2803,283 +2367,6 @@ export function Compose({ navigation, route }) {
                   </View>
                 ) : null}
 
-                {/* Attach Thread Mode Fields (replaces main message editor) */}
-                {canAttachThread && attachThreadOpen ? (
-                  <View
-                    style={[
-                      styles.card,
-                      {
-                        borderColor: colors.accentBorder,
-                        marginBottom: 12,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        marginBottom: 10,
-                      }}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <Feather name="message-square" size={15} color={colors.accent} />
-                        <Text style={[styles.medium, { color: colors.text }]}>
-                          Attach Thread
-                        </Text>
-                      </View>
-                      <IconButton
-                        compact
-                        icon="x"
-                        accessibilityLabel="Close attach thread mode"
-                        onPress={() => {
-                          easeLayout();
-                          setAttachThreadName('');
-                          setAttachParentLink('');
-                          setAttachParentSentId('');
-                          setAttachParentSavedId('');
-                          setAttachThreadSavedId('');
-                          setAttachThreadOpen(false);
-                        }}
-                      />
-                    </View>
-
-                    <Field
-                      label="Thread name"
-                      value={attachThreadName}
-                      onChangeText={setAttachThreadName}
-                      maxLength={100}
-                      placeholder="e.g. Discussion Thread"
-                    />
-
-                    {/* 1. Parent Message */}
-                    <Text style={[styles.smallMedium, { color: colors.muted, marginBottom: 6 }]}>
-                      {replyOpen ? 'Parent message (Saved Messages only)' : 'Parent message'}
-                    </Text>
-                    {replyOpen && !selectedAttachParentSaved ? (
-                      <View style={{ marginBottom: 12 }}>
-                        <Pressable
-                          onPress={() => {
-                            Keyboard.dismiss();
-                            refreshSavedPickerList();
-                            setSavedPickerTarget('parent');
-                          }}
-                          style={({ pressed }) => ({
-                            minHeight: BTN_MEDIUM,
-                            borderRadius: RADIUS.field,
-                            borderWidth: 1,
-                            borderColor: colors.border,
-                            backgroundColor: pressed ? colors.hoverFill : colors.bg,
-                            paddingHorizontal: 12,
-                            paddingVertical: 8,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                          })}
-                        >
-                          <Text numberOfLines={1} style={[styles.medium, { color: colors.muted, flex: 1 }]}>
-                            Select from Saved Messages...
-                          </Text>
-                          <Feather name="chevron-down" size={15} color={colors.muted} />
-                        </Pressable>
-                      </View>
-                    ) : selectedAttachParentSent || selectedAttachParentSaved ? (
-                      <View style={{ marginBottom: 12 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          <Pressable
-                            onPress={() => {
-                              Keyboard.dismiss();
-                              if (selectedAttachParentSent) {
-                                refreshSentPickerList();
-                                setSentPickerTarget('parent');
-                              } else {
-                                refreshSavedPickerList();
-                                setSavedPickerTarget('parent');
-                              }
-                            }}
-                            style={({ pressed }) => ({
-                              flex: 1,
-                              minHeight: BTN_MEDIUM,
-                              borderRadius: RADIUS.field,
-                              borderWidth: 1,
-                              borderColor: colors.accentBorder,
-                              backgroundColor: pressed ? colors.hoverFill : colors.bg,
-                              paddingHorizontal: 12,
-                              paddingVertical: 8,
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 8,
-                            })}
-                          >
-                            <View style={{ flex: 1 }}>
-                              <Text numberOfLines={1} style={styles.medium}>
-                                {selectedAttachParentSent
-                                  ? selectedAttachParentSent.channelName || 'Sent Message'
-                                  : selectedAttachParentSaved.title || 'Untitled Message'}
-                              </Text>
-                              <Text numberOfLines={1} style={[styles.small, { color: colors.muted }]}>
-                                {selectedAttachParentSent
-                                  ? selectedAttachParentSent.snippet || '(Attachment / Embed / Components)'
-                                  : selectedAttachParentSaved.snippet || '(No text content)'}
-                              </Text>
-                            </View>
-                            <View
-                              style={{
-                                paddingHorizontal: 8,
-                                paddingVertical: 2,
-                                borderRadius: RADIUS.pill,
-                                backgroundColor: colors.accentSoft,
-                                borderWidth: 1,
-                                borderColor: colors.accentBorder,
-                              }}
-                            >
-                              <Text style={[styles.smallMedium, { color: colors.accent }]}>
-                                {selectedAttachParentSent ? 'Sent' : 'Saved'}
-                              </Text>
-                            </View>
-                          </Pressable>
-                          <IconButton
-                            compact
-                            icon="x"
-                            accessibilityLabel="Clear parent message"
-                            onPress={() => {
-                              setAttachParentSentId('');
-                              setAttachParentSavedId('');
-                            }}
-                          />
-                        </View>
-                        {selectedAttachParentSaved ? (
-                          <Text style={[styles.small, { color: colors.muted, marginTop: 6 }]}>
-                            {attachParentParts.length > 1
-                              ? `Will send ${attachParentParts.length} parts first and attach thread to the last part.`
-                              : 'Will send this saved message first, then attach the thread.'}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ) : (
-                      <View style={{ marginBottom: 12 }}>
-                        <Field
-                          value={attachParentLink}
-                          onChangeText={(v) => {
-                            setAttachParentLink(v);
-                            const parsed = parseMessageRef(v);
-                            if (parsed?.isLink && parsed.channelId && parsed.messageId) {
-                              syncTargetFromChannel({
-                                channelId: parsed.channelId,
-                                guildId: parsed.guildId || '',
-                              });
-                            }
-                          }}
-                          autoCapitalize="none"
-                          autoCorrect={false}
-                          placeholder="Paste Discord message link..."
-                        />
-                        {attachParentLink.trim() && !attachParentLinkValid ? (
-                          <Text style={[styles.small, { color: colors.dangerText, marginBottom: 8 }]}>
-                            Paste a full Discord message link (Copy Message Link in Discord).
-                          </Text>
-                        ) : null}
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                          <View style={{ flex: 1 }}>
-                            <Button
-                              compact
-                              quiet
-                              icon="refresh-cw"
-                              title="Sent Message"
-                              onPress={() => {
-                                Keyboard.dismiss();
-                                refreshSentPickerList();
-                                setSentPickerTarget('parent');
-                              }}
-                              style={{ paddingHorizontal: 8 }}
-                            />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Button
-                              compact
-                              quiet
-                              icon="bookmark"
-                              title="Saved Message"
-                              onPress={() => {
-                                Keyboard.dismiss();
-                                refreshSavedPickerList();
-                                setSavedPickerTarget('parent');
-                              }}
-                              style={{ paddingHorizontal: 8 }}
-                            />
-                          </View>
-                        </View>
-                      </View>
-                    )}
-
-                    {/* 2. Starting Message (optional) */}
-                    <Text style={[styles.smallMedium, { color: colors.muted, marginBottom: 6 }]}>
-                      Starting message (optional)
-                    </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Pressable
-                        onPress={() => {
-                          Keyboard.dismiss();
-                          refreshSavedPickerList();
-                          setSavedPickerTarget('first');
-                        }}
-                        style={({ pressed }) => ({
-                          flex: 1,
-                          minHeight: BTN_MEDIUM,
-                          borderRadius: RADIUS.field,
-                          borderWidth: 1,
-                          borderColor: selectedAttachSaved ? colors.accentBorder : colors.border,
-                          backgroundColor: pressed ? colors.hoverFill : colors.bg,
-                          paddingHorizontal: 12,
-                          paddingVertical: 8,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                        })}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              styles.medium,
-                              { color: selectedAttachSaved ? colors.text : colors.muted },
-                            ]}
-                          >
-                            {selectedAttachSaved
-                              ? selectedAttachSaved.title || 'Untitled Message'
-                              : 'Select from Saved Messages...'}
-                          </Text>
-                          {selectedAttachSaved?.snippet ? (
-                            <Text numberOfLines={1} style={[styles.small, { color: colors.muted }]}>
-                              {selectedAttachSaved.snippet}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <Feather name="chevron-down" size={15} color={colors.muted} />
-                      </Pressable>
-                      {selectedAttachSaved ? (
-                        <IconButton
-                          compact
-                          icon="x"
-                          accessibilityLabel="Clear starting message"
-                          onPress={() => setAttachThreadSavedId('')}
-                        />
-                      ) : null}
-                    </View>
-                    {selectedAttachSaved && attachFirstParts.length > 1 ? (
-                      <Text style={[styles.small, { color: colors.muted, marginTop: 6 }]}>
-                        Will auto-split into {attachFirstParts.length} parts inside the thread.
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : null}
-
-                {!attachThreadOpen ? (
-                  <View>
                 {/* 3. Message Card + Docked Toolbar */}
                 {type !== 'Components' ? (
                   <View style={{ marginBottom: 12 }}>
@@ -3365,8 +2652,6 @@ export function Compose({ navigation, route }) {
                     />
                   </View>
                 ) : null}
-                  </View>
-                ) : null}
               </View>
             ) : null}
           </SlideView>
@@ -3393,57 +2678,7 @@ export function Compose({ navigation, route }) {
                       setReplyOpen(false);
                     } else {
                       refreshSentPickerList();
-                      if (attachThreadOpen) {
-                        const hadExistingParent = Boolean(
-                          attachParentSentId || attachParentLink.trim()
-                        );
-                        if (hadExistingParent) {
-                          setAttachParentSentId('');
-                          setAttachParentLink('');
-                          showToast(
-                            'Parent Cleared',
-                            'Only Saved Messages can be used as parent while Reply mode is active.',
-                            'info'
-                          );
-                        } else {
-                          showToast(
-                            'Saved Parent Only',
-                            'Parent message is restricted to Saved Messages while Reply mode is active.',
-                            'info'
-                          );
-                        }
-                      }
                       setReplyOpen(true);
-                    }
-                  },
-                }
-              : null,
-            canAttachThread
-              ? {
-                  key: 'toggle-attach-thread',
-                  icon: 'message-square',
-                  label: attachThreadOpen ? 'Exit attach thread mode' : 'Attach thread',
-                  tone: attachThreadOpen ? 'accent' : 'default',
-                  onPress: () => {
-                    easeLayout();
-                    if (attachThreadOpen) {
-                      setAttachThreadName('');
-                      setAttachParentLink('');
-                      setAttachParentSentId('');
-                      setAttachParentSavedId('');
-                      setAttachThreadSavedId('');
-                      setAttachThreadOpen(false);
-                    } else {
-                      refreshSavedPickerList();
-                      refreshSentPickerList();
-                      if (replyOpen) {
-                        showToast(
-                          'Saved Parent Only',
-                          'Reply applies to the Saved parent message before attaching the thread.',
-                          'info'
-                        );
-                      }
-                      setAttachThreadOpen(true);
                     }
                   },
                 }
@@ -3465,11 +2700,7 @@ export function Compose({ navigation, route }) {
                   icon: 'trash-2',
                   label: 'Clear draft',
                   tone: 'danger',
-                  disabled:
-                    !isDirty &&
-                    !mainText.trim() &&
-                    files.length === 0 &&
-                    !attachThreadOpen,
+                  disabled: !isDirty && !mainText.trim() && files.length === 0,
                   onPress: () => {
                     showAlert('Clear draft?', 'Reset the current message fields and attachments?', [
                       { text: 'Cancel', style: 'cancel' },

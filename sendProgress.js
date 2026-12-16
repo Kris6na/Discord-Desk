@@ -406,11 +406,16 @@ export function useSendProgress({ onSuccess }) {
           guildId: targetGuildId = '',
           channelName: targetChName = '',
           threadName,
+          threadParts = null,
           firstParts = [],
           firstMentions = false,
           botId: targetBotId = '',
           senderName: targetSenderName = '',
         } = attachThreadJob;
+
+        const threadQueue = Array.isArray(threadParts)
+          ? threadParts
+          : firstParts.map((p) => ({ ...p, _mentions: !!firstMentions }));
 
         const botLabel = activeBot?.name || targetSenderName || 'Bot';
         const effectiveChannelId = parentChannelId || initialParentChId || channel;
@@ -426,10 +431,10 @@ export function useSendProgress({ onSuccess }) {
                 ? `parent (${parentParts.length} parts)`
                 : 'parent message'
               : null,
-            firstParts.length > 0
-              ? firstParts.length > 1
-                ? `starting message (${firstParts.length} parts)`
-                : 'starting message'
+            threadQueue.length > 0
+              ? threadQueue.length > 1
+                ? `${threadQueue.length} thread messages`
+                : '1 thread message'
               : null,
           ].filter(Boolean);
           if (queueBits.length) {
@@ -573,21 +578,21 @@ export function useSendProgress({ onSuccess }) {
             if (cancelRef.current) {
               addLog('Cancelled after thread created.', 'muted');
               setStatus('cancelled');
-              setCanRetry(firstParts.length > 0);
+              setCanRetry(threadQueue.length > 0);
               syncCleanupFlag();
               return;
             }
           }
 
-          // Step 3: Optionally send starting message inside the thread
-          if (firstParts.length > 0) {
-            const totalFirst = firstParts.length;
-            for (let j = nextIndex; j < totalFirst; j += 1) {
+          // Step 3: Optionally send queued messages inside the thread
+          if (threadQueue.length > 0) {
+            const totalThread = threadQueue.length;
+            for (let j = nextIndex; j < totalThread; j += 1) {
               if (cancelRef.current) {
                 addLog(
                   j > 0
-                    ? `Cancelled after starting message part ${j}/${totalFirst}.`
-                    : 'Cancelled. Starting message not sent.',
+                    ? `Cancelled after thread message ${j}/${totalThread}.`
+                    : 'Cancelled. Thread messages not sent.',
                   'muted'
                 );
                 setStatus('cancelled');
@@ -596,13 +601,13 @@ export function useSendProgress({ onSuccess }) {
                 return;
               }
 
-              const tPart = firstParts[j];
+              const tPart = threadQueue[j];
               const tFiles = tPart.files || [];
               const tFileTag = fileCountTag(tFiles);
               addLog(
-                totalFirst > 1
-                  ? `Sending starting message part ${j + 1}/${totalFirst}${tFileTag}...`
-                  : `Sending starting message${tFileTag}...`
+                totalThread > 1
+                  ? `Sending thread message ${j + 1}/${totalThread}${tFileTag}...`
+                  : `Sending thread message${tFileTag}...`
               );
 
               const res = await discord(
@@ -631,23 +636,23 @@ export function useSendProgress({ onSuccess }) {
                   threadId: createdThreadId,
                   username: '',
                   avatar: '',
-                  mentions: !!firstMentions,
+                  mentions: !!tPart._mentions,
                   snippet: snippetFromMessagePayload(tPart.message),
                   time: Date.now(),
                 });
               }
 
-              if (j < totalFirst - 1) {
+              if (j < totalThread - 1) {
                 const delayMs = splitOpts.delayMs || 1200;
                 if (delayMs >= 500) {
                   addLog(
-                    `Waiting ${(delayMs / 1000).toFixed(1)}s before part ${j + 2}/${totalFirst}...`,
+                    `Waiting ${(delayMs / 1000).toFixed(1)}s before message ${j + 2}/${totalThread}...`,
                     'muted'
                   );
                 }
                 const keepGoing = await cancellableSleep(delayMs, cancelRef);
                 if (!keepGoing) {
-                  addLog(`Cancelled after starting message part ${nextIndex}/${totalFirst}.`, 'muted');
+                  addLog(`Cancelled after thread message ${nextIndex}/${totalThread}.`, 'muted');
                   setStatus('cancelled');
                   setCanRetry(true);
                   syncCleanupFlag();
@@ -659,9 +664,9 @@ export function useSendProgress({ onSuccess }) {
 
           const totalTime = formatElapsed(Date.now() - runStartRef.current);
           addLog(
-            firstParts.length > 0
-              ? `Done: Thread attached & ${firstParts.length > 1 ? `${firstParts.length} parts` : 'starting message'} posted (${totalTime}).`
-              : `Done: Thread "${shortLabel(threadName)}" attached (${totalTime}).`,
+            threadQueue.length > 0
+              ? `Done: Thread created & ${threadQueue.length} ${threadQueue.length === 1 ? 'message' : 'messages'} posted (${totalTime}).`
+              : `Done: Thread "${shortLabel(threadName)}" created (${totalTime}).`,
             'ok'
           );
           setStatus('done');
@@ -670,7 +675,7 @@ export function useSendProgress({ onSuccess }) {
           onSuccess?.({
             editing: false,
             attachThreadJob: true,
-            totalParts: firstParts.length,
+            totalParts: threadQueue.length,
             createdThreadId,
           });
         } catch (e) {
@@ -689,11 +694,11 @@ export function useSendProgress({ onSuccess }) {
             syncCleanupFlag();
             return;
           }
-          const inFirstPhase = Boolean(createdThreadId && firstParts.length > 0);
+          const inThreadPhase = Boolean(createdThreadId && threadQueue.length > 0);
           const { message: failLine, retryable } = classifyFailure(e, {
-            partIndex: inFirstPhase ? nextIndex : parentNextIndex,
-            totalParts: inFirstPhase ? firstParts.length : Math.max(1, parentParts.length),
-            sentCount: inFirstPhase ? nextIndex : parentNextIndex,
+            partIndex: inThreadPhase ? nextIndex : parentNextIndex,
+            totalParts: inThreadPhase ? threadQueue.length : Math.max(1, parentParts.length),
+            sentCount: inThreadPhase ? nextIndex : parentNextIndex,
           });
           addLog(failLine, 'error');
           setStatus('failed');
