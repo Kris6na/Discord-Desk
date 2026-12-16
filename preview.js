@@ -813,7 +813,13 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     <View style={{ backgroundColor: '#313338', borderRadius: RADIUS.field, padding: 12 }}>
       {showHeader && <SenderHeader sender={sender} />}
       {message.content ? <View style={{ marginBottom: 8 }}>{md(message.content)}</View> : null}
-      <StandaloneAttachments files={looseFiles} />
+      {!message.components ? (
+        <StandaloneAttachments files={looseFiles} />
+      ) : looseFiles.length ? (
+        <Text style={{ color: '#949BA4', fontSize: 12, marginBottom: 8 }}>
+          Not shown by Discord: {looseFiles.map((f) => f.name).join(', ')}
+        </Text>
+      ) : null}
       {groupedEmbeds.map((e, n) => (
         <Box key={n} color={e.color}>
           <View style={{ flexDirection: 'row', gap: 8 }}>

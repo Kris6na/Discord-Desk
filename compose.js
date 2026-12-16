@@ -26,6 +26,7 @@ import {
   Field,
   Button,
   IconButton,
+  Pill,
   PressScale,
   SegmentedTabs,
   SlideView,
@@ -86,6 +87,7 @@ import {
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
+const DRAFT_KEY = 'discord_desk_draft_v1';
 const MAX_SENT_HISTORY = 25;
 
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-US');
@@ -212,9 +214,12 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [splitEnabled, setSplitEnabled] = useState(true);
   const [busy, setBusy] = useState(false);
   const [sendProgress, setSendProgress] = useState('');
+  // Where a partly failed send stopped, so the next Send posts only the rest
+  const resumeRef = useRef(null);
 
   const [editing, setEditing] = useState(null);
   const [savedTitle, setSavedTitle] = useState('');
+  const [savedId, setSavedId] = useState('');
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
@@ -427,6 +432,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const resetSession = useCallback(
     (initialLoad) => {
+      resumeRef.current = null;
+      setSavedId(initialLoad?.kind === 'saved' ? initialLoad.item.id : '');
       setMode('Normal');
       setSlideDir(0);
       setPickerModal(null);
@@ -562,6 +569,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         type,
         f,
         files: files.map((x) => `${x.id}:${x.spoiler ? 1 : 0}`),
+        kept: editing?.attachments?.map((x) => x.id),
         mentions,
         splitEnabled,
         senderKind,
@@ -570,7 +578,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         guildId,
         channel,
       }),
-    [type, f, files, mentions, splitEnabled, senderKind, botId, hookId, guildId, channel]
+    [type, f, files, editing, mentions, splitEnabled, senderKind, botId, hookId, guildId, channel]
   );
 
   useEffect(() => {
@@ -580,6 +588,68 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   }, [ready, baselineSnapshot, formSnapshot]);
 
   const isDirty = ready && baselineSnapshot !== null && formSnapshot !== baselineSnapshot;
+
+  // One unsent draft, kept in case Android closes the app. Attachments aren't included.
+  const draftTimerRef = useRef(null);
+  const wroteDraftRef = useRef(false);
+
+  const clearDraft = useCallback(() => {
+    clearTimeout(draftTimerRef.current);
+    wroteDraftRef.current = false;
+    Cache.removeItem(DRAFT_KEY).catch(() => {});
+  }, []);
+
+  const restoreDraft = useCallback(async () => {
+    try {
+      const raw = await Cache.getItem(DRAFT_KEY);
+      if (!raw) return;
+      const item = JSON.parse(raw);
+      showAlert('Restore draft?', 'You have an unsent message from earlier.', [
+        { text: 'Discard', style: 'destructive', onPress: clearDraft },
+        {
+          text: 'Restore',
+          onPress: () => {
+            resetSession({ kind: 'saved', item });
+            wroteDraftRef.current = true;
+            // Counts as unsaved, so leaving still asks
+            setBaselineSnapshot('');
+          },
+        },
+      ]);
+    } catch {}
+  }, [clearDraft, resetSession]);
+
+  useEffect(() => {
+    if (!isDirty || editing || cfg.autoSaveDraft === false) return;
+    const hasContent =
+      !!(type === 'Embed' ? f.above : type === 'Plain' ? f.body : '')?.trim() ||
+      (type === 'Embed' && hasEmbedContent(f)) ||
+      (type === 'Components' && hasBlockContent(f));
+    if (!hasContent) {
+      if (wroteDraftRef.current) clearDraft();
+      return;
+    }
+    draftTimerRef.current = setTimeout(() => {
+      wroteDraftRef.current = true;
+      Cache.setItem(
+        DRAFT_KEY,
+        JSON.stringify({
+          id: savedId,
+          title: savedTitle,
+          type,
+          f,
+          senderKind,
+          botId,
+          hookId,
+          guildId,
+          channel,
+          mentions,
+          splitEnabled,
+        })
+      ).catch(() => {});
+    }, 800);
+    return () => clearTimeout(draftTimerRef.current);
+  }, [formSnapshot, isDirty, editing, savedId, savedTitle, cfg.autoSaveDraft, clearDraft]);
 
   const effectiveFiles = useMemo(
     () =>
@@ -1032,6 +1102,15 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     );
   };
 
+  const removeAttachment = (id) => {
+    easeLayout();
+    setEditing((old) => ({
+      ...old,
+      attachments: old.attachments.filter((x) => x.id !== id),
+      attachmentsChanged: true,
+    }));
+  };
+
   const removeFile = (id) => {
     easeLayout();
     setFiles((prev) => prev.filter((x) => x.id !== id));
@@ -1053,8 +1132,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         ? f.blocks?.[0]?.text || 'Components V2 layout'
         : f.body || ''
     ).slice(0, 90);
-    const entry = {
-      id: `${Date.now()}`,
+    const fields = {
       title,
       type,
       snippet,
@@ -1071,21 +1149,45 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     try {
       const raw = await Cache.getItem(SAVED_MESSAGES_KEY);
       const existing = raw ? JSON.parse(raw) : [];
-      const next = [entry, ...existing].slice(0, 50);
-      await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next));
-      setSavedTitle(title);
-      setBaselineSnapshot(formSnapshot);
-      const shouldLeave = leaveAfterSave;
-      const leaveCb = onLeaveAfterSaveRef.current;
-      onLeaveAfterSaveRef.current = null;
-      setLeaveAfterSave(false);
+      // Same title updates the loaded entry; a new title saves a copy
+      const original = existing.find((x) => x.id === savedId);
+      const id = original?.title === title ? original.id : `${Date.now()}`;
+      const others = existing.filter((x) => x.id !== id);
+      const next = [{ id, ...fields }, ...others].slice(0, 50);
+
+      const write = async () => {
+        try {
+          await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next));
+          clearDraft();
+          setSavedId(id);
+          setSavedTitle(title);
+          setBaselineSnapshot(formSnapshot);
+          const shouldLeave = leaveAfterSave;
+          const leaveCb = onLeaveAfterSaveRef.current;
+          onLeaveAfterSaveRef.current = null;
+          setLeaveAfterSave(false);
+          setSaveModalOpen(false);
+          setSaveNameDraft('');
+          if (shouldLeave && leaveCb) {
+            leaveCb();
+          } else {
+            showAlert('Saved', `"${title}" saved to Saved Messages.`);
+          }
+        } catch (e) {
+          showAlert('Save failed', e.message);
+        }
+      };
+
+      if (others.length < 50) return write();
       setSaveModalOpen(false);
-      setSaveNameDraft('');
-      if (shouldLeave && leaveCb) {
-        leaveCb();
-      } else {
-        showAlert('Saved', `"${title}" saved to Saved Messages.`);
-      }
+      showAlert(
+        'Saved Messages is full',
+        `Saving removes the oldest one, "${others[others.length - 1].title}".`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Save anyway', style: 'destructive', onPress: write },
+        ]
+      );
     } catch (e) {
       showAlert('Save failed', e.message);
     }
@@ -1096,8 +1198,17 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     : senderKind === 'webhook'
     ? !!activeHook
     : !!(activeBot && (channel || '').trim());
-  const validationErr = checkParts(parts, effectiveFiles);
+  const keptAttachments = editing?.attachments || [];
+  const partsErr = checkParts(parts, effectiveFiles);
+  const validationErr =
+    keptAttachments.length + effectiveFiles.length > 10
+      ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
+      : keptAttachments.length && partsErr === 'Write a message or attach a file.'
+      ? ''
+      : partsErr;
   const canSend = !busy && hasDestination && !validationErr;
+  // Resuming is only safe while the message, destination and split are unchanged
+  const sendKey = JSON.stringify([formSnapshot, parts.length, cfg.split?.boundary, cfg.split?.label]);
 
   const performSend = async () => {
     if (!hasDestination) return;
@@ -1120,12 +1231,19 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
     setBusy(true);
     const sentEntries = [];
-    let createdThreadId = '';
+    const resume = resumeRef.current?.key === sendKey ? resumeRef.current : null;
+    const start = resume?.nextIndex || 0;
+    let nextIndex = start;
+    let createdThreadId = resume?.threadId || '';
     let createdNonForumThread = false;
 
     try {
       if (editing) {
-        const body = editBody(parts[0].message);
+        const body = editBody(
+          parts[0].message,
+          keptAttachments.map((x) => x.id),
+          !!editing.attachmentsChanged
+        );
         if (editing.hook) {
           await webhook(editing.hookUrl, {
             id: editing.id,
@@ -1143,16 +1261,15 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
             parts[0].files
           );
         }
-        setBaselineSnapshot(formSnapshot);
+        resetSession(null);
         showAlert('Updated', 'Message updated on Discord.');
-        setEditing(null);
       } else {
         const newThreadName = (f.threadName || '').trim();
         const selectedCh = list.find((x) => x.id === channel);
         const isForum = selectedCh?.type === 15;
         const isAnnouncement = selectedCh?.type === 5;
 
-        if (senderKind === 'bot' && newThreadName && !isForum) {
+        if (start === 0 && senderKind === 'bot' && newThreadName && !isForum) {
           setSendProgress('Creating thread...');
           const created = await createThread(activeToken, channel, {
             name: newThreadName,
@@ -1163,7 +1280,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           createdNonForumThread = !!createdThreadId;
         }
 
-        for (let i = 0; i < parts.length; i += 1) {
+        for (let i = start; i < parts.length; i += 1) {
           if (parts.length > 1) {
             setSendProgress(`Sending ${i + 1}/${parts.length}...`);
           }
@@ -1210,6 +1327,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
             );
           }
 
+          nextIndex = i + 1;
+
           if (res?.id) {
             const resolvedThreadId = createdThreadId || (f.threadId || '').trim() || '';
             const resolvedChannelId = res.channel_id || resolvedThreadId || channel;
@@ -1247,6 +1366,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           }
         }
 
+        resumeRef.current = null;
+        clearDraft();
         setBaselineSnapshot(formSnapshot);
         showAlert(
           'Sent',
@@ -1254,15 +1375,21 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         );
       }
     } catch (e) {
-      if (createdNonForumThread && createdThreadId && sentEntries.length === 0) {
+      if (createdNonForumThread && createdThreadId && nextIndex === 0) {
         await discord(activeToken, `/channels/${createdThreadId}`, undefined, 'DELETE').catch(
           () => {}
         );
       }
-      if (sentEntries.length > 0) {
+      if (nextIndex > 0) {
+        resumeRef.current = {
+          key: sendKey,
+          nextIndex,
+          total: parts.length,
+          threadId: createdThreadId,
+        };
         showAlert(
           'Partial send',
-          `Sent ${sentEntries.length} of ${parts.length} parts before failing (${e.message}). Posted parts were saved to Sent Messages so retrying won't duplicate them.`
+          `Sent ${nextIndex} of ${parts.length} parts before failing (${e.message}). Tap Send again to post the rest. Changing the message or leaving this screen starts over from part 1.`
         );
       } else {
         showAlert('Send failed', e.message);
@@ -1283,10 +1410,15 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const handleSendPress = () => {
     const action = editing ? 'Update' : 'Send';
+    const pending = editing ? null : resumeRef.current;
     showAlert(
       `${action} message?`,
       editing
         ? 'This replaces the message on Discord.'
+        : pending?.key === sendKey
+        ? `This posts the remaining ${pending.total - pending.nextIndex} of ${pending.total} parts.`
+        : pending
+        ? `${pending.nextIndex} parts from the failed send are already on Discord. The message has changed, so this posts it again from part 1.`
         : parts.length > 1
         ? `This posts ${parts.length} messages to Discord.`
         : 'This posts the message to Discord.',
@@ -1465,6 +1597,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     deliveryOptions,
     isDirty,
     resetSession,
+    restoreDraft,
+    clearDraft,
     splitting,
     maxLimit,
     mainText,
@@ -1489,6 +1623,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     pasteFromClipboard,
     toggleFileSpoiler,
     removeFile,
+    removeAttachment,
     openSaveModal,
     hasDestination,
     validationErr,
@@ -1646,6 +1781,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       >
         <View style={styles.card}>
           <Text style={[styles.title, { marginBottom: 10 }]}>Save Message</Text>
+          {files.length > 0 ? (
+            <Text style={[styles.muted, { marginBottom: 10 }]}>Attachments aren't saved.</Text>
+          ) : null}
           <Field
             label="Title"
             value={saveNameDraft}
@@ -1895,6 +2033,7 @@ export function Compose({ navigation, route }) {
     attachmentsOpen,
     setAttachmentsOpen,
     setPickerModal,
+    setAttachSheetOpen,
     suggestionsEnabled,
     suggestionTypes,
     toolbarEnabled,
@@ -1903,6 +2042,8 @@ export function Compose({ navigation, route }) {
     deliveryOptions,
     isDirty,
     resetSession,
+    restoreDraft,
+    clearDraft,
     splitting,
     maxLimit,
     mainText,
@@ -1911,10 +2052,10 @@ export function Compose({ navigation, route }) {
     overCharLimit,
     handleModeChange,
     selectComposeType,
-    pickFiles,
     pasteFromClipboard,
     toggleFileSpoiler,
     removeFile,
+    removeAttachment,
     openSaveModal,
     collapsedToLabel,
   } = useCompose();
@@ -1955,8 +2096,9 @@ export function Compose({ navigation, route }) {
       lastLoadKeyRef.current = loadKey;
       allowLeaveRef.current = false;
       resetSession(route?.params?.initialLoad || null);
+      if (!route?.params?.initialLoad) restoreDraft();
     }
-  }, [loadKey, route?.params?.initialLoad, resetSession]);
+  }, [loadKey, route?.params?.initialLoad, resetSession, restoreDraft]);
 
   useEffect(() => {
     if (!navigation) return;
@@ -1977,6 +2119,7 @@ export function Compose({ navigation, route }) {
             style: 'destructive',
             onPress: () => {
               allowLeaveRef.current = true;
+              clearDraft();
               navigation.dispatch(e.data.action);
             },
           },
@@ -2201,6 +2344,9 @@ export function Compose({ navigation, route }) {
       : []),
     ...deliveryGroup,
   ];
+
+  // Components V2 files belong to their blocks, so they aren't listed here
+  const onDiscord = type === 'Components' ? [] : editing?.attachments || [];
 
   const activeToastPos = toolToast ? toolPositions[toolToast.key] : null;
 
@@ -2700,7 +2846,7 @@ export function Compose({ navigation, route }) {
                         { color: files.length > 0 ? colors.accent : colors.text },
                       ]}
                     >
-                      Attachments ({files.length}/10)
+                      Attachments ({files.length + onDiscord.length}/10)
                     </Text>
                     <Feather
                       name={attachmentsOpen ? 'minus' : 'plus'}
@@ -2715,6 +2861,27 @@ export function Compose({ navigation, route }) {
                     <View>
                       <View style={styles.divider} />
                       <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
+                        {onDiscord.map((file) => (
+                          <View
+                            key={file.id}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 8,
+                              paddingVertical: 8,
+                            }}
+                          >
+                            <Text numberOfLines={1} style={[styles.small, { flex: 1 }]}>
+                              {file.filename} (on Discord)
+                            </Text>
+                            <Pill
+                              icon="x"
+                              accessibilityLabel={`Remove ${file.filename}`}
+                              onPress={() => removeAttachment(file.id)}
+                            />
+                          </View>
+                        ))}
+
                         {effectiveFiles.length > 0 ? (
                           <View style={{ marginBottom: 10 }}>
                             {effectiveFiles.map((file, fIdx) => (
@@ -2733,51 +2900,17 @@ export function Compose({ navigation, route }) {
                                 <Text numberOfLines={1} style={[styles.small, { flex: 1 }]}>
                                   {fIdx + 1}. {file.name}
                                 </Text>
-                                <Pressable
+                                <Pill
+                                  label="Spoiler"
+                                  tone={file.spoiler ? 'accent' : 'neutral'}
                                   accessibilityLabel="Mark as spoiler"
                                   onPress={() => toggleFileSpoiler(file.id)}
-                                  hitSlop={6}
-                                  style={{
-                                    height: BTN_SMALL,
-                                    paddingHorizontal: 12,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor: file.spoiler
-                                      ? colors.accentSoft
-                                      : colors.cardAlt,
-                                    borderWidth: 1,
-                                    borderColor: file.spoiler
-                                      ? colors.accentBorder
-                                      : colors.border,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  }}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.smallMedium,
-                                      { color: file.spoiler ? colors.accent : colors.muted },
-                                    ]}
-                                  >
-                                    Spoiler
-                                  </Text>
-                                </Pressable>
-                                <Pressable
+                                />
+                                <Pill
+                                  icon="x"
                                   accessibilityLabel="Remove attachment"
                                   onPress={() => removeFile(file.id)}
-                                  hitSlop={6}
-                                  style={{
-                                    width: BTN_SMALL,
-                                    height: BTN_SMALL,
-                                    borderRadius: RADIUS.pill,
-                                    backgroundColor: colors.cardAlt,
-                                    borderWidth: 1,
-                                    borderColor: colors.border,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  }}
-                                >
-                                  <Feather name="x" size={14} color={colors.muted} />
-                                </Pressable>
+                                />
                               </View>
                             ))}
                           </View>
@@ -2788,9 +2921,9 @@ export function Compose({ navigation, route }) {
                             <Button
                               compact
                               quiet
-                              title="Browse Files"
+                              title="Add Files"
                               disabled={files.length >= 10}
-                              onPress={pickFiles}
+                              onPress={() => setAttachSheetOpen(true)}
                             />
                           </View>
                           <View style={{ flex: 1 }}>
@@ -2889,25 +3022,7 @@ export function Compose({ navigation, route }) {
                       }}
                     >
                       <Text style={styles.medium}>Embeds</Text>
-                      <Pressable
-                        onPress={() => selectComposeType('Plain')}
-                        style={{
-                          height: BTN_SMALL,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 4,
-                          paddingHorizontal: 12,
-                          borderRadius: RADIUS.pill,
-                          backgroundColor: colors.dangerBg,
-                          borderWidth: 1,
-                          borderColor: colors.dangerBorder,
-                        }}
-                      >
-                        <Feather name="x" size={13} color={colors.dangerText} />
-                        <Text style={[styles.smallMedium, { color: colors.dangerText }]}>
-                          Remove
-                        </Text>
-                      </Pressable>
+                      <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
                     </View>
                     <Embeds
                       embeds={f.embeds || []}
@@ -2931,25 +3046,7 @@ export function Compose({ navigation, route }) {
                     >
                       <Text style={styles.medium}>Components V2</Text>
                       {!componentsLocked && !isEditingV2 ? (
-                        <Pressable
-                          onPress={() => selectComposeType('Plain')}
-                          style={{
-                            height: BTN_SMALL,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            paddingHorizontal: 12,
-                            borderRadius: RADIUS.pill,
-                            backgroundColor: colors.dangerBg,
-                            borderWidth: 1,
-                            borderColor: colors.dangerBorder,
-                          }}
-                        >
-                          <Feather name="x" size={13} color={colors.dangerText} />
-                          <Text style={[styles.smallMedium, { color: colors.dangerText }]}>
-                            Remove
-                          </Text>
-                        </Pressable>
+                        <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
                       ) : null}
                     </View>
                     <Blocks

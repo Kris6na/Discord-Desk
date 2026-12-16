@@ -638,6 +638,10 @@ export default function App() {
           meta: {
             id: item.id,
             channel: item.channel,
+            attachments: (msg?.attachments || []).map((a) => ({
+              id: a.id,
+              filename: a.filename,
+            })),
             channelName: item.channelName || '',
             guildId: item.guildId || '',
             senderKind: item.hook ? 'webhook' : 'bot',

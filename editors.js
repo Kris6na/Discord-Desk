@@ -5,6 +5,7 @@ import {
   Field,
   Button,
   Section,
+  Pill,
   SegmentedTabs,
   CenterModal,
   useTheme,
@@ -21,6 +22,7 @@ import {
   BTN_SMALL,
 } from './ui';
 import { SuggestTextInput } from './suggestions';
+import { escapeButtonPart, splitButtonLine } from './buttonline';
 import List, { HeaderIconButton } from './list';
 import { ColorPickerModal, validHex } from './color';
 
@@ -189,7 +191,7 @@ function parseButtonRows(raw, max) {
     return [{ id: uid(), label: '', url: '', emoji: '' }];
   }
   return lines.map((line) => {
-    const parts = line.split('|').map((p) => p.trim());
+    const parts = splitButtonLine(line);
     return {
       id: uid(),
       label: parts[0] || '',
@@ -203,8 +205,8 @@ function serializeButtonRows(rows) {
   return rows
     .filter((r) => r.label.trim() || r.url.trim() || r.emoji.trim())
     .map((r) => {
-      const l = r.label.replace(/\|/g, '').trim();
-      const u = r.url.replace(/\|/g, '').trim();
+      const l = escapeButtonPart(r.label.trim());
+      const u = escapeButtonPart(r.url.trim());
       const e = r.emoji.replace(/\|/g, '').trim();
       if (e) return `${l} | ${u} | ${e}`;
       if (u) return `${l} | ${u}`;
@@ -288,24 +290,12 @@ function EmojiPickerModal({ visible, value, emojis = [], onSelect, onClose }) {
             }}
           />
           {draft ? (
-            <Pressable
+            <Pill
+              icon="x-circle"
+              label="Clear"
               accessibilityLabel="Clear emoji"
               onPress={() => done('')}
-              style={{
-                height: BTN_SMALL,
-                paddingHorizontal: 12,
-                borderRadius: RADIUS.pill,
-                backgroundColor: colors.cardAlt,
-                borderWidth: 1,
-                borderColor: colors.border,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <Feather name="x-circle" size={14} color={colors.muted} />
-              <Text style={[styles.smallMedium, { color: colors.text }]}>Clear</Text>
-            </Pressable>
+            />
           ) : null}
         </View>
 
@@ -469,7 +459,7 @@ function LinkButtonsEditor({ label, value, onChange, emojis = [], max = 5 }) {
               <View style={{ flex: 1, position: 'relative', justifyContent: 'center' }}>
                 <TextInput
                   value={row.label}
-                  onChangeText={(v) => updateRow(row.id, { label: v.replace(/\|/g, '') })}
+                  onChangeText={(v) => updateRow(row.id, { label: v })}
                   placeholder="Button Label"
                   placeholderTextColor={colors.muted}
                   maxLength={80}

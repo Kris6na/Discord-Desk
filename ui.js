@@ -1569,3 +1569,39 @@ export function AvatarBadge({ uri, fallback, icon, size = 28, accent = false }) 
     </View>
   );
 }
+
+// Small rounded action. With no label it renders as a round icon button.
+export function Pill({ label, icon, tone = 'neutral', onPress, accessibilityLabel }) {
+  const { colors, styles } = useTheme();
+  const look = {
+    neutral: [colors.cardAlt, colors.border, colors.muted],
+    accent: [colors.accentSoft, colors.accentBorder, colors.accent],
+    danger: [colors.dangerBg, colors.dangerBorder, colors.dangerText],
+  }[tone];
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      hitSlop={6}
+      style={{
+        height: BTN_SMALL,
+        minWidth: BTN_SMALL,
+        paddingHorizontal: label ? 12 : 0,
+        borderRadius: RADIUS.pill,
+        backgroundColor: look[0],
+        borderWidth: 1,
+        borderColor: look[1],
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+      }}
+    >
+      {icon ? <Feather name={icon} size={14} color={look[2]} /> : null}
+      {label ? (
+        <Text style={[styles.smallMedium, { color: look[2] }]}>{label}</Text>
+      ) : null}
+    </Pressable>
+  );
+}

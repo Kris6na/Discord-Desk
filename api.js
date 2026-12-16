@@ -1,3 +1,5 @@
+import { splitButtonLine } from './buttonline';
+
 export const MAX_SPLIT_PARTS = 10;
 
 export const DEFAULT_SPLIT = {
@@ -120,7 +122,7 @@ function makeRequest(body, files) {
     filename: file.name,
     ...(file.description ? { description: file.description } : {}),
   }));
-  const payload = { ...(body || {}), attachments };
+  const payload = { ...(body || {}), attachments: body?.attachments || attachments };
   form.append('payload_json', JSON.stringify(payload));
   files.forEach((file, idx) => {
     form.append(`files[${idx}]`, {
@@ -256,11 +258,16 @@ export async function fetchSingleGuildData(token, guild) {
     typeof guild === 'object' && guild?.name ? guild.name : `Server (${guildId})`;
 
   const [chs, active, gRoles, gMembers, gEmojis] = await Promise.all([
-    discord(clean, `/guilds/${guildId}/channels`).catch(() => []),
-    discord(clean, `/guilds/${guildId}/threads/active`).catch(() => ({ threads: [] })),
-    discord(clean, `/guilds/${guildId}/roles`).catch(() => []),
-    discord(clean, `/guilds/${guildId}/members?limit=200`).catch(() => []),
-    discord(clean, `/guilds/${guildId}/emojis`).catch(() => []),
+    // Any failure throws, so the caller keeps its previous cache
+    discord(clean, `/guilds/${guildId}/channels`),
+    discord(clean, `/guilds/${guildId}/threads/active`),
+    discord(clean, `/guilds/${guildId}/roles`),
+    // Except a refused member list, which is expected without the Server Members Intent
+    discord(clean, `/guilds/${guildId}/members?limit=200`).catch((e) => {
+      if (/^403\b|\(403\)/.test(e.message)) return [];
+      throw e;
+    }),
+    discord(clean, `/guilds/${guildId}/emojis`),
   ]);
 
   const list = [];
@@ -365,12 +372,15 @@ export async function webhook(url, { id, body, method, threadId, files }) {
   return text ? JSON.parse(text) : {};
 }
 
-export function editBody(m) {
+export function editBody(m, keepIds = [], removed = false) {
   const v2 = !!(m.flags & 32768);
   const base = {
     allowed_mentions: m.allowed_mentions,
     flags: m.flags & (4 | 32768),
-    ...(m.attachments ? { attachments: m.attachments } : {}),
+    // Discord drops any existing attachment that this list leaves out
+    ...(m.attachments || removed
+      ? { attachments: [...keepIds.map((id) => ({ id })), ...(m.attachments || [])] }
+      : {}),
   };
   return v2
     ? { ...base, content: null, embeds: [], components: m.components }
@@ -493,9 +503,10 @@ function resolveEmoji(raw, emojis = []) {
   return { name: clean };
 }
 
-function button(line, emojis = []) {
-  const [label, url = '', emoji] = line.split('|').map((x) => x.trim());
+function button(line, emojis = [], disabled = []) {
+  const [label, url = '', emoji] = splitButtonLine(line);
   return {
+    ...(disabled.includes(url) ? { disabled: true } : {}),
     type: 2,
     style: 5,
     label: label || 'Open link',
@@ -516,17 +527,23 @@ function block(b, emojis = []) {
   if (b.kind === 'Separator')
     return { type: 14, divider: !!b.line, spacing: b.large ? 2 : 1 };
   if (b.kind === 'Gallery')
-    return { type: 12, items: lines(b.images).map((u) => ({ media: media(u) })) };
+    return {
+      type: 12,
+      items: lines(b.images).map((u) => ({ media: media(u), ...b.mediaMeta?.[u] })),
+    };
   if (b.kind === 'Buttons')
-    return { type: 1, components: lines(b.buttons).map((l) => button(l, emojis)) };
+    return {
+      type: 1,
+      components: lines(b.buttons).map((l) => button(l, emojis, b.disabledLinks)),
+    };
   const text = { type: 10, content: b.text || '' };
   if (!b.side) return text;
   const side =
     b.side === 'thumb'
       ? b.thumb
-        ? { type: 11, media: media(b.thumb) }
+        ? { type: 11, media: media(b.thumb), ...b.mediaMeta?.[b.thumb.trim()] }
         : undefined
-      : lines(b.buttons).map((l) => button(l, emojis))[0];
+      : lines(b.buttons).map((l) => button(l, emojis, b.disabledLinks))[0];
   return { type: 9, components: [text], accessory: side };
 }
 
@@ -694,11 +711,12 @@ export function buildMessages(
     if (!rawEmbeds.length) {
       return [{ message: buildMessage(type, f, mentions, files, emojis), files }];
     }
-    const expandedEmbeds = [];
+    // One group per embed() call: its extra images must travel with it
+    const groups = [];
     for (const e of rawEmbeds) {
       const desc = e.body || '';
       if (desc.length <= 4096) {
-        expandedEmbeds.push(...embed(e));
+        groups.push(embed(e));
       } else {
         const descParts = splitText(desc, 4096, splitOpts);
         descParts.forEach((partDesc, idx) => {
@@ -719,7 +737,7 @@ export function buildMessages(
             footerIcon: isLast ? e.footerIcon : '',
             time: isLast ? e.time : '',
           };
-          expandedEmbeds.push(...embed(sliceEmbed));
+          groups.push(embed(sliceEmbed));
         });
       }
     }
@@ -736,11 +754,11 @@ export function buildMessages(
     let currentChars = 0;
     const firstAbove = aboveChunks.length ? aboveChunks[aboveChunks.length - 1] : '';
 
-    for (const em of expandedEmbeds) {
-      const chars = embedChars(em);
+    for (const group of groups) {
+      const chars = group.reduce((sum, em) => sum + embedChars(em), 0);
       if (
         currentEmbeds.length > 0 &&
-        (currentEmbeds.length >= 10 || currentChars + chars > 6000)
+        (currentEmbeds.length + group.length > 10 || currentChars + chars > 6000)
       ) {
         msgs.push({
           allowed_mentions,
@@ -754,7 +772,7 @@ export function buildMessages(
         currentEmbeds = [];
         currentChars = 0;
       }
-      currentEmbeds.push(em);
+      currentEmbeds.push(...group);
       currentChars += chars;
     }
 
@@ -993,6 +1011,11 @@ export function check(m, files = []) {
     if (p.accessory) walk(p.accessory);
   };
   m.components.forEach(walk);
+  const used = collectUsedAttachmentNames(m);
+  const loose = files.find((x) => !used.has(x.name));
+  if (!bad && loose) {
+    bad = `"${loose.name}" isn't used by any block, so Discord won't show it. Add it to a gallery or thumbnail, or remove it.`;
+  }
   return (
     bad ||
     (count > 40

@@ -1,3 +1,5 @@
+import { escapeButtonPart } from './buttonline';
+
 const hex = (n) => (n == null ? '' : n.toString(16).padStart(6, '0').toUpperCase());
 const no = () => {
   throw new Error('This message has parts the app can’t edit yet, such as menus, action buttons or files.');
@@ -7,8 +9,24 @@ const line = (b) => {
   if (b.style !== 5) no();
   const e = b.emoji;
   const emoji = e ? (e.id ? `<${e.animated ? 'a' : ''}:${e.name}:${e.id}>` : e.name) : '';
-  return [b.label || '', b.url, emoji].join(' | ');
+  return [b.label || '', b.url, emoji].map(escapeButtonPart).join(' | ');
 };
+
+// Image descriptions and spoilers, keyed by URL so they follow the image
+const mediaMeta = (items) => {
+  const out = {};
+  for (const x of items) {
+    if (x?.media?.url && (x.description || x.spoiler)) {
+      out[x.media.url] = {
+        ...(x.description ? { description: x.description } : {}),
+        ...(x.spoiler ? { spoiler: true } : {}),
+      };
+    }
+  }
+  return out;
+};
+
+const disabledLinks = (buttons) => buttons.filter((b) => b?.disabled).map((b) => b.url);
 
 function block(p, i) {
   const id = `${Date.now()}-${i}-${Math.random()}`;
@@ -23,15 +41,31 @@ function block(p, i) {
   }
   if (p.type === 10) return { id, kind: 'Text', text: p.content };
   if (p.type === 14) return { id, kind: 'Separator', line: p.divider !== false, large: p.spacing === 2 };
-  if (p.type === 12) return { id, kind: 'Gallery', images: (p.items || []).map((x) => x.media.url).join('\n') };
-  if (p.type === 1) return { id, kind: 'Buttons', buttons: (p.components || []).map(line).join('\n') };
+  if (p.type === 12) {
+    const items = p.items || [];
+    return {
+      id,
+      kind: 'Gallery',
+      images: items.map((x) => x.media.url).join('\n'),
+      mediaMeta: mediaMeta(items),
+    };
+  }
+  if (p.type === 1) {
+    const buttons = p.components || [];
+    return {
+      id,
+      kind: 'Buttons',
+      buttons: buttons.map(line).join('\n'),
+      disabledLinks: disabledLinks(buttons),
+    };
+  }
   if (p.type === 9) {
     const a = p.accessory;
     const sideProps = !a
       ? {}
       : a.type === 11
-      ? { side: 'thumb', thumb: a.media?.url || '' }
-      : { side: 'button', buttons: line(a) };
+      ? { side: 'thumb', thumb: a.media?.url || '', mediaMeta: mediaMeta([a]) }
+      : { side: 'button', buttons: line(a), disabledLinks: disabledLinks([a]) };
     return {
       id,
       kind: 'Text',
