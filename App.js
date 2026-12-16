@@ -1006,7 +1006,20 @@ export default function App() {
     }
     setLoadingHistoryId(`add:${messageId}`);
     try {
-      const msg = await discord(botToken, `/channels/${channelId}/messages/${messageId}`);
+      const [msg, me] = await Promise.all([
+        discord(botToken, `/channels/${channelId}/messages/${messageId}`),
+        matchedBot?.discordId
+          ? Promise.resolve({ id: matchedBot.discordId })
+          : discord(botToken, '/users/@me').catch(() => null),
+      ]);
+      if (me?.id && msg?.author?.id && msg.author.id !== me.id) {
+        showToast(
+          'Not Allowed',
+          'Only messages sent by your bot can be added to Sent Messages.',
+          'error'
+        );
+        return;
+      }
       const snippet = (
         msg?.content ||
         msg?.embeds?.[0]?.title ||

@@ -11,6 +11,7 @@ import Cache from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import {
   Text,
+  TextInput,
   View,
   Pressable,
   ScrollView,
@@ -79,7 +80,6 @@ import { useJsonEditor, JsonEditorPane } from './jsonEditor';
 import { useSendProgress, SendProgressModal } from './sendProgress';
 
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
-const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const DRAFT_KEY = 'discord_desk_draft_v1';
 
 const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
@@ -201,27 +201,11 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
-  const [replySentPickerOpen, setReplySentPickerOpen] = useState(false);
-  const [localSentHistory, setLocalSentHistory] = useState(
-    Array.isArray(sentHistory) ? sentHistory : []
-  );
+  const [replyAccessStatus, setReplyAccessStatus] = useState('idle'); // 'idle' | 'checking' | 'ok' | 'error'
+  const [replyAccessError, setReplyAccessError] = useState('');
   const [editLinkModalOpen, setEditLinkModalOpen] = useState(false);
   const [editLinkDraft, setEditLinkDraft] = useState('');
   const [loadingEditLink, setLoadingEditLink] = useState(false);
-
-  useEffect(() => {
-    if (Array.isArray(sentHistory)) {
-      setLocalSentHistory(sentHistory);
-    }
-  }, [sentHistory]);
-
-  const refreshSentPickerList = useCallback(async () => {
-    try {
-      const raw = await Cache.getItem(SENT_HISTORY_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed)) setLocalSentHistory(parsed);
-    } catch {}
-  }, []);
 
   const [pickerModal, setPickerModal] = useState(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -432,7 +416,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
       setReplyOpen(false);
-      setReplySentPickerOpen(false);
+      setReplyAccessStatus('idle');
+      setReplyAccessError('');
       setEditLinkModalOpen(false);
       setEditLinkDraft('');
       resetAttachments();
@@ -697,10 +682,10 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
-  const canReply = senderKind === 'bot' && !editing && !(f.threadName || '').trim();
+  const canReply = senderKind === 'bot' && !editing;
   const buildForm = useMemo(
-    () => (canReply ? f : { ...f, replyTo: '' }),
-    [canReply, f]
+    () => (canReply && replyOpen ? { ...f, threadId: '', threadName: '' } : { ...f, replyTo: '' }),
+    [canReply, replyOpen, f]
   );
 
   const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
@@ -759,6 +744,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       easeLayout();
       if (replyOpen) {
         setReplyOpen(false);
+        setReplyAccessStatus('idle');
+        setReplyAccessError('');
         showToast('Reply Cleared', 'Replying to a message is only available for bots.', 'info');
       }
       setSenderKind('webhook');
@@ -946,17 +933,92 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     },
   });
 
+  const replyInput = (f.replyTo || '').trim();
+  const replyParsed = canReply && replyOpen && replyInput ? parseMessageRef(replyInput) : null;
+  const replyLinkValid = Boolean(
+    replyParsed?.isLink && replyParsed.channelId && replyParsed.messageId
+  );
+
+  // Live bot access check whenever a valid Discord message link is entered in Reply mode
+  const activeBotTokenForReply = activeBot?.token || cfg?.token || '';
+  useEffect(() => {
+    if (!canReply || !replyOpen || !replyLinkValid) {
+      setReplyAccessStatus('idle');
+      setReplyAccessError('');
+      return;
+    }
+    if (!activeBotTokenForReply.trim()) {
+      const msg = 'Add a bot token in Credentials first.';
+      setReplyAccessStatus('error');
+      setReplyAccessError(msg);
+      return;
+    }
+    let cancelled = false;
+    setReplyAccessStatus('checking');
+    setReplyAccessError('');
+    (async () => {
+      try {
+        await discord(
+          activeBotTokenForReply,
+          `/channels/${replyParsed.channelId}/messages/${replyParsed.messageId}`
+        );
+        if (cancelled) return;
+        setReplyAccessStatus('ok');
+        setReplyAccessError('');
+        if (replyParsed.guildId) setGuildId(replyParsed.guildId);
+        if (replyParsed.channelId) setChannel(replyParsed.channelId);
+      } catch (e) {
+        if (cancelled) return;
+        const otherBot =
+          replyParsed.guildId &&
+          bots.find(
+            (b) =>
+              b.id !== activeBot?.id &&
+              Array.isArray(b.servers) &&
+              b.servers.some((s) => s.id === replyParsed.guildId)
+          );
+        const errMsg = otherBot
+          ? `This bot can't access that message. Try switching to ${otherBot.name}.`
+          : "This bot can't access that channel or message. Check permissions or switch bots.";
+        setReplyAccessStatus('error');
+        setReplyAccessError(errMsg);
+        showToast('Cannot Access Message', errMsg, 'error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    canReply,
+    replyOpen,
+    replyLinkValid,
+    replyParsed?.channelId,
+    replyParsed?.messageId,
+    replyParsed?.guildId,
+    activeBotTokenForReply,
+    activeBot?.id,
+    bots,
+  ]);
+
   const hasDestination = editing
     ? true
     : senderKind === 'webhook'
     ? !!activeHook
+    : canReply && replyOpen
+    ? !!activeBot
     : !!(activeBot && (channel || '').trim());
   const keptAttachments = editing?.attachments || [];
-  const replyInput = (f.replyTo || '').trim();
-  const replyParsed = canReply && replyInput ? parseMessageRef(replyInput) : null;
   const replyErr =
-    canReply && replyInput && !replyParsed
-      ? 'Enter a valid Discord message link or message ID to reply to.'
+    canReply && replyOpen
+      ? !replyInput
+        ? 'Paste a Discord message link to reply to.'
+        : !replyLinkValid
+        ? 'Paste a full Discord message link (Copy Message Link in Discord).'
+        : replyAccessStatus === 'checking'
+        ? 'Checking message access...'
+        : replyAccessStatus === 'error'
+        ? replyAccessError || "This bot can't access that message."
+        : ''
       : '';
   const partsErr = checkParts(parts);
   const validationErr =
@@ -987,6 +1049,15 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       return;
     }
 
+    const effectiveChannel =
+      canReply && replyOpen && replyLinkValid ? replyParsed.channelId : channel;
+    const effectiveGuildId =
+      canReply && replyOpen && replyLinkValid
+        ? replyParsed.guildId || activeGuildId
+        : activeGuildId;
+    const effectiveForm =
+      canReply && replyOpen ? { ...f, threadId: '', threadName: '' } : f;
+
     sendProgress.start({
       editing,
       parts,
@@ -995,10 +1066,10 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       senderKind,
       activeBot,
       activeHook,
-      channel,
-      activeGuildId,
+      channel: effectiveChannel,
+      activeGuildId: effectiveGuildId,
       list,
-      f,
+      f: effectiveForm,
       mentions,
       splitOpts,
     });
@@ -1238,8 +1309,9 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     setHookOverridesOpen,
     replyOpen,
     setReplyOpen,
-    setReplySentPickerOpen,
-    refreshSentPickerList,
+    replyAccessStatus,
+    setReplyAccessStatus,
+    setReplyAccessError,
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
@@ -1423,37 +1495,6 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         </View>
       </CenterModal>
 
-      <SearchablePickerModal
-        visible={replySentPickerOpen}
-        title="Reply — Sent Messages"
-        items={localSentHistory.map((item) => ({
-          id: item.id,
-          icon: 'message-circle',
-          name: item.channelName || 'Discord Channel',
-          badge: item.senderName || '',
-          subtitle: item.snippet || '(Attachment / Embed / Components)',
-        }))}
-        selectedId=""
-        emptyText="No sent messages found on this device yet."
-        onSelect={(id) => {
-          const hit = localSentHistory.find((x) => x.id === id) || null;
-          if (!hit) return;
-          const link = `https://discord.com/channels/${hit.guildId || '@me'}/${hit.channel}/${hit.id}`;
-          setF((old) => ({ ...old, replyTo: link, threadId: '', threadName: '' }));
-          if (hit.botId && bots.some((b) => b.id === hit.botId)) {
-            setBotId(hit.botId);
-          }
-          if (hit.guildId) {
-            setGuildId(hit.guildId);
-          } else if (hit.channel) {
-            const chHit = list.find((x) => x.id === hit.channel);
-            if (chHit?.guildId) setGuildId(chHit.guildId);
-          }
-          if (hit.channel) setChannel(hit.channel);
-        }}
-        onClose={() => setReplySentPickerOpen(false)}
-      />
-
       <CenterModal
         visible={editLinkModalOpen}
         onClose={() => {
@@ -1611,8 +1652,9 @@ export function Compose({ navigation, route }) {
     setHookOverridesOpen,
     replyOpen,
     setReplyOpen,
-    setReplySentPickerOpen,
-    refreshSentPickerList,
+    replyAccessStatus,
+    setReplyAccessStatus,
+    setReplyAccessError,
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
@@ -2227,145 +2269,110 @@ export function Compose({ navigation, route }) {
                   ) : null}
                 </View>
 
-                {/* 2. To: Destination Card */}
-                <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
-                  <Pressable
-                    disabled={!!editing}
-                    onPress={() => setPickerModal('to')}
-                    style={{
-                      minHeight: 54,
-                      borderRadius: RADIUS.card,
-                      backgroundColor: colors.card,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      paddingHorizontal: 14,
-                      paddingVertical: 10,
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                    }}
-                  >
-                    <Text style={[styles.smallMedium, { color: colors.muted, width: 38 }]}>
-                      To
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.medium,
-                        {
-                          flex: 1,
-                          color:
-                            channel || f.threadId || (f.threadName || '').trim()
-                              ? colors.text
-                              : colors.muted,
-                        },
-                      ]}
-                    >
-                      {collapsedToLabel}
-                    </Text>
-                    <Feather
-                      name={editing ? 'lock' : 'chevron-down'}
-                      size={16}
-                      color={colors.muted}
-                    />
-                  </Pressable>
-
-                </View>
-
-                {/* Inline Reply Card (toggled from ··· Advanced Options) */}
+                {/* 2. To: Destination Card (swaps with Reply Card when Reply mode is active) */}
                 {canReply && replyOpen ? (
-                  <View
-                    style={[
-                      styles.card,
-                      {
-                        borderColor: colors.accentBorder,
-                        marginBottom: 12,
-                      },
-                    ]}
-                  >
+                  <View style={{ marginBottom: 12 }}>
                     <View
                       style={{
+                        minHeight: 54,
+                        borderRadius: RADIUS.card,
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor:
+                          replyAccessStatus === 'error'
+                            ? colors.dangerBorder
+                            : colors.accentBorder,
+                        paddingHorizontal: 14,
+                        paddingVertical: 10,
                         flexDirection: 'row',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        marginBottom: 8,
+                        gap: 10,
                       }}
                     >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                        <Feather name="corner-up-left" size={15} color={colors.accent} />
-                        <Text style={[styles.medium, { color: colors.text }]}>
-                          Reply to Message
-                        </Text>
-                      </View>
-                      <IconButton
-                        compact
-                        icon="x"
-                        accessibilityLabel="Dismiss reply"
+                      <Text style={[styles.smallMedium, { color: colors.accent, width: 38 }]}>
+                        Reply
+                      </Text>
+                      <TextInput
+                        value={f.replyTo || ''}
+                        onChangeText={(v) => {
+                          setF((old) => ({ ...old, replyTo: v }));
+                        }}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        placeholder="Paste Discord message link..."
+                        placeholderTextColor={colors.muted}
+                        style={[
+                          styles.medium,
+                          {
+                            flex: 1,
+                            color: colors.text,
+                            paddingVertical: 0,
+                          },
+                        ]}
+                      />
+                      <Pressable
                         onPress={() => {
                           easeLayout();
                           setF((old) => ({ ...old, replyTo: '' }));
+                          setReplyAccessStatus('idle');
+                          setReplyAccessError('');
                           setReplyOpen(false);
                         }}
-                      />
+                        accessibilityLabel="Exit reply mode"
+                        hitSlop={8}
+                        style={({ pressed }) => ({
+                          padding: 4,
+                          opacity: pressed ? 0.6 : 1,
+                        })}
+                      >
+                        <Feather name="x" size={16} color={colors.muted} />
+                      </Pressable>
                     </View>
-                    <Field
-                      label="Message link or Sent Message"
-                      value={f.replyTo || ''}
-                      onChangeText={(v) => {
-                        setF((old) => ({ ...old, replyTo: v }));
-                        const parsed = parseMessageRef(v);
-                        if (parsed?.channelId) {
-                          const hit = list.find((x) => x.id === parsed.channelId);
-                          if (hit) {
-                            if (hit.guildId) setGuildId(hit.guildId);
-                            setChannel(hit.id);
-                          }
-                        }
+                  </View>
+                ) : (
+                  <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
+                    <Pressable
+                      disabled={!!editing}
+                      onPress={() => setPickerModal('to')}
+                      style={{
+                        minHeight: 54,
+                        borderRadius: RADIUS.card,
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        paddingHorizontal: 14,
+                        paddingVertical: 10,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 10,
                       }}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      placeholder="https://discord.com/channels/... or message ID"
-                    />
-                    <Button
-                      compact
-                      quiet
-                      icon="refresh-cw"
-                      title="Select from Sent Messages"
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        refreshSentPickerList();
-                        setReplySentPickerOpen(true);
-                      }}
-                      style={{ marginBottom: (f.replyTo || '').trim() ? 8 : 0 }}
-                    />
-                    {(f.replyTo || '').trim() ? (
+                    >
+                      <Text style={[styles.smallMedium, { color: colors.muted, width: 38 }]}>
+                        To
+                      </Text>
                       <Text
+                        numberOfLines={1}
                         style={[
-                          styles.muted,
+                          styles.medium,
                           {
-                            marginBottom: 0,
-                            color: !replyParsed
-                              ? colors.dangerText
-                              : replyParsed.channelId &&
-                                (f.threadId || channel) &&
-                                replyParsed.channelId !== (f.threadId || channel)
-                              ? colors.dangerText
-                              : colors.accent,
+                            flex: 1,
+                            color:
+                              channel || f.threadId || (f.threadName || '').trim()
+                                ? colors.text
+                                : colors.muted,
                           },
                         ]}
                       >
-                        {!replyParsed
-                          ? 'Paste a valid Discord message link or 17–20 digit ID.'
-                          : replyParsed.channelId &&
-                            (f.threadId || channel) &&
-                            replyParsed.channelId !== (f.threadId || channel)
-                          ? 'Link is from a different channel — Discord requires replies in the same channel.'
-                          : `Will reply to message ${replyParsed.messageId}`}
+                        {collapsedToLabel}
                       </Text>
-                    ) : null}
+                      <Feather
+                        name={editing ? 'lock' : 'chevron-down'}
+                        size={16}
+                        color={colors.muted}
+                      />
+                    </Pressable>
                   </View>
-                ) : null}
+                )}
 
                 {/* 3. Message Card + Docked Toolbar */}
                 {type !== 'Components' ? (
@@ -2669,15 +2676,17 @@ export function Compose({ navigation, route }) {
               ? {
                   key: 'toggle-reply',
                   icon: 'corner-up-left',
-                  label: replyOpen ? 'Hide reply to message' : 'Reply to message',
+                  label: replyOpen ? 'Exit reply mode' : 'Reply to message',
                   tone: replyOpen ? 'accent' : 'default',
                   onPress: () => {
                     easeLayout();
                     if (replyOpen) {
                       setF((old) => ({ ...old, replyTo: '' }));
+                      setReplyAccessStatus('idle');
+                      setReplyAccessError('');
                       setReplyOpen(false);
                     } else {
-                      refreshSentPickerList();
+                      setF((old) => ({ ...old, threadId: '', threadName: '' }));
                       setReplyOpen(true);
                     }
                   },
