@@ -17,71 +17,33 @@ export function EditHistoryWindow({
   history,
   loadingId,
   onPick,
-  onReuse,
-  onCreateThread,
-  onLoadByLink,
+  onAttachThread,
+  onSaveAsDraft,
+  onAddByLink,
   onDelete,
   onClear,
   onClearAll,
   onBack,
 }) {
   const { colors, styles } = useTheme();
-  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState('');
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
 
-  const [threadTarget, setThreadTarget] = useState(null);
-  const [threadNameDraft, setThreadNameDraft] = useState('');
-  const [threadFirstMsgDraft, setThreadFirstMsgDraft] = useState('');
-
   const parsedLink = parseMessageRef(linkDraft);
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
 
-  const openThreadModal = (target) => {
-    setThreadTarget(target);
-    setThreadNameDraft('');
-    setThreadFirstMsgDraft('');
-  };
-
-  const submitLink = (mode) => {
-    if (!linkValid) return;
+  const submitAddMessage = async () => {
+    if (!linkValid || !onAddByLink) return;
     const target = {
       guildId: parsedLink.guildId,
       channelId: parsedLink.channelId,
       messageId: parsedLink.messageId,
-      mode,
     };
-    setLinkModalOpen(false);
+    setAddModalOpen(false);
     setLinkDraft('');
-    if (mode === 'thread') {
-      openThreadModal({
-        guildId: target.guildId,
-        channelId: target.channelId,
-        messageId: target.messageId,
-        botId: '',
-        channelName: '',
-        snippet: '',
-      });
-      return;
-    }
-    onLoadByLink?.(target);
-  };
-
-  const submitCreateThread = async (openComposer = false) => {
-    if (!threadTarget || !onCreateThread) return;
-    const cleanName = threadNameDraft.trim();
-    if (!cleanName) return;
-    const target = threadTarget;
-    const firstMessage = threadFirstMsgDraft;
-    setThreadTarget(null);
-    setThreadNameDraft('');
-    setThreadFirstMsgDraft('');
-    await onCreateThread(target, {
-      threadName: cleanName,
-      firstMessage,
-      openComposer,
-    });
+    await onAddByLink(target);
   };
 
   const confirmClearAll = () => {
@@ -127,7 +89,7 @@ export function EditHistoryWindow({
           history.map((item) => {
             const isLoadingThis =
               loadingId === item.id ||
-              loadingId === `reuse:${item.id}` ||
+              loadingId === `save:${item.id}` ||
               loadingId === `thread:${item.id}`;
             return (
               <View key={item.id} style={styles.card}>
@@ -181,15 +143,15 @@ export function EditHistoryWindow({
         title="Sent Messages"
         onClose={() => setHeaderMenuOpen(false)}
         actions={[
-          onLoadByLink
+          onAddByLink
             ? {
-                key: 'load-link',
-                icon: 'link',
-                label: 'Load by message link',
+                key: 'add-message',
+                icon: 'plus',
+                label: 'Add message',
                 tone: 'accent',
                 onPress: () => {
                   setLinkDraft('');
-                  setLinkModalOpen(true);
+                  setAddModalOpen(true);
                 },
               }
             : null,
@@ -214,29 +176,21 @@ export function EditHistoryWindow({
         actions={
           selectedItem
             ? [
-                onCreateThread && !selectedItem.threadId
+                onAttachThread && !selectedItem.threadId
                   ? {
-                      key: 'create-thread',
+                      key: 'attach-thread',
                       icon: 'message-square',
-                      label: 'Create thread',
+                      label: 'Attach thread',
                       tone: 'accent',
-                      onPress: () =>
-                        openThreadModal({
-                          guildId: selectedItem.guildId || '',
-                          channelId: selectedItem.channel,
-                          messageId: selectedItem.id,
-                          botId: selectedItem.botId || '',
-                          channelName: selectedItem.channelName || '',
-                          snippet: selectedItem.snippet || '',
-                        }),
+                      onPress: () => onAttachThread(selectedItem),
                     }
                   : null,
-                onReuse
+                onSaveAsDraft
                   ? {
-                      key: 'reuse',
-                      icon: 'copy',
-                      label: 'Reuse as new draft',
-                      onPress: () => onReuse(selectedItem),
+                      key: 'save-draft',
+                      icon: 'bookmark',
+                      label: 'Save as draft message',
+                      onPress: () => onSaveAsDraft(selectedItem),
                     }
                   : null,
                 {
@@ -257,16 +211,16 @@ export function EditHistoryWindow({
         }
       />
 
-      {/* Load by Message Link Modal */}
+      {/* Add Message by Link Modal */}
       <CenterModal
-        visible={linkModalOpen}
-        onClose={() => setLinkModalOpen(false)}
+        visible={addModalOpen}
+        onClose={() => setAddModalOpen(false)}
         padding={20}
       >
         <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 4 }]}>Load by Message Link</Text>
+          <Text style={[styles.title, { marginBottom: 4 }]}>Add Message</Text>
           <Text style={[styles.muted, { marginBottom: 10 }]}>
-            Paste a Discord message link to edit, reuse, or attach a thread to it.
+            Paste a Discord message link to fetch it via your bot and add it to Sent Messages.
           </Text>
           <Field
             label="Discord message link"
@@ -285,96 +239,21 @@ export function EditHistoryWindow({
             <View style={{ flex: 1 }}>
               <Button
                 compact
-                title="Edit"
-                icon="edit-2"
-                disabled={!linkValid || !!loadingId}
-                onPress={() => submitLink('edit')}
-                style={{ paddingHorizontal: 8 }}
+                quiet
+                title="Cancel"
+                onPress={() => setAddModalOpen(false)}
               />
             </View>
             <View style={{ flex: 1 }}>
               <Button
                 compact
-                quiet
-                title="Reuse"
-                icon="copy"
+                title="Add Message"
+                icon="plus"
                 disabled={!linkValid || !!loadingId}
-                onPress={() => submitLink('reuse')}
+                onPress={submitAddMessage}
                 style={{ paddingHorizontal: 8 }}
               />
             </View>
-          </View>
-          {onCreateThread ? (
-            <View style={{ marginTop: 8 }}>
-              <Button
-                compact
-                quiet
-                title="Create Thread"
-                icon="message-square"
-                disabled={!linkValid || !!loadingId}
-                onPress={() => submitLink('thread')}
-              />
-            </View>
-          ) : null}
-          <View style={{ marginTop: 8 }}>
-            <Button compact quiet title="Cancel" onPress={() => setLinkModalOpen(false)} />
-          </View>
-        </View>
-      </CenterModal>
-
-      {/* Create Thread from Sent Message Modal */}
-      <CenterModal
-        visible={!!threadTarget}
-        onClose={() => setThreadTarget(null)}
-        padding={20}
-      >
-        <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 4 }]}>Create Thread</Text>
-          <Text numberOfLines={2} style={[styles.muted, { marginBottom: 10 }]}>
-            {threadTarget?.channelName
-              ? `Attach a thread in ${threadTarget.channelName}`
-              : 'Attach a public thread to this message on Discord.'}
-          </Text>
-          <Field
-            label="Thread name"
-            value={threadNameDraft}
-            onChangeText={setThreadNameDraft}
-            maxLength={100}
-            placeholder="e.g. Full Maintenance Notes"
-          />
-          <Field
-            label="First message (optional)"
-            value={threadFirstMsgDraft}
-            onChangeText={setThreadFirstMsgDraft}
-            multiline
-            maxLength={2000}
-            placeholder="Optional text to post inside the thread right away"
-          />
-          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-            <View style={{ flex: 1 }}>
-              <Button
-                compact
-                title="Create"
-                icon="check"
-                disabled={!threadNameDraft.trim() || !!loadingId}
-                onPress={() => submitCreateThread(false)}
-                style={{ paddingHorizontal: 8 }}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button
-                compact
-                quiet
-                title="Create & Compose"
-                icon="edit-3"
-                disabled={!threadNameDraft.trim() || !!loadingId}
-                onPress={() => submitCreateThread(true)}
-                style={{ paddingHorizontal: 8 }}
-              />
-            </View>
-          </View>
-          <View style={{ marginTop: 8 }}>
-            <Button compact quiet title="Cancel" onPress={() => setThreadTarget(null)} />
           </View>
         </View>
       </CenterModal>

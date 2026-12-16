@@ -15,15 +15,18 @@ import {
   showAlert,
   showToast,
 } from './ui';
+import { parseMessageRef } from './api';
 import { exportJsonFile } from './jsonEditor';
 
 export function SavedMessagesWindow({
   items,
+  loadingLink = false,
   onUse,
   onDelete,
   onRename,
   onDuplicate,
   onImport,
+  onSaveByLink,
   onClearAll,
   onBack,
 }) {
@@ -33,6 +36,12 @@ export function SavedMessagesWindow({
   const [selectedItem, setSelectedItem] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkDraft, setLinkDraft] = useState('');
+  const [linkTitleDraft, setLinkTitleDraft] = useState('');
+
+  const parsedLink = parseMessageRef(linkDraft);
+  const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
 
   const q = search.trim().toLowerCase();
   const filtered = q
@@ -108,6 +117,20 @@ export function SavedMessagesWindow({
     }
   };
 
+  const submitSaveByLink = async () => {
+    if (!linkValid || !onSaveByLink) return;
+    const target = {
+      guildId: parsedLink.guildId,
+      channelId: parsedLink.channelId,
+      messageId: parsedLink.messageId,
+      title: linkTitleDraft.trim(),
+    };
+    setLinkModalOpen(false);
+    setLinkDraft('');
+    setLinkTitleDraft('');
+    await onSaveByLink(target);
+  };
+
   const confirmDeleteItem = (item) => {
     showAlert(
       'Delete saved message?',
@@ -149,6 +172,7 @@ export function SavedMessagesWindow({
       compact
       icon="more-horizontal"
       accessibilityLabel="Saved messages actions"
+      disabled={!!loadingLink}
       onPress={() => {
         Keyboard.dismiss();
         setHeaderMenuOpen(true);
@@ -214,18 +238,31 @@ export function SavedMessagesWindow({
         title="Saved Messages"
         onClose={() => setHeaderMenuOpen(false)}
         actions={[
+          onSaveByLink
+            ? {
+                key: 'save-by-link',
+                icon: 'link',
+                label: 'Save by message link',
+                tone: 'accent',
+                onPress: () => {
+                  setLinkDraft('');
+                  setLinkTitleDraft('');
+                  setLinkModalOpen(true);
+                },
+              }
+            : null,
+          {
+            key: 'import',
+            icon: 'download',
+            label: 'Import .json backup',
+            onPress: handleImport,
+          },
           {
             key: 'export-all',
             icon: 'upload',
             label: 'Export all as .json',
             disabled: !items || items.length === 0,
             onPress: () => handleExportList(items, 'discord-desk-templates'),
-          },
-          {
-            key: 'import',
-            icon: 'download',
-            label: 'Import .json backup',
-            onPress: handleImport,
           },
           onClearAll
             ? {
@@ -297,6 +334,53 @@ export function SavedMessagesWindow({
             : []
         }
       />
+
+      {/* Save by Message Link Modal */}
+      <CenterModal
+        visible={linkModalOpen}
+        onClose={() => setLinkModalOpen(false)}
+        padding={20}
+      >
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 4 }]}>Save by Message Link</Text>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>
+            Paste a Discord message link to fetch it and save it as a reusable template.
+          </Text>
+          <Field
+            label="Discord message link"
+            value={linkDraft}
+            onChangeText={setLinkDraft}
+            autoCapitalize="none"
+            autoCorrect={false}
+            placeholder="https://discord.com/channels/..."
+          />
+          {linkDraft.trim() && !linkValid ? (
+            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 10 }]}>
+              Paste a full Discord message link (Copy Message Link in Discord).
+            </Text>
+          ) : null}
+          <Field
+            label="Title (optional)"
+            value={linkTitleDraft}
+            onChangeText={setLinkTitleDraft}
+            placeholder="Leave blank to auto-name"
+          />
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <View style={{ flex: 1 }}>
+              <Button compact quiet title="Cancel" onPress={() => setLinkModalOpen(false)} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                title="Save"
+                icon="bookmark"
+                disabled={!linkValid || !!loadingLink}
+                onPress={submitSaveByLink}
+              />
+            </View>
+          </View>
+        </View>
+      </CenterModal>
 
       <CenterModal
         visible={!!renameTarget}

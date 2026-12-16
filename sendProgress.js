@@ -12,11 +12,12 @@ import {
   SIZE,
   showToast,
 } from './ui';
-import { discord, createThread, webhook, editBody, sleep } from './api';
+import { discord, createThread, createMessageThread, webhook, editBody, sleep } from './api';
 import { channelDisplay } from './windows';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const MAX_SENT_HISTORY = 25;
+const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
 function shortLabel(text, max = 24) {
   const clean = String(text || '').trim();
@@ -210,6 +211,40 @@ async function removeSentHistoryForThread(threadId) {
   } catch {}
 }
 
+async function cacheCreatedThread({ botId, guildId, parentId, threadId, threadName, threadType }) {
+  if (!botId || !guildId || !threadId) return;
+  try {
+    const cKey = botGuildCacheKey(botId, guildId);
+    const raw = await Cache.getItem(cKey);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.list) && !parsed.list.some((x) => x.id === threadId)) {
+      const gName = parsed.guildName || 'Server';
+      const label = `↳ ${threadName}`;
+      parsed.list.push({
+        id: threadId,
+        type: threadType || 11,
+        isThread: true,
+        parentId: parentId || '',
+        guild: gName,
+        guildId,
+        label,
+        name: `${label} in ${gName}`,
+      });
+      await Cache.setItem(cKey, JSON.stringify(parsed));
+    }
+  } catch {}
+}
+
+function snippetFromMessagePayload(message) {
+  return (
+    message?.content ||
+    message?.embeds?.[0]?.title ||
+    message?.embeds?.[0]?.description ||
+    ''
+  ).slice(0, 90);
+}
+
 export function useSendProgress({ onSuccess }) {
   const [visible, setVisible] = useState(false);
   const [status, setStatus] = useState('idle'); // idle | running | done | failed | cancelled
@@ -229,6 +264,11 @@ export function useSendProgress({ onSuccess }) {
     createdThreadId: '',
     createdThreadByBot: false,
     cleanupAttempted: false,
+    parentMessageId: '',
+    parentChannelId: '',
+    attachedThreadId: '',
+    attachedThreadByBot: false,
+    attachNextIndex: 0,
   });
 
   const addLog = useCallback((text, tone = 'normal') => {
@@ -288,7 +328,13 @@ export function useSendProgress({ onSuccess }) {
       setStatus('running');
       setCanRetry(false);
       setCanCleanup(false);
-      setTitle(job.editing ? 'Updating Message' : 'Sending Message');
+      setTitle(
+        job.attachThreadOnly
+          ? 'Attaching Thread'
+          : job.editing
+          ? 'Updating Message'
+          : 'Sending Message'
+      );
 
       if (!isRetry) {
         runStartRef.current = Date.now();
@@ -298,6 +344,11 @@ export function useSendProgress({ onSuccess }) {
           createdThreadId: '',
           createdThreadByBot: false,
           cleanupAttempted: false,
+          parentMessageId: '',
+          parentChannelId: '',
+          attachedThreadId: '',
+          attachedThreadByBot: false,
+          attachNextIndex: 0,
         };
       } else {
         addLog('Retrying...', 'muted');
@@ -307,27 +358,40 @@ export function useSendProgress({ onSuccess }) {
 
       const {
         editing,
-        parts,
-        keptAttachments,
+        attachThreadOnly,
+        attachThread,
+        parts = [],
+        keptAttachments = [],
         activeToken,
         senderKind,
         activeBot,
         activeHook,
         channel,
         activeGuildId,
-        list,
-        f,
+        list = [],
+        f = {},
         mentions,
-        splitOpts,
+        splitOpts = {},
       } = job;
 
       const sentEntries = [];
-      let { nextIndex, createdThreadId, createdThreadByBot, cleanupAttempted } = stateRef.current;
+      let {
+        nextIndex,
+        createdThreadId,
+        createdThreadByBot,
+        cleanupAttempted,
+        parentMessageId,
+        parentChannelId,
+        attachedThreadId,
+        attachedThreadByBot,
+        attachNextIndex,
+      } = stateRef.current;
 
       const syncCleanupFlag = () => {
-        setCanCleanup(
-          Boolean(createdThreadId && createdThreadByBot && activeToken && !cleanupAttempted)
-        );
+        const hasBotThread =
+          (createdThreadId && createdThreadByBot) ||
+          (attachedThreadId && attachedThreadByBot);
+        setCanCleanup(Boolean(hasBotThread && activeToken && !cleanupAttempted));
       };
 
       const makeRequestHooks = (hasFiles) => ({
@@ -340,6 +404,218 @@ export function useSendProgress({ onSuccess }) {
           addLog(`Rate limited — retrying in ${(waitMs / 1000).toFixed(1)}s...`, 'muted');
         },
       });
+
+      // Helper: send saved-message parts inside an attached thread
+      const sendThreadParts = async ({
+        threadId,
+        threadName,
+        threadParts,
+        threadMentions,
+        resolvedGuildId,
+        botObj,
+        startIndex,
+        onIndexChange,
+      }) => {
+        const totalThreadParts = threadParts.length;
+        for (let j = startIndex; j < totalThreadParts; j += 1) {
+          if (cancelRef.current) {
+            addLog(
+              j > 0
+                ? `Cancelled after thread part ${j}/${totalThreadParts}.`
+                : 'Cancelled. Thread first message not sent.',
+              'muted'
+            );
+            setStatus('cancelled');
+            setCanRetry(true);
+            syncCleanupFlag();
+            return false;
+          }
+
+          const tPart = threadParts[j];
+          const tFiles = tPart.files || [];
+          const tFileTag = fileCountTag(tFiles);
+          addLog(
+            totalThreadParts > 1
+              ? `Sending thread message part ${j + 1}/${totalThreadParts}${tFileTag}...`
+              : `Sending thread message${tFileTag}...`
+          );
+
+          const res = await discord(
+            activeToken,
+            `/channels/${threadId}/messages`,
+            tPart.message,
+            'POST',
+            tFiles,
+            makeRequestHooks(tFiles.length > 0)
+          );
+          markLastLogOk();
+          onIndexChange(j + 1);
+
+          if (res?.id) {
+            sentEntries.push({
+              id: res.id,
+              channel: res.channel_id || threadId,
+              guildId: resolvedGuildId || activeGuildId || '',
+              channelName: `↳ ${threadName}`,
+              senderKind: 'bot',
+              senderName: botObj?.name || 'Bot',
+              botId: botObj?.id || '',
+              hook: false,
+              hookId: '',
+              threadId,
+              username: '',
+              avatar: '',
+              mentions: !!threadMentions,
+              snippet: snippetFromMessagePayload(tPart.message),
+              time: Date.now(),
+            });
+          }
+
+          if (j < totalThreadParts - 1) {
+            const delayMs = splitOpts.delayMs || 1200;
+            if (delayMs >= 500) {
+              addLog(
+                `Waiting ${(delayMs / 1000).toFixed(1)}s before thread part ${j + 2}/${totalThreadParts}...`,
+                'muted'
+              );
+            }
+            const keepGoing = await cancellableSleep(delayMs, cancelRef);
+            if (!keepGoing) {
+              addLog(`Cancelled after thread part ${j + 1}/${totalThreadParts}.`, 'muted');
+              setStatus('cancelled');
+              setCanRetry(true);
+              syncCleanupFlag();
+              return false;
+            }
+          }
+        }
+        return true;
+      };
+
+      // Mode 1: Attach Thread Only (from Sent Messages)
+      if (attachThreadOnly) {
+        const {
+          messageId,
+          channelId,
+          guildId: targetGuildId,
+          channelName: targetChName,
+          threadName,
+          firstParts = [],
+          firstMentions = false,
+          botId: targetBotId,
+          senderName: targetSenderName,
+        } = attachThreadOnly;
+
+        const botLabel = activeBot?.name || targetSenderName || 'Bot';
+        const parentLabel = targetChName || channelDisplay(list, channelId) || `Channel (${channelId})`;
+
+        if (!isRetry) {
+          addLog(`Target: ${parentLabel} via ${botLabel}`, 'muted');
+          addLog(`Thread: "${shortLabel(threadName)}"`, 'muted');
+          if (firstParts.length > 1) {
+            addLog(`Queue: ${firstParts.length} parts for first message`, 'muted');
+          }
+        }
+
+        try {
+          if (!createdThreadId) {
+            addLog(`Attaching thread "${shortLabel(threadName)}"...`);
+            const created = await createMessageThread(activeToken, channelId, messageId, {
+              name: threadName,
+              onRetry: makeRequestHooks(false).onRetry,
+              signal,
+            });
+            createdThreadId = created?.id || '';
+            if (!createdThreadId) {
+              throw new Error('Discord did not return a thread ID.');
+            }
+            createdThreadByBot = true;
+            stateRef.current.createdThreadId = createdThreadId;
+            stateRef.current.createdThreadByBot = true;
+            markLastLogOk();
+
+            const resolvedGuildId = created?.guild_id || targetGuildId || activeGuildId || '';
+            await cacheCreatedThread({
+              botId: activeBot?.id || targetBotId || '',
+              guildId: resolvedGuildId,
+              parentId: channelId,
+              threadId: createdThreadId,
+              threadName: created?.name || threadName,
+              threadType: created?.type || 11,
+            });
+
+            if (cancelRef.current) {
+              addLog('Cancelled after thread created.', 'muted');
+              setStatus('cancelled');
+              setCanRetry(firstParts.length > 0);
+              syncCleanupFlag();
+              return;
+            }
+          }
+
+          if (firstParts.length > 0) {
+            const ok = await sendThreadParts({
+              threadId: createdThreadId,
+              threadName,
+              threadParts: firstParts,
+              threadMentions: firstMentions,
+              resolvedGuildId: targetGuildId || activeGuildId || '',
+              botObj: activeBot || { id: targetBotId || '', name: botLabel },
+              startIndex: nextIndex,
+              onIndexChange: (val) => {
+                nextIndex = val;
+                stateRef.current.nextIndex = val;
+              },
+            });
+            if (!ok) return;
+          }
+
+          const totalTime = formatElapsed(Date.now() - runStartRef.current);
+          addLog(
+            firstParts.length > 0
+              ? `Done: Thread attached & ${firstParts.length > 1 ? `${firstParts.length} parts` : 'message'} posted (${totalTime}).`
+              : `Done: Thread "${shortLabel(threadName)}" attached (${totalTime}).`,
+            'ok'
+          );
+          setStatus('done');
+          setCanRetry(false);
+          setCanCleanup(false);
+          onSuccess?.({
+            editing: false,
+            attachThreadOnly: true,
+            totalParts: firstParts.length,
+            createdThreadId,
+          });
+        } catch (e) {
+          clearLastLogProgress();
+          if (cancelRef.current || e?.name === 'AbortError') {
+            addLog(
+              createdThreadId
+                ? 'Cancelled after thread created.'
+                : 'Cancelled. Thread not created.',
+              'muted'
+            );
+            setStatus('cancelled');
+            setCanRetry(true);
+            syncCleanupFlag();
+            return;
+          }
+          const { message: failLine, retryable } = classifyFailure(e, {
+            partIndex: nextIndex,
+            totalParts: Math.max(1, firstParts.length),
+            sentCount: nextIndex,
+          });
+          addLog(failLine, 'error');
+          setStatus('failed');
+          setCanRetry(retryable);
+          syncCleanupFlag();
+        } finally {
+          abortRef.current = null;
+          setCancelling(false);
+          await appendSentHistory(sentEntries);
+        }
+        return;
+      }
 
       const senderLabel =
         editing?.hook || (senderKind === 'webhook' && activeHook)
@@ -362,6 +638,7 @@ export function useSendProgress({ onSuccess }) {
         const queueMeta = [
           parts.length > 1 ? `${parts.length} parts` : null,
           totalFiles > 0 ? `${totalFiles} ${totalFiles === 1 ? 'file' : 'files'}` : null,
+          attachThread?.name ? `attach thread "${shortLabel(attachThread.name)}"` : null,
         ]
           .filter(Boolean)
           .join(', ');
@@ -529,6 +806,12 @@ export function useSendProgress({ onSuccess }) {
           stateRef.current.nextIndex = nextIndex;
 
           if (res?.id) {
+            if (!parentMessageId) {
+              parentMessageId = res.id;
+              parentChannelId = res.channel_id || createdThreadId || (f.threadId || '').trim() || channel;
+              stateRef.current.parentMessageId = parentMessageId;
+              stateRef.current.parentChannelId = parentChannelId;
+            }
             const resolvedThreadId = createdThreadId || (f.threadId || '').trim() || '';
             const resolvedChannelId = res.channel_id || resolvedThreadId || channel;
             const resolvedSenderName =
@@ -551,12 +834,7 @@ export function useSendProgress({ onSuccess }) {
               username: senderKind === 'webhook' ? (f.username || '').trim() : '',
               avatar: senderKind === 'webhook' ? (f.avatar || '').trim() : '',
               mentions,
-              snippet: (
-                part.message.content ||
-                part.message.embeds?.[0]?.title ||
-                part.message.embeds?.[0]?.description ||
-                ''
-              ).slice(0, 90),
+              snippet: snippetFromMessagePayload(part.message),
               time: Date.now(),
             });
           }
@@ -577,9 +855,75 @@ export function useSendProgress({ onSuccess }) {
           }
         }
 
+        // Optional post-send Attach Thread (bot mode)
+        if (
+          senderKind === 'bot' &&
+          attachThread?.name &&
+          parentMessageId &&
+          parentChannelId &&
+          !isForum &&
+          !createdThreadId &&
+          !(f.threadId || '').trim()
+        ) {
+          const attachName = attachThread.name.trim();
+          const attachParts = Array.isArray(attachThread.firstParts) ? attachThread.firstParts : [];
+
+          if (!attachedThreadId) {
+            if (cancelRef.current) {
+              addLog('Cancelled before attaching thread.', 'muted');
+              setStatus('cancelled');
+              setCanRetry(true);
+              syncCleanupFlag();
+              return;
+            }
+            addLog(`Attaching thread "${shortLabel(attachName)}"...`);
+            const created = await createMessageThread(activeToken, parentChannelId, parentMessageId, {
+              name: attachName,
+              onRetry: makeRequestHooks(false).onRetry,
+              signal,
+            });
+            attachedThreadId = created?.id || '';
+            if (!attachedThreadId) {
+              throw new Error('Discord did not return a thread ID.');
+            }
+            attachedThreadByBot = true;
+            stateRef.current.attachedThreadId = attachedThreadId;
+            stateRef.current.attachedThreadByBot = true;
+            markLastLogOk();
+
+            await cacheCreatedThread({
+              botId: activeBot?.id || '',
+              guildId: created?.guild_id || activeGuildId || '',
+              parentId: parentChannelId,
+              threadId: attachedThreadId,
+              threadName: created?.name || attachName,
+              threadType: created?.type || 11,
+            });
+          }
+
+          if (attachParts.length > 0) {
+            const ok = await sendThreadParts({
+              threadId: attachedThreadId,
+              threadName: attachName,
+              threadParts: attachParts,
+              threadMentions: !!attachThread.firstMentions,
+              resolvedGuildId: activeGuildId || '',
+              botObj: activeBot,
+              startIndex: attachNextIndex,
+              onIndexChange: (val) => {
+                attachNextIndex = val;
+                stateRef.current.attachNextIndex = val;
+              },
+            });
+            if (!ok) return;
+          }
+        }
+
         const totalTime = formatElapsed(Date.now() - runStartRef.current);
         addLog(
-          total > 1
+          attachThread?.name && attachedThreadId
+            ? `Done: Message sent & thread attached (${totalTime}).`
+            : total > 1
             ? `Done: Sent ${total} parts (${totalTime}).`
             : `Done: Message sent (${totalTime}).`,
           'ok'
@@ -587,7 +931,7 @@ export function useSendProgress({ onSuccess }) {
         setStatus('done');
         setCanRetry(false);
         setCanCleanup(false);
-        onSuccess?.({ editing: false, totalParts: total });
+        onSuccess?.({ editing: false, totalParts: total, attachedThreadId });
       } catch (e) {
         clearLastLogProgress();
         if (cancelRef.current || e?.name === 'AbortError') {
@@ -609,7 +953,7 @@ export function useSendProgress({ onSuccess }) {
         }
         const { message: failLine, retryable } = classifyFailure(e, {
           partIndex: nextIndex,
-          totalParts: parts.length,
+          totalParts: Math.max(1, parts.length),
           sentCount: nextIndex,
         });
         addLog(failLine, 'error');
@@ -647,31 +991,53 @@ export function useSendProgress({ onSuccess }) {
 
   const handleCleanup = useCallback(async () => {
     const job = jobRef.current;
-    const { createdThreadId, createdThreadByBot, cleanupAttempted } = stateRef.current;
-    if (!job || !createdThreadId || !createdThreadByBot || !job.activeToken || cleanupAttempted) {
+    const {
+      createdThreadId,
+      createdThreadByBot,
+      attachedThreadId,
+      attachedThreadByBot,
+      cleanupAttempted,
+    } = stateRef.current;
+    const targetThreadId =
+      (attachedThreadId && attachedThreadByBot && attachedThreadId) ||
+      (createdThreadId && createdThreadByBot && createdThreadId) ||
+      '';
+    if (!job || !targetThreadId || !job.activeToken || cleanupAttempted) {
       return;
     }
+    const isAttachedThread = targetThreadId === attachedThreadId;
     setCleaning(true);
     setCanCleanup(false);
     addLog('Cleaning up thread...');
     try {
-      await discord(job.activeToken, `/channels/${createdThreadId}`, undefined, 'DELETE');
-      await removeSentHistoryForThread(createdThreadId);
+      await discord(job.activeToken, `/channels/${targetThreadId}`, undefined, 'DELETE');
+      await removeSentHistoryForThread(targetThreadId);
       markLastLogOk();
       addLog('Thread deleted.', 'ok');
-      stateRef.current.createdThreadId = '';
-      stateRef.current.createdThreadByBot = false;
+      if (isAttachedThread) {
+        stateRef.current.attachedThreadId = '';
+        stateRef.current.attachedThreadByBot = false;
+        stateRef.current.attachNextIndex = 0;
+      } else {
+        stateRef.current.createdThreadId = '';
+        stateRef.current.createdThreadByBot = false;
+        stateRef.current.nextIndex = 0;
+      }
       stateRef.current.cleanupAttempted = true;
-      // Thread (and any parts inside it) were removed, so Retry starts cleanly
-      stateRef.current.nextIndex = 0;
     } catch (e) {
       const { alreadyDeleted, message } = classifyCleanupError(e);
       stateRef.current.cleanupAttempted = true;
       if (alreadyDeleted) {
-        await removeSentHistoryForThread(createdThreadId);
-        stateRef.current.createdThreadId = '';
-        stateRef.current.createdThreadByBot = false;
-        stateRef.current.nextIndex = 0;
+        await removeSentHistoryForThread(targetThreadId);
+        if (isAttachedThread) {
+          stateRef.current.attachedThreadId = '';
+          stateRef.current.attachedThreadByBot = false;
+          stateRef.current.attachNextIndex = 0;
+        } else {
+          stateRef.current.createdThreadId = '';
+          stateRef.current.createdThreadByBot = false;
+          stateRef.current.nextIndex = 0;
+        }
         addLog(message, 'muted');
       } else {
         addLog(message, 'error');
