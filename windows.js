@@ -432,9 +432,7 @@ export function DestinationThreePanelModal({
   onClose,
 }) {
   const { colors, styles } = useTheme();
-  const defaultSection =
-    servers.length > 1 && !selectedServerId ? 'server' : 'channel';
-  const [openSection, setOpenSection] = useState(defaultSection);
+  const [openSection, setOpenSection] = useState('');
 
   const toggleSection = (key) => {
     easeLayout();
