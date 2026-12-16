@@ -571,11 +571,21 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    let errTimerId = null;
     (async () => {
+      let hadCredError = false;
+      let hadPrefError = false;
       try {
         const [secRaw, prefRaw] = await Promise.all([
-          Store.getItemAsync(LEGACY_SECRETS_KEY).catch(() => null),
-          Cache.getItem('discord_desk_prefs').catch(() => null),
+          Store.getItemAsync(LEGACY_SECRETS_KEY).catch(() => {
+            hadCredError = true;
+            return null;
+          }),
+          Cache.getItem('discord_desk_prefs').catch(() => {
+            hadPrefError = true;
+            return null;
+          }),
         ]);
         const legacySec = secRaw ? JSON.parse(secRaw) : {};
         const pref = prefRaw ? JSON.parse(prefRaw) : {};
@@ -595,12 +605,18 @@ export default function App() {
         await Promise.all([
           ...prefBots.map(async (b) => {
             if (!b?.id) return;
-            const tok = await Store.getItemAsync(botSecretKey(b.id)).catch(() => null);
+            const tok = await Store.getItemAsync(botSecretKey(b.id)).catch(() => {
+              hadCredError = true;
+              return null;
+            });
             if (tok) botTokens[b.id] = tok;
           }),
           ...prefHooks.map(async (h) => {
             if (!h?.id) return;
-            const url = await Store.getItemAsync(hookSecretKey(h.id)).catch(() => null);
+            const url = await Store.getItemAsync(hookSecretKey(h.id)).catch(() => {
+              hadCredError = true;
+              return null;
+            });
             if (url) webhookUrls[h.id] = url;
           }),
         ]);
@@ -615,9 +631,28 @@ export default function App() {
           setCfg(merged);
         }
       } catch {
+        hadCredError = true;
         setCfg(mergeCfg({}, {}));
       }
+
+      if (!cancelled && (hadCredError || hadPrefError)) {
+        errTimerId = setTimeout(() => {
+          if (cancelled) return;
+          const title = hadCredError ? 'Credentials Error' : 'Settings Error';
+          const msg =
+            hadCredError && hadPrefError
+              ? 'Could not load saved credentials or settings. Defaults were restored.'
+              : hadCredError
+              ? 'Some saved bot tokens or webhooks could not be loaded.'
+              : 'Could not load saved settings. Defaults were restored.';
+          showToast(title, msg, 'error');
+        }, 500);
+      }
     })();
+    return () => {
+      cancelled = true;
+      if (errTimerId) clearTimeout(errTimerId);
+    };
   }, [saveCfg]);
 
   // Local 3-day / never-synced server reminder on app launch (at most one toast)
@@ -661,11 +696,18 @@ export default function App() {
     };
   }, [fontsLoaded, cfg]);
 
-  const refreshLists = useCallback(async () => {
+  const refreshLists = useCallback(async ({ showError = false } = {}) => {
+    let hadCacheError = false;
     try {
       const [sRaw, hRaw] = await Promise.all([
-        Cache.getItem(SAVED_MESSAGES_KEY).catch(() => null),
-        Cache.getItem(SENT_HISTORY_KEY).catch(() => null),
+        Cache.getItem(SAVED_MESSAGES_KEY).catch(() => {
+          hadCacheError = true;
+          return null;
+        }),
+        Cache.getItem(SENT_HISTORY_KEY).catch(() => {
+          hadCacheError = true;
+          return null;
+        }),
       ]);
       setSavedItems(sRaw ? JSON.parse(sRaw) : []);
       const parsedHistory = hRaw ? JSON.parse(hRaw) : [];
@@ -676,11 +718,22 @@ export default function App() {
       } else {
         setSentHistory(Array.isArray(parsedHistory) ? parsedHistory : []);
       }
-    } catch {}
+    } catch {
+      hadCacheError = true;
+    }
+    if (hadCacheError && showError) {
+      setTimeout(() => {
+        showToast(
+          'Cache Error',
+          'Could not load saved messages or sent history.',
+          'error'
+        );
+      }, 650);
+    }
   }, []);
 
   useEffect(() => {
-    refreshLists();
+    refreshLists({ showError: true });
   }, [refreshLists]);
 
   const handleLoadSaved = (item, navigation) => {
