@@ -32,7 +32,10 @@ async function call(url, opts) {
       throw new Error('Could not reach Discord. Check your internet connection.');
     }
     const text = await res.text();
-    if (res.status === 429 && attempt < 2) {
+    if (res.status === 429) {
+      if (attempt === 2) {
+        throw new Error('429: Discord rate limit exceeded. Try again shortly.');
+      }
       let retrySec = Number(res.headers?.get?.('retry-after')) || 0;
       try {
         const j = JSON.parse(text);
@@ -52,7 +55,6 @@ async function call(url, opts) {
     }
     return text;
   }
-  throw new Error('Discord rate limit exceeded. Try again shortly.');
 }
 
 function makeRequest(body, files) {

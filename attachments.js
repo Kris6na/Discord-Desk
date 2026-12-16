@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef } from 'react';
 import { Text, View, Pressable } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
@@ -49,8 +49,16 @@ export function useAttachments({
   existingCount = 0,
 }) {
   const [files, setFiles] = useState([]);
+  const filesRef = useRef(files);
+  filesRef.current = files;
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
   const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+
+  const cleanupTempFile = (file) => {
+    if (file?.isTempCache && file?.uri) {
+      FileSystem.deleteAsync(file.uri, { idempotent: true }).catch(() => {});
+    }
+  };
 
   const effectiveFiles = useMemo(
     () =>
@@ -69,6 +77,7 @@ export function useAttachments({
   );
 
   const resetAttachments = () => {
+    filesRef.current.forEach(cleanupTempFile);
     setFiles([]);
     setAttachmentsOpen(false);
     setAttachSheetOpen(false);
@@ -175,6 +184,7 @@ export function useAttachments({
           mimeType: 'image/png',
           isImage: true,
           spoiler: false,
+          isTempCache: true,
         };
         return [...prev, item].slice(0, maxNewFiles);
       });
@@ -191,6 +201,8 @@ export function useAttachments({
   };
 
   const removeFile = (id) => {
+    const target = filesRef.current.find((x) => x.id === id);
+    cleanupTempFile(target);
     easeLayout();
     setFiles((prev) => prev.filter((x) => x.id !== id));
   };

@@ -474,7 +474,11 @@ export default function App() {
   cfgRef.current = cfg;
 
   const [savedItems, setSavedItems] = useState([]);
+  const savedItemsRef = useRef(savedItems);
+  savedItemsRef.current = savedItems;
   const [sentHistory, setSentHistory] = useState([]);
+  const sentHistoryRef = useRef(sentHistory);
+  sentHistoryRef.current = sentHistory;
   const [loadingHistoryId, setLoadingHistoryId] = useState('');
   const launchSyncCheckedRef = useRef(false);
 
@@ -687,7 +691,8 @@ export default function App() {
   };
 
   const handleDeleteSaved = async (id) => {
-    const next = savedItems.filter((x) => x.id !== id);
+    const next = savedItemsRef.current.filter((x) => x.id !== id);
+    savedItemsRef.current = next;
     setSavedItems(next);
     await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
   };
@@ -762,7 +767,8 @@ export default function App() {
     const activeCfg = cfgRef.current;
     setLoadingHistoryId(item.id);
     const forget = async () => {
-      const next = sentHistory.filter((x) => x.id !== item.id);
+      const next = sentHistoryRef.current.filter((x) => x.id !== item.id);
+      sentHistoryRef.current = next;
       setSentHistory(next);
       await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
     };
@@ -829,7 +835,8 @@ ${item.snippet || ''}`,
   };
 
   const handleClearHistoryItem = async (item) => {
-    const next = sentHistory.filter((x) => x.id !== item.id);
+    const next = sentHistoryRef.current.filter((x) => x.id !== item.id);
+    sentHistoryRef.current = next;
     setSentHistory(next);
     await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
   };

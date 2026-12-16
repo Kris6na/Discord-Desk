@@ -5,13 +5,25 @@ import * as IntentLauncher from 'expo-intent-launcher';
 
 const LATEST = 'https://api.github.com/repos/Kris6na/Discord-Desk/releases/latest';
 
+const parseVersion = (v) => {
+  const clean = String(v || '').trim().replace(/^v/i, '').split('+')[0];
+  const [core, ...preParts] = clean.split('-');
+  const nums = core.split('.').map((n) => parseInt(n, 10) || 0);
+  return { nums, pre: preParts.join('-') };
+};
+
 const isNewer = (a, b) => {
-  const x = a.replace(/^v/i, '').split('.').map(Number);
-  const y = b.replace(/^v/i, '').split('.').map(Number);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) {
-    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  const x = parseVersion(a);
+  const y = parseVersion(b);
+  const len = Math.max(x.nums.length, y.nums.length);
+  for (let i = 0; i < len; i++) {
+    const xv = x.nums[i] || 0;
+    const yv = y.nums[i] || 0;
+    if (xv !== yv) return xv > yv;
   }
-  return false;
+  if (!x.pre && y.pre) return true;
+  if (x.pre && !y.pre) return false;
+  return x.pre > y.pre;
 };
 
 // Delete APKs left over from earlier updates
@@ -68,10 +80,10 @@ export function useUpdater() {
       setStatus('Checking…');
       const found = await findUpdate();
       setRelease(found);
+      const sizeLabel =
+        found && found.size > 0 ? ` (${(found.size / 1048576).toFixed(0)} MB)` : '';
       setStatus(
-        found
-          ? `${found.tag} is available (${(found.size / 1048576).toFixed(0)} MB).`
-          : 'You have the latest version.'
+        found ? `${found.tag} is available${sizeLabel}.` : 'You have the latest version.'
       );
     });
 
@@ -80,12 +92,21 @@ export function useUpdater() {
       setStatus('Starting download…');
       const path = `${FileSystem.cacheDirectory}update-${release.tag}.apk`;
       const download = FileSystem.createDownloadResumable(release.url, path, {}, (p) => {
-        const percent = Math.floor((p.totalBytesWritten / release.size) * 100);
-        setStatus(`Downloading ${percent}%`);
+        const total = release.size || p.totalBytesExpectedToWrite || 0;
+        if (total > 0) {
+          const percent = Math.min(100, Math.floor((p.totalBytesWritten / total) * 100));
+          setStatus(`Downloading ${percent}%`);
+        } else {
+          setStatus('Downloading…');
+        }
       });
       const result = await download.downloadAsync();
       const info = await FileSystem.getInfoAsync(path);
-      if (result?.status !== 200 || info.size !== release.size) {
+      if (
+        result?.status !== 200 ||
+        !info.exists ||
+        (release.size > 0 && info.size !== release.size)
+      ) {
         await FileSystem.deleteAsync(path, { idempotent: true });
         throw new Error('The download was incomplete. Try again.');
       }
