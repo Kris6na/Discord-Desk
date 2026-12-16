@@ -232,8 +232,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [jsonUndoStack, setJsonUndoStack] = useState([]);
   const [jsonRedoStack, setJsonRedoStack] = useState([]);
   const [jsonBaseline, setJsonBaseline] = useState('');
-  const [importModalOpen, setImportModalOpen] = useState(false);
-  const [importDraft, setImportDraft] = useState('');
 
   const [ready, setReady] = useState(false);
   const [baselineSnapshot, setBaselineSnapshot] = useState(null);
@@ -437,7 +435,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       setLeaveAfterSave(false);
       onLeaveAfterSaveRef.current = null;
       setNewThreadModalOpen(false);
-      setImportModalOpen(false);
       setHookOverridesOpen(false);
       setAttachmentsOpen(false);
       setBusy(false);
@@ -773,16 +770,30 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
   };
 
-  const handleJsonImportApply = () => {
-    if (!importDraft.trim()) return;
+  const handleJsonImportFile = async () => {
     try {
-      const parsed = JSON.parse(importDraft);
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['application/json', 'text/json', 'text/plain', '*/*'],
+        copyToCacheDirectory: true,
+      });
+      if (res.canceled || !res.assets?.length) return;
+      const asset = res.assets[0];
+      const raw = await FileSystem.readAsStringAsync(asset.uri, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      if (!raw || !raw.trim()) {
+        showAlert('Empty File', 'The selected JSON file is empty.');
+        return;
+      }
+      const parsed = JSON.parse(raw);
       const formatted = JSON.stringify(parsed, null, 2);
       handleJsonChange(formatted);
-      setImportDraft('');
-      setImportModalOpen(false);
-    } catch {
-      showAlert('Invalid JSON', 'Check for missing brackets or quotes.');
+    } catch (e) {
+      if (e instanceof SyntaxError) {
+        showAlert('Invalid JSON', 'The selected file does not contain valid JSON.');
+      } else {
+        showAlert('Import failed', e?.message || 'Could not read the selected JSON file.');
+      }
     }
   };
 
@@ -1471,8 +1482,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     handleJsonApply,
     handleJsonCancel,
     handleJsonExport,
-    setImportDraft,
-    setImportModalOpen,
+    handleJsonImportFile,
     selectComposeType,
     pickPhotos,
     pickFiles,
@@ -1660,35 +1670,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         </View>
       </CenterModal>
 
-      <CenterModal
-        visible={importModalOpen}
-        onClose={() => setImportModalOpen(false)}
-        padding={20}
-      >
-        <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 8 }]}>Import JSON</Text>
-          <Text style={styles.muted}>JSON</Text>
-          <TextInput
-            value={importDraft}
-            onChangeText={setImportDraft}
-            multiline
-            autoCapitalize="none"
-            autoCorrect={false}
-            textAlignVertical="top"
-            placeholder='{"content": "Hello"}'
-            placeholderTextColor={colors.muted}
-            style={[styles.input, { fontFamily: FONT.mono, fontSize: SIZE.small, minHeight: 160 }]}
-          />
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Button quiet title="Cancel" onPress={() => setImportModalOpen(false)} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button title="Load JSON" onPress={handleJsonImportApply} />
-            </View>
-          </View>
-        </View>
-      </CenterModal>
+
     </ComposeContext.Provider>
   );
 }
@@ -1706,8 +1688,7 @@ function JsonEditorPane() {
     handleJsonApply,
     handleJsonCancel,
     handleJsonExport,
-    setImportDraft,
-    setImportModalOpen,
+    handleJsonImportFile,
   } = useCompose();
 
   return (
@@ -1788,10 +1769,7 @@ function JsonEditorPane() {
             compact
             quiet
             title="Import"
-            onPress={() => {
-              setImportDraft('');
-              setImportModalOpen(true);
-            }}
+            onPress={handleJsonImportFile}
             style={{ paddingHorizontal: 6 }}
           />
         </View>

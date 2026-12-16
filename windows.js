@@ -655,7 +655,7 @@ export function SavedMessagesWindow({ items, onUse, onDelete, onBack }) {
           onChangeText={setSearch}
           placeholder="Search saved messages..."
           placeholderTextColor={colors.muted}
-          style={styles.input}
+          style={[styles.input, { height: BTN_HEIGHT, paddingVertical: 0 }]}
         />
 
         {filtered.length === 0 ? (

@@ -700,6 +700,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                 ...long,
                 suggestTime: true,
                 charLimit: 4096,
+                style: { minHeight: 80 },
                 ...(autoSplit ? {} : { maxLength: 4096 }),
               })}
               {f('url', 'Title Link')}
@@ -721,6 +722,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                       ...long,
                       suggestTime: true,
                       maxLength: 1024,
+                      style: { minHeight: 80 },
                     })}
                     <ToggleRow
                       label="Inline"
@@ -751,7 +753,12 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
               />
             </Section>
             <Section title="Footer">
-              {f('footer', 'Footer text', { maxLength: 2048, suggest: true })}
+              {f('footer', 'Footer text', {
+                ...long,
+                maxLength: 2048,
+                suggest: true,
+                style: { minHeight: 80 },
+              })}
               <ImageUrlField
                 label="Footer Icon URL"
                 value={e.footerIcon || ''}
@@ -893,6 +900,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
               ...long,
               suggestTime: true,
               charLimit: 4000,
+              style: { minHeight: 80 },
               ...(autoSplit ? {} : { maxLength: 4000 }),
             })}
             <Text style={styles.muted}>Side Accessory</Text>

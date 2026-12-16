@@ -19,6 +19,7 @@ import {
   RADIUS,
   FONT,
   SIZE,
+  BTN_HEIGHT,
   BTN_SMALL,
   MOTION,
   motionDuration,
@@ -289,33 +290,63 @@ export default function ColorField({ value, onChange }) {
   const hasValid = validHex(draft);
   const previewHex = hasValid ? '#' + draft : colors.border;
 
+  const hasColor = validHex(value);
+
   return (
-    <View style={{ marginBottom: 4 }}>
+    <View style={{ marginBottom: 10 }}>
       <Text style={styles.muted}>Color</Text>
-      <Pressable
-        onPress={show}
-        style={[
-          styles.input,
-          { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-        ]}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Pressable
+          onPress={show}
+          style={[
+            styles.input,
+            {
+              flex: 1,
+              height: BTN_HEIGHT,
+              paddingVertical: 0,
+              marginBottom: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+            },
+          ]}
+        >
           <View
             style={{
-              width: 24,
-              height: 24,
+              width: 22,
+              height: 22,
               borderRadius: 6,
-              backgroundColor: validHex(value) ? '#' + value : 'transparent',
+              backgroundColor: hasColor ? '#' + value : 'transparent',
               borderWidth: 1,
-              borderColor: validHex(value) ? colors.border : colors.muted,
+              borderColor: hasColor ? colors.border : colors.muted,
             }}
           />
-          <Text style={value ? styles.text : [styles.text, { color: colors.muted }]}>
-            {value ? '#' + value : 'Pick a color'}
+          <Text style={hasColor ? styles.text : [styles.text, { color: colors.muted }]}>
+            {hasColor ? '#' + value : 'Pick a color'}
           </Text>
-        </View>
-        <Feather name="chevron-right" size={16} color={colors.muted} />
-      </Pressable>
+        </Pressable>
+
+        <Pressable
+          accessibilityLabel="Open color picker"
+          onPress={show}
+          style={({ pressed }) => ({
+            width: BTN_HEIGHT,
+            height: BTN_HEIGHT,
+            borderRadius: RADIUS.field,
+            backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
+            borderWidth: 1,
+            borderColor: hasColor ? colors.accentBorder : colors.inputBorder,
+            alignItems: 'center',
+            justifyContent: 'center',
+          })}
+        >
+          <Feather
+            name="droplet"
+            size={16}
+            color={hasColor ? colors.accent : colors.muted}
+          />
+        </Pressable>
+      </View>
 
       <CenterModal visible={open} onClose={() => setOpen(false)} padding={16}>
         <View

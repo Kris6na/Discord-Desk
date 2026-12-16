@@ -21,6 +21,7 @@ import { Feather } from '@expo/vector-icons';
 import {
   useTheme,
   RADIUS,
+  BTN_HEIGHT,
   BTN_SMALL,
   Button,
   CenterModal,
@@ -623,7 +624,7 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
               placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              style={styles.input}
+              style={[styles.input, { height: BTN_HEIGHT, paddingVertical: 0 }]}
             />
           </View>
           <View style={{ flex: 1 }}>
@@ -635,7 +636,7 @@ function CustomTimestampModal({ session, onConfirm, onClose }) {
               placeholderTextColor={colors.muted}
               autoCapitalize="none"
               autoCorrect={false}
-              style={styles.input}
+              style={[styles.input, { height: BTN_HEIGHT, paddingVertical: 0 }]}
             />
           </View>
         </View>
