@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'LICENSE', 'README.md', '.gitignore']
+    paths-ignore: ['**.md', 'LICENSE', 'README.md', 'build.yml', '.gitignore']
   workflow_dispatch:
     inputs:
       publish_release:
@@ -147,7 +147,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --exclude-drafts --limit 100 --json tagName,publishedAt \
-            --jq 'sort_by(.publishedAt) | reverse | .[2:] | .[].tagName' |
+            --jq 'sort_by(.publishedAt) | reverse | .[3:] | .[].tagName' |
           while read -r tag; do
             gh release delete "$tag" --cleanup-tag --yes
           done
