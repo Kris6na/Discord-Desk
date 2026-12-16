@@ -24,6 +24,7 @@ import { fromMessage } from './load';
 import {
   discord,
   webhook,
+  isCacheStale,
   DEFAULT_CFG,
   DEFAULT_SPLIT,
   DEFAULT_SUGGESTION_TYPES,
@@ -37,11 +38,14 @@ import {
   BTN_SMALL,
   PressScale,
   showAlert,
+  showToast,
   AppDialogHost,
 } from './ui';
 
 const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
+const STALE_SYNC_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
 const Stack = createNativeStackNavigator();
 
@@ -467,6 +471,7 @@ export default function App() {
   const [savedItems, setSavedItems] = useState([]);
   const [sentHistory, setSentHistory] = useState([]);
   const [loadingHistoryId, setLoadingHistoryId] = useState('');
+  const launchSyncCheckedRef = useRef(false);
 
   const updater = useUpdater();
 
@@ -570,6 +575,47 @@ export default function App() {
       }
     })();
   }, [saveCfg]);
+
+  // Local 3-day / never-synced server reminder on app launch (at most one toast)
+  useEffect(() => {
+    if (!fontsLoaded || !cfg || launchSyncCheckedRef.current) return;
+    launchSyncCheckedRef.current = true;
+    let cancelled = false;
+    let timerId = null;
+
+    (async () => {
+      const bots = getBots(cfg);
+      let staleCount = 0;
+      for (const b of bots) {
+        const servers = Array.isArray(b.servers) ? b.servers : [];
+        for (const srv of servers) {
+          try {
+            const raw = await Cache.getItem(botGuildCacheKey(b.id, srv.id));
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (!parsed || isCacheStale(parsed.time, STALE_SYNC_AGE_MS)) {
+              staleCount += 1;
+            }
+          } catch {
+            staleCount += 1;
+          }
+        }
+      }
+      if (cancelled || staleCount === 0) return;
+      timerId = setTimeout(() => {
+        if (cancelled) return;
+        const msg =
+          staleCount === 1
+            ? 'Server data unsynced or >3d old. Tap Sync in Credentials.'
+            : 'Some servers unsynced or >3d old. Sync in Credentials.';
+        showToast('Sync Reminder', msg, 'info');
+      }, 450);
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [fontsLoaded, cfg]);
 
   const refreshLists = useCallback(async () => {
     try {

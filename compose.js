@@ -8,24 +8,17 @@ import {
   createContext,
 } from 'react';
 import Cache from '@react-native-async-storage/async-storage';
-import * as ImagePicker from 'expo-image-picker';
-import * as DocumentPicker from 'expo-document-picker';
-import * as Clipboard from 'expo-clipboard';
-import * as FileSystem from 'expo-file-system/legacy';
 import {
   Text,
   View,
   Pressable,
-  TextInput,
   ScrollView,
-  Share,
   Keyboard,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Field,
   Button,
-  IconButton,
   Pill,
   PressScale,
   SegmentedTabs,
@@ -53,7 +46,6 @@ import {
 } from './suggestions';
 import { Embeds, Blocks } from './editors';
 import { makeIndex, toReadable, toRaw } from './mentions';
-import { fromMessage, parseDiscohookJson } from './load';
 import Preview from './preview';
 import {
   SearchablePickerModal,
@@ -64,61 +56,25 @@ import {
   channelDisplay,
 } from './windows';
 import {
-  discord,
-  createThread,
-  fetchSingleGuildData,
   buildMessage,
   DEFAULT_MENTION_TYPES,
   buildMessages,
   checkParts,
-  webhook,
-  editBody,
   DEFAULT_SPLIT,
   DEFAULT_SUGGESTION_TYPES,
   DEFAULT_TOOLBAR_BUTTONS,
   DEFAULT_DELIVERY_OPTIONS,
-  CACHE_MAX_AGE_MS,
-  isCacheStale,
   HARD_LIMITS,
   MAX_SPLIT_PARTS,
-  sleep,
-  verifyWebhookUrl,
-  webhookAvatarUrl,
 } from './api';
+import { useAttachments, AttachSheetModal, AttachmentsCard } from './attachments';
+import { useJsonEditor, JsonEditorPane } from './jsonEditor';
+import { useSendProgress, SendProgressModal } from './sendProgress';
 
-const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
 const DRAFT_KEY = 'discord_desk_draft_v1';
-const MAX_SENT_HISTORY = 25;
 
 const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
-
-function sanitizeAttachmentName(rawName, fallback = 'file') {
-  const base = String(rawName || '')
-    .split(/[\\/]/)
-    .pop()
-    .trim()
-    .replace(/\s+/g, '_');
-  return base || fallback;
-}
-
-function dedupeAttachmentName(cleanName, usedNames) {
-  if (!usedNames.has(cleanName)) {
-    usedNames.add(cleanName);
-    return cleanName;
-  }
-  const dot = cleanName.lastIndexOf('.');
-  const stem = dot > 0 ? cleanName.slice(0, dot) : cleanName;
-  const ext = dot > 0 ? cleanName.slice(dot) : '';
-  let n = 2;
-  let candidate = `${stem}_${n}${ext}`;
-  while (usedNames.has(candidate)) {
-    n += 1;
-    candidate = `${stem}_${n}${ext}`;
-  }
-  usedNames.add(candidate);
-  return candidate;
-}
 
 function defaultFormFromCfg(cfg) {
   return {
@@ -171,6 +127,17 @@ function hasBlockContent(form) {
   );
 }
 
+function hasRealMessageContent(type, f, files, cfg) {
+  if (files && files.length > 0) return true;
+  if ((f.threadName || '').trim()) return true;
+  if ((f.username || '').trim() !== (cfg?.defaultWebhookName || '').trim()) return true;
+  if ((f.avatar || '').trim() !== (cfg?.defaultWebhookAvatar || '').trim()) return true;
+  if (type === 'Plain') return !!(f.body || '').trim();
+  if (type === 'Embed') return !!(f.above || '').trim() || hasEmbedContent(f);
+  if (type === 'Components') return hasBlockContent(f);
+  return false;
+}
+
 function ComposeScrollArea({ children }) {
   return (
     <FocusScrollView
@@ -191,14 +158,10 @@ function useCompose() {
   return ctx;
 }
 
-export function ComposeProvider({ cfg, onSaveCfg, children }) {
+export function ComposeProvider({ cfg, children }) {
   const { styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
-  const cfgRef = useRef(cfg);
-  cfgRef.current = cfg;
-  const hooksRef = useRef(hooks);
-  hooksRef.current = hooks;
 
   const { keyboardVisible } = useKeyboardHeight();
 
@@ -219,23 +182,16 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [emojis, setEmojis] = useState([]);
 
   const [f, setF] = useState(() => defaultFormFromCfg(cfg));
-  const [files, setFiles] = useState([]);
   const [mentions, setMentions] = useState(false);
   const [splitEnabled, setSplitEnabled] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [sendProgress, setSendProgress] = useState('');
-  // Where a partly failed send stopped, so the next Send posts only the rest
-  const resumeRef = useRef(null);
 
   const [editing, setEditing] = useState(null);
   const [savedTitle, setSavedTitle] = useState('');
   const [savedId, setSavedId] = useState('');
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
-  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
 
   const [pickerModal, setPickerModal] = useState(null);
-  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [saveNameDraft, setSaveNameDraft] = useState('');
   const [leaveAfterSave, setLeaveAfterSave] = useState(false);
@@ -243,13 +199,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const [newThreadModalOpen, setNewThreadModalOpen] = useState(false);
   const [threadNameDraft, setThreadNameDraft] = useState('');
 
-  const [jsonText, setJsonText] = useState('');
-  const [jsonUndoStack, setJsonUndoStack] = useState([]);
-  const [jsonRedoStack, setJsonRedoStack] = useState([]);
-  const [jsonBaseline, setJsonBaseline] = useState('');
-
   const [ready, setReady] = useState(false);
   const [baselineSnapshot, setBaselineSnapshot] = useState(null);
+  const loadedFromExistingRef = useRef(false);
 
   const compressPhotos = cfg.compressPhotos !== false;
   const suggestionsEnabled = cfg.suggestionsEnabled !== false;
@@ -267,6 +219,21 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     () => ({ ...DEFAULT_DELIVERY_OPTIONS, ...(cfg.deliveryOptions || {}) }),
     [cfg.deliveryOptions]
   );
+
+  const attachments = useAttachments({
+    compressPhotos,
+    spoilerImages: f.spoilerImages,
+  });
+  const { files, effectiveFiles, resetAttachments } = attachments;
+
+  const jsonEditor = useJsonEditor({
+    editing,
+    setType,
+    setF,
+    setMentions,
+    setMode,
+    setSlideDir,
+  });
 
   const activeBot = useMemo(
     () =>
@@ -293,6 +260,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return bots[0] || null;
   }, [activeBot, cfg, bots]);
 
+  // Local cache read only — no silent background network sync
   const loadAddedServersCache = useCallback(async (targetBot) => {
     if (!targetBot) {
       setList([]);
@@ -354,43 +322,17 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   }, []);
 
   const cacheBotId = cacheBot?.id || '';
-  const cacheBotToken = cacheBot?.token || '';
   const cacheBotServersKey = useMemo(
     () => JSON.stringify(cacheBot?.servers || []),
     [cacheBot?.servers]
   );
 
   useEffect(() => {
-    let active = true;
     const targetBot = cacheBotId
-      ? {
-          id: cacheBotId,
-          token: cacheBotToken,
-          servers: JSON.parse(cacheBotServersKey),
-        }
+      ? { id: cacheBotId, servers: JSON.parse(cacheBotServersKey) }
       : null;
-
-    (async () => {
-      await loadAddedServersCache(targetBot);
-      if (!active || !targetBot?.token) return;
-      for (const srv of targetBot.servers) {
-        try {
-          const raw = await Cache.getItem(botGuildCacheKey(targetBot.id, srv.id));
-          const parsed = raw ? JSON.parse(raw) : null;
-          if (!parsed || isCacheStale(parsed.time, CACHE_MAX_AGE_MS)) {
-            const fresh = await fetchSingleGuildData(targetBot.token, srv);
-            await Cache.setItem(botGuildCacheKey(targetBot.id, srv.id), JSON.stringify(fresh));
-          }
-        } catch {}
-      }
-      if (active) {
-        await loadAddedServersCache(targetBot);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [cacheBotId, cacheBotToken, cacheBotServersKey, loadAddedServersCache]);
+    loadAddedServersCache(targetBot);
+  }, [cacheBotId, cacheBotServersKey, loadAddedServersCache]);
 
   const servers = useMemo(() => {
     if (senderKind === 'webhook') {
@@ -443,31 +385,24 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   const resetSession = useCallback(
     (initialLoad) => {
-      resumeRef.current = null;
+      loadedFromExistingRef.current = !!initialLoad;
       setSavedId(initialLoad?.kind === 'saved' ? initialLoad.item.id : '');
       setMode('Normal');
       setSlideDir(0);
       setPickerModal(null);
-      setAttachSheetOpen(false);
       setSaveModalOpen(false);
       setLeaveAfterSave(false);
       onLeaveAfterSaveRef.current = null;
       setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
-      setAttachmentsOpen(false);
-      setBusy(false);
-      setSendProgress('');
-      setJsonText('');
-      setJsonUndoStack([]);
-      setJsonRedoStack([]);
-      setJsonBaseline('');
+      resetAttachments();
+      jsonEditor.resetJson();
 
       const defSender = getDefaultSender(cfg);
 
       if (!initialLoad) {
         setType('Plain');
         setF(defaultFormFromCfg(cfg));
-        setFiles([]);
         setMentions(false);
         setSplitEnabled(true);
         setGuildId('');
@@ -500,7 +435,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         setSplitEnabled(!!item.splitEnabled);
         setSavedTitle(item.title || '');
         setEditing(null);
-        setFiles([]);
 
         if (item.senderKind === 'webhook' || item.hookId) {
           const matchedHook =
@@ -541,7 +475,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         setMentions(!!meta.mentions);
         setSplitEnabled(false);
         setSavedTitle('');
-        setFiles([]);
 
         if (meta.hook || meta.senderKind === 'webhook') {
           const matchedHook =
@@ -577,7 +510,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     [cfg, bots, hooks]
   );
 
-  const formSnapshot = useMemo(
+  // Tracks real content edits only — ignores passive sender/server/channel defaults
+  const contentSnapshot = useMemo(
     () =>
       JSON.stringify({
         type,
@@ -585,23 +519,30 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         files: files.map((x) => `${x.id}:${x.spoiler ? 1 : 0}`),
         kept: editing?.attachments?.map((x) => x.id),
         mentions,
-        splitEnabled,
-        senderKind,
-        botId,
-        hookId,
-        guildId,
-        channel,
       }),
-    [type, f, files, editing, mentions, splitEnabled, senderKind, botId, hookId, guildId, channel]
+    [type, f, files, editing, mentions]
   );
 
   useEffect(() => {
     if (ready && baselineSnapshot === null) {
-      setBaselineSnapshot(formSnapshot);
+      setBaselineSnapshot(contentSnapshot);
     }
-  }, [ready, baselineSnapshot, formSnapshot]);
+  }, [ready, baselineSnapshot, contentSnapshot]);
 
-  const isDirty = ready && baselineSnapshot !== null && formSnapshot !== baselineSnapshot;
+  const hasContent = useMemo(
+    () => hasRealMessageContent(type, f, files, cfg),
+    [type, f, files, cfg]
+  );
+
+  const isDirty = useMemo(() => {
+    if (!ready || baselineSnapshot === null) return false;
+    if (contentSnapshot === baselineSnapshot) return false;
+    // On a fresh blank message, only prompt if real message content exists
+    if (!loadedFromExistingRef.current && !editing && !hasContent) return false;
+    return true;
+  }, [ready, baselineSnapshot, contentSnapshot, editing, hasContent]);
+
+  const canSave = hasContent || (editing?.attachments?.length || 0) > 0;
 
   // One unsent draft, kept in case Android closes the app. Attachments aren't included.
   const draftTimerRef = useRef(null);
@@ -625,7 +566,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           onPress: () => {
             resetSession({ kind: 'saved', item });
             wroteDraftRef.current = true;
-            // Counts as unsaved, so leaving still asks
             setBaselineSnapshot('');
           },
         },
@@ -635,11 +575,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
   useEffect(() => {
     if (!isDirty || editing || cfg.autoSaveDraft === false) return;
-    const hasContent =
+    const hasTextOrBlocks =
       !!(type === 'Embed' ? f.above : type === 'Plain' ? f.body : '')?.trim() ||
       (type === 'Embed' && hasEmbedContent(f)) ||
       (type === 'Components' && hasBlockContent(f));
-    if (!hasContent) {
+    if (!hasTextOrBlocks) {
       if (wroteDraftRef.current) clearDraft();
       return;
     }
@@ -663,23 +603,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       ).catch(() => {});
     }, 800);
     return () => clearTimeout(draftTimerRef.current);
-  }, [formSnapshot, isDirty, editing, savedId, savedTitle, cfg.autoSaveDraft, clearDraft]);
-
-  const effectiveFiles = useMemo(
-    () =>
-      files.map((file) => {
-        const cleanBase = sanitizeAttachmentName(file.name, 'file');
-        const isSpoiler = !!(file.spoiler || f.spoilerImages) && file.isImage;
-        if (isSpoiler) {
-          const name = cleanBase.startsWith('SPOILER_')
-            ? cleanBase
-            : `SPOILER_${cleanBase}`;
-          return { ...file, name, spoiler: true };
-        }
-        return { ...file, name: cleanBase, spoiler: false };
-      }),
-    [files, f.spoilerImages]
-  );
+  }, [contentSnapshot, isDirty, editing, savedId, savedTitle, cfg.autoSaveDraft, clearDraft]);
 
   const autoSplitSetting = cfg.split?.enabled !== false;
   const splitting = autoSplitSetting && splitEnabled && !editing;
@@ -694,8 +618,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     [cfg.split, splitting]
   );
 
-  const maxSplitParts = MAX_SPLIT_PARTS;
-  const maxLimit = splitting ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars) : 2000;
+  const maxLimit = splitting
+    ? Math.min(MAX_SPLIT_PARTS * 2000, HARD_LIMITS.maxTotalChars)
+    : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
   const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
@@ -705,7 +630,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   );
   const message =
     parts[0]?.message || buildMessage(type, f, mentionArg, effectiveFiles, emojis);
-
 
   const currentPayloadObject = useMemo(() => {
     const whole = buildMessage(type, f, mentionArg, effectiveFiles, emojis);
@@ -720,168 +644,19 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     return whole;
   }, [type, f, mentionArg, effectiveFiles, emojis, senderKind, activeHook, editing]);
 
-  const enterJsonMode = (dir = 1) => {
-    const formatted = JSON.stringify(currentPayloadObject, null, 2);
-    setJsonText(formatted);
-    setJsonBaseline(formatted);
-    setJsonUndoStack([]);
-    setJsonRedoStack([]);
-    setSlideDir(dir);
-    setMode('JSON');
-  };
-
   const handleModeChange = (tab) => {
     if (tab === mode) return;
     Keyboard.dismiss();
     const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[mode] ?? 0) ? 1 : -1;
     if (tab === 'JSON') {
-      enterJsonMode(dir);
+      jsonEditor.enterJsonMode(currentPayloadObject, dir);
     } else {
       setSlideDir(dir);
       setMode(tab);
     }
   };
 
-  const handleJsonChange = (nextText) => {
-    setJsonUndoStack((prev) => [...prev.slice(-39), jsonText]);
-    setJsonRedoStack([]);
-    setJsonText(nextText);
-  };
-
-  const handleJsonUndo = () => {
-    if (!jsonUndoStack.length) return;
-    const prev = jsonUndoStack[jsonUndoStack.length - 1];
-    setJsonRedoStack((r) => [...r, jsonText]);
-    setJsonUndoStack((u) => u.slice(0, -1));
-    setJsonText(prev);
-  };
-
-  const handleJsonRedo = () => {
-    if (!jsonRedoStack.length) return;
-    const next = jsonRedoStack[jsonRedoStack.length - 1];
-    setJsonUndoStack((u) => [...u, jsonText]);
-    setJsonRedoStack((r) => r.slice(0, -1));
-    setJsonText(next);
-  };
-
-  const jsonValid = useMemo(() => {
-    if (!jsonText.trim()) return false;
-    try {
-      JSON.parse(jsonText);
-      return true;
-    } catch {
-      return false;
-    }
-  }, [jsonText]);
-
-  const applyJson = () => {
-    try {
-      const listParsed = parseDiscohookJson(jsonText);
-      const first = listParsed[0];
-      const converted = fromMessage(first);
-      if (editing) {
-        const wasV2 = editing.parsedType === 'Components';
-        if (wasV2 && converted.type !== 'Components') {
-          showAlert(
-            'Cannot change mode',
-            'Components V2 messages cannot be changed to Plain/Embed while editing.'
-          );
-          return;
-        }
-        if (!wasV2 && converted.type === 'Components') {
-          showAlert(
-            'Cannot change mode',
-            'Existing messages cannot be converted to Components V2 while editing.'
-          );
-          return;
-        }
-      }
-      setType(converted.type);
-      setF((old) => ({
-        ...old,
-        ...converted.f,
-        embeds: converted.f.embeds || [],
-        blocks: converted.f.blocks || [],
-      }));
-      if (first.allowed_mentions && Array.isArray(first.allowed_mentions.parse)) {
-        setMentions(first.allowed_mentions.parse.length > 0);
-      }
-      setJsonBaseline(jsonText);
-      setJsonUndoStack([]);
-      setJsonRedoStack([]);
-      setSlideDir(-1);
-      setMode('Normal');
-      showAlert('JSON Applied', 'Message fields updated from JSON.');
-    } catch (e) {
-      showAlert('Invalid JSON', e.message);
-    }
-  };
-
-  const handleJsonApply = () => {
-    let count = 1;
-    try {
-      count = parseDiscohookJson(jsonText).length;
-    } catch {}
-    if (count < 2) return applyJson();
-    showAlert(
-      `${count} messages found`,
-      'The editor holds one message. Applying keeps only the first.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Keep first only',
-          style: 'destructive',
-          onPress: () => applyJson(),
-        },
-      ]
-    );
-  };
-
-  const handleJsonCancel = () => {
-    Keyboard.dismiss();
-    setJsonText(jsonBaseline);
-    setJsonUndoStack([]);
-    setJsonRedoStack([]);
-    setSlideDir(-1);
-    setMode('Normal');
-  };
-
-  const handleJsonExport = async () => {
-    try {
-      await Share.share({ message: jsonText });
-    } catch (e) {
-      showAlert('Export failed', e.message);
-    }
-  };
-
-  const handleJsonImportFile = async () => {
-    try {
-      const res = await DocumentPicker.getDocumentAsync({
-        type: ['application/json', 'text/json', 'text/plain', '*/*'],
-        copyToCacheDirectory: true,
-      });
-      if (res.canceled || !res.assets?.length) return;
-      const asset = res.assets[0];
-      const raw = await FileSystem.readAsStringAsync(asset.uri, {
-        encoding: FileSystem.EncodingType.UTF8,
-      });
-      if (!raw || !raw.trim()) {
-        showAlert('Empty File', 'The selected JSON file is empty.');
-        return;
-      }
-      const parsed = JSON.parse(raw);
-      const formatted = JSON.stringify(parsed, null, 2);
-      handleJsonChange(formatted);
-    } catch (e) {
-      if (e instanceof SyntaxError) {
-        showAlert('Invalid JSON', 'The selected file does not contain valid JSON.');
-      } else {
-        showAlert('Import failed', e?.message || 'Could not read the selected JSON file.');
-      }
-    }
-  };
-
-  const handleSelectSender = async (compositeId) => {
+  const handleSelectSender = (compositeId) => {
     if (!compositeId || editing) return;
     const [kind, rawId] = compositeId.split(':');
     if (kind === 'bot') {
@@ -912,37 +687,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       } else {
         setChannel('');
         setGuildId('');
-      }
-      if (!found.channelId || !found.avatarUrl) {
-        try {
-          const info = await verifyWebhookUrl(found.url);
-          const nextChannelId = info?.channel_id || found.channelId || '';
-          const nextAvatarUrl = webhookAvatarUrl(info) || found.avatarUrl || '';
-          const nextDiscordName = info?.name || found.discordName || '';
-          if (nextChannelId && !found.channelId) {
-            setChannel(nextChannelId);
-            const hit = list.find((x) => x.id === nextChannelId);
-            if (hit?.guildId) setGuildId(hit.guildId);
-          }
-          if (
-            nextChannelId !== (found.channelId || '') ||
-            nextAvatarUrl !== (found.avatarUrl || '') ||
-            nextDiscordName !== (found.discordName || '')
-          ) {
-            const latestHooks = hooksRef.current || [];
-            const updatedHooks = latestHooks.map((h) =>
-              h.id === found.id
-                ? {
-                    ...h,
-                    channelId: nextChannelId,
-                    avatarUrl: nextAvatarUrl,
-                    discordName: nextDiscordName,
-                  }
-                : h
-            );
-            onSaveCfg?.({ ...cfgRef.current, webhooks: updatedHooks }, { silent: true });
-          }
-        } catch {}
       }
     }
   };
@@ -1007,116 +751,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     commitSwitch();
   };
 
-  const pickPhotos = async () => {
-    setAttachSheetOpen(false);
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      showAlert('Permission Required', 'Allow photo library access to attach images.');
-      return;
-    }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      allowsMultipleSelection: true,
-      selectionLimit: Math.max(1, 10 - files.length),
-      quality: compressPhotos ? 0.78 : 1,
-    });
-    if (res.canceled || !res.assets) return;
-    easeLayout();
-    setFiles((prev) => {
-      const usedNames = new Set(prev.map((item) => sanitizeAttachmentName(item.name, 'file')));
-      const next = res.assets.map((a, idx) => {
-        const clean = sanitizeAttachmentName(
-          a.fileName,
-          `photo_${Date.now()}_${idx}.jpg`
-        );
-        return {
-          id: `${Date.now()}-${idx}`,
-          uri: a.uri,
-          name: dedupeAttachmentName(clean, usedNames),
-          mimeType: a.mimeType || 'image/jpeg',
-          isImage: true,
-          spoiler: false,
-        };
-      });
-      return [...prev, ...next].slice(0, 10);
-    });
-    setAttachmentsOpen(true);
-  };
-
-  const pickFiles = async () => {
-    setAttachSheetOpen(false);
-    if (files.length >= 10) {
-      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
-      return;
-    }
-    const res = await DocumentPicker.getDocumentAsync({ multiple: true });
-    if (res.canceled || !res.assets) return;
-    easeLayout();
-    setFiles((prev) => {
-      const usedNames = new Set(prev.map((item) => sanitizeAttachmentName(item.name, 'file')));
-      const next = res.assets.map((a, idx) => {
-        const clean = sanitizeAttachmentName(a.name, `file_${idx}`);
-        return {
-          id: `${Date.now()}-f-${idx}`,
-          uri: a.uri,
-          name: dedupeAttachmentName(clean, usedNames),
-          mimeType: a.mimeType || 'application/octet-stream',
-          isImage: (a.mimeType || '').startsWith('image/'),
-          spoiler: false,
-        };
-      });
-      return [...prev, ...next].slice(0, 10);
-    });
-    setAttachmentsOpen(true);
-  };
-
-  const pasteFromClipboard = async () => {
-    if (files.length >= 10) {
-      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
-      return;
-    }
-    try {
-      const hasImage = await Clipboard.hasImageAsync();
-      if (!hasImage) {
-        showAlert('No image found', 'Copy an image or screenshot to your clipboard first.');
-        return;
-      }
-      const img = await Clipboard.getImageAsync({ format: 'png' });
-      if (!img?.data) {
-        showAlert('No image found', 'Could not read an image from your clipboard.');
-        return;
-      }
-      const base64 = img.data.replace(/^data:[^;]+;base64,/, '');
-      const stamp = Date.now();
-      const fileName = `clipboard_${stamp}.png`;
-      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
-      await FileSystem.writeAsStringAsync(fileUri, base64, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      easeLayout();
-      setFiles((prev) => {
-        const usedNames = new Set(prev.map((x) => sanitizeAttachmentName(x.name, 'file')));
-        const item = {
-          id: `${stamp}-clip`,
-          uri: fileUri,
-          name: dedupeAttachmentName(fileName, usedNames),
-          mimeType: 'image/png',
-          isImage: true,
-          spoiler: false,
-        };
-        return [...prev, item].slice(0, 10);
-      });
-      setAttachmentsOpen(true);
-    } catch (e) {
-      showAlert('Paste failed', e?.message || 'Could not paste image from clipboard.');
-    }
-  };
-
-  const toggleFileSpoiler = (id) => {
-    setFiles((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, spoiler: !item.spoiler } : item))
-    );
-  };
-
   const removeAttachment = (id) => {
     easeLayout();
     setEditing((old) => ({
@@ -1126,12 +760,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }));
   };
 
-  const removeFile = (id) => {
-    easeLayout();
-    setFiles((prev) => prev.filter((x) => x.id !== id));
-  };
-
   const openSaveModal = (onLeave) => {
+    if (!canSave) return;
     onLeaveAfterSaveRef.current = onLeave || null;
     setLeaveAfterSave(!!onLeave);
     setSaveNameDraft(savedTitle);
@@ -1164,7 +794,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     try {
       const raw = await Cache.getItem(SAVED_MESSAGES_KEY);
       const existing = raw ? JSON.parse(raw) : [];
-      // Same title updates the loaded entry; a new title saves a copy
       const original = existing.find((x) => x.id === savedId);
       const id = original?.title === title ? original.id : `${Date.now()}`;
       const others = existing.filter((x) => x.id !== id);
@@ -1176,7 +805,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
           clearDraft();
           setSavedId(id);
           setSavedTitle(title);
-          setBaselineSnapshot(formSnapshot);
+          setBaselineSnapshot(contentSnapshot);
+          loadedFromExistingRef.current = true;
           const shouldLeave = leaveAfterSave;
           const leaveCb = onLeaveAfterSaveRef.current;
           onLeaveAfterSaveRef.current = null;
@@ -1208,6 +838,20 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }
   };
 
+  const contentSnapshotRef = useRef(contentSnapshot);
+  contentSnapshotRef.current = contentSnapshot;
+
+  const sendProgress = useSendProgress({
+    onSuccess: ({ editing: wasEditing }) => {
+      if (wasEditing) {
+        resetSession(null);
+      } else {
+        clearDraft();
+        setBaselineSnapshot(contentSnapshotRef.current);
+      }
+    },
+  });
+
   const hasDestination = editing
     ? true
     : senderKind === 'webhook'
@@ -1221,11 +865,9 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       : keptAttachments.length && partsErr === 'Write a message or attach a file.'
       ? ''
       : partsErr;
-  const canSend = !busy && hasDestination && !validationErr;
-  // Resuming is only safe while the message, destination and split are unchanged
-  const sendKey = JSON.stringify([formSnapshot, parts.length, cfg.split?.boundary, cfg.split?.label]);
+  const canSend = !sendProgress.busy && hasDestination && !validationErr;
 
-  const performSend = async () => {
+  const performSend = () => {
     if (!hasDestination) return;
     if (validationErr) {
       showAlert('Check message', validationErr);
@@ -1244,196 +886,29 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       return;
     }
 
-    setBusy(true);
-    const sentEntries = [];
-    const resume = resumeRef.current?.key === sendKey ? resumeRef.current : null;
-    const start = resume?.nextIndex || 0;
-    let nextIndex = start;
-    let createdThreadId = resume?.threadId || '';
-    let createdNonForumThread = false;
-
-    try {
-      if (editing) {
-        const body = editBody(
-          parts[0].message,
-          keptAttachments.map((x) => x.id),
-          !!editing.attachmentsChanged
-        );
-        if (editing.hook) {
-          await webhook(editing.hookUrl, {
-            id: editing.id,
-            body,
-            method: 'PATCH',
-            threadId: editing.threadId || undefined,
-            files: parts[0].files,
-          });
-        } else {
-          await discord(
-            activeToken,
-            `/channels/${editing.channel}/messages/${editing.id}`,
-            body,
-            'PATCH',
-            parts[0].files
-          );
-        }
-        resetSession(null);
-        showAlert('Updated', 'Message updated on Discord.');
-      } else {
-        const newThreadName = (f.threadName || '').trim();
-        const selectedCh = list.find((x) => x.id === channel);
-        const isForum = selectedCh?.type === 15;
-        const isAnnouncement = selectedCh?.type === 5;
-
-        if (start === 0 && senderKind === 'bot' && newThreadName && !isForum) {
-          setSendProgress('Creating thread...');
-          const created = await createThread(activeToken, channel, {
-            name: newThreadName,
-            isForum: false,
-            isAnnouncement,
-          });
-          createdThreadId = created?.id || '';
-          createdNonForumThread = !!createdThreadId;
-        }
-
-        for (let i = start; i < parts.length; i += 1) {
-          if (parts.length > 1) {
-            setSendProgress(`Sending ${i + 1}/${parts.length}...`);
-          }
-          const part = parts[i];
-          let res;
-          if (senderKind === 'webhook' && activeHook) {
-            const hookBody = {
-              ...part.message,
-              ...(f.username ? { username: f.username } : {}),
-              ...(f.avatar ? { avatar_url: f.avatar } : {}),
-              ...(i === 0 && newThreadName ? { thread_name: newThreadName } : {}),
-            };
-            res = await webhook(activeHook.url, {
-              body: hookBody,
-              method: 'POST',
-              threadId:
-                createdThreadId || (f.threadId || '').trim() || undefined,
-              files: part.files,
-            });
-            if (i === 0 && newThreadName && res?.channel_id) {
-              createdThreadId = res.channel_id;
-            }
-          } else if (i === 0 && newThreadName && isForum) {
-            setSendProgress('Creating forum post...');
-            const created = await createThread(activeToken, channel, {
-              name: newThreadName,
-              isForum: true,
-              message: part.message,
-              files: part.files,
-            });
-            createdThreadId = created?.id || '';
-            res = {
-              id: created?.message?.id || created?.id,
-              channel_id: createdThreadId,
-            };
-          } else {
-            const targetId = createdThreadId || (f.threadId || '').trim() || channel;
-            res = await discord(
-              activeToken,
-              `/channels/${targetId}/messages`,
-              part.message,
-              'POST',
-              part.files
-            );
-          }
-
-          nextIndex = i + 1;
-
-          if (res?.id) {
-            const resolvedThreadId = createdThreadId || (f.threadId || '').trim() || '';
-            const resolvedChannelId = res.channel_id || resolvedThreadId || channel;
-            const resolvedSenderName =
-              senderKind === 'webhook' && activeHook
-                ? (f.username || '').trim() || activeHook.discordName || activeHook.name
-                : activeBot?.name || 'Bot';
-            sentEntries.push({
-              id: res.id,
-              channel: resolvedChannelId,
-              guildId: activeGuildId,
-              channelName: newThreadName
-                ? `↳ ${newThreadName}`
-                : channelDisplay(list, resolvedChannelId),
-              senderKind,
-              senderName: resolvedSenderName,
-              botId: senderKind === 'bot' ? activeBot?.id || '' : '',
-              hook: senderKind === 'webhook' && !!activeHook,
-              hookId: activeHook?.id || '',
-              threadId: resolvedThreadId,
-              username: senderKind === 'webhook' ? (f.username || '').trim() : '',
-              avatar: senderKind === 'webhook' ? (f.avatar || '').trim() : '',
-              mentions,
-              snippet: (
-                part.message.content ||
-                part.message.embeds?.[0]?.title ||
-                part.message.embeds?.[0]?.description ||
-                ''
-              ).slice(0, 90),
-              time: Date.now(),
-            });
-          }
-          if (i < parts.length - 1) {
-            await sleep(splitOpts.delayMs || 1200);
-          }
-        }
-
-        resumeRef.current = null;
-        clearDraft();
-        setBaselineSnapshot(formSnapshot);
-        showAlert(
-          'Sent',
-          parts.length > 1 ? `Sent in ${parts.length} parts.` : 'Message sent to Discord.'
-        );
-      }
-    } catch (e) {
-      if (createdNonForumThread && createdThreadId && nextIndex === 0) {
-        await discord(activeToken, `/channels/${createdThreadId}`, undefined, 'DELETE').catch(
-          () => {}
-        );
-      }
-      if (nextIndex > 0) {
-        resumeRef.current = {
-          key: sendKey,
-          nextIndex,
-          total: parts.length,
-          threadId: createdThreadId,
-        };
-        showAlert(
-          'Partial send',
-          `Sent ${nextIndex} of ${parts.length} parts before failing (${e.message}). Tap Send again to post the rest. Changing the message or leaving this screen starts over from part 1.`
-        );
-      } else {
-        showAlert('Send failed', e.message);
-      }
-    } finally {
-      if (sentEntries.length > 0) {
-        try {
-          const raw = await Cache.getItem(SENT_HISTORY_KEY);
-          const prev = raw ? JSON.parse(raw) : [];
-          const next = [...sentEntries, ...prev].slice(0, MAX_SENT_HISTORY);
-          await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
-        } catch {}
-      }
-      setBusy(false);
-      setSendProgress('');
-    }
+    sendProgress.start({
+      editing,
+      parts,
+      keptAttachments,
+      activeToken,
+      senderKind,
+      activeBot,
+      activeHook,
+      channel,
+      activeGuildId,
+      list,
+      f,
+      mentions,
+      splitOpts,
+    });
   };
 
   const handleSendPress = () => {
     const action = editing ? 'Update' : 'Send';
-    const pending = editing ? null : resumeRef.current;
     showAlert(
       `${action} message?`,
       editing
         ? 'This replaces the message on Discord.'
-        : pending?.key === sendKey
-        ? `This posts the remaining ${pending.total - pending.nextIndex} of ${pending.total} parts.`
-        : pending
-        ? `${pending.nextIndex} parts from the failed send are already on Discord. The message has changed, so this posts it again from part 1.`
         : parts.length > 1
         ? `This posts ${parts.length} messages to Discord.`
         : 'This posts the message to Discord.',
@@ -1551,7 +1026,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       badge: def?.kind === 'webhook' && def.id === h.id ? 'Default' : '',
       subtitle: h.channelId
         ? channelDisplay(list, h.channelId)
-        : 'Auto-detects channel on select',
+        : 'Webhook destination',
     }));
     return [...botItems, ...hookItems];
   }, [cfg, bots, hooks, list]);
@@ -1593,17 +1068,16 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     setMentions,
     splitEnabled,
     setSplitEnabled,
-    busy,
-    sendProgress,
+    busy: sendProgress.busy,
     activeGuildId,
     editing,
     savedTitle,
     hookOverridesOpen,
     setHookOverridesOpen,
-    attachmentsOpen,
-    setAttachmentsOpen,
+    attachmentsOpen: attachments.attachmentsOpen,
+    setAttachmentsOpen: attachments.setAttachmentsOpen,
     setPickerModal,
-    setAttachSheetOpen,
+    setAttachSheetOpen: attachments.setAttachSheetOpen,
     suggestionsEnabled,
     suggestionTypes,
     toolbarEnabled,
@@ -1611,6 +1085,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     deliveryOptionsEnabled,
     deliveryOptions,
     isDirty,
+    canSave,
     resetSession,
     restoreDraft,
     clearDraft,
@@ -1620,23 +1095,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     parts,
     message,
     handleModeChange,
-    jsonText,
-    jsonUndoStack,
-    jsonRedoStack,
-    jsonValid,
-    handleJsonChange,
-    handleJsonUndo,
-    handleJsonRedo,
-    handleJsonApply,
-    handleJsonCancel,
-    handleJsonExport,
-    handleJsonImportFile,
+    jsonEditor,
     selectComposeType,
-    pickPhotos,
-    pickFiles,
-    pasteFromClipboard,
-    toggleFileSpoiler,
-    removeFile,
+    pasteFromClipboard: attachments.pasteFromClipboard,
+    toggleFileSpoiler: attachments.toggleFileSpoiler,
+    removeFile: attachments.removeFile,
     removeAttachment,
     openSaveModal,
     hasDestination,
@@ -1709,38 +1172,13 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onClose={() => setPickerModal(null)}
       />
 
-      <CenterModal
-        visible={attachSheetOpen}
-        onClose={() => setAttachSheetOpen(false)}
-        padding={20}
-      >
-        <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 4 }]}>Add Attachment</Text>
-          <Text style={[styles.muted, { marginBottom: 12 }]}>
-            Attach up to 10 photos or files ({files.length}/10 used)
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Button
-                icon="image"
-                title="Photos"
-                disabled={files.length >= 10}
-                onPress={pickPhotos}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button
-                quiet
-                icon="file"
-                title="Files"
-                disabled={files.length >= 10}
-                onPress={pickFiles}
-              />
-            </View>
-          </View>
-          <Button quiet title="Cancel" onPress={() => setAttachSheetOpen(false)} />
-        </View>
-      </CenterModal>
+      <AttachSheetModal
+        visible={attachments.attachSheetOpen}
+        count={files.length}
+        onPickPhotos={attachments.pickPhotos}
+        onPickFiles={attachments.pickFiles}
+        onClose={() => attachments.setAttachSheetOpen(false)}
+      />
 
       <CenterModal
         visible={newThreadModalOpen}
@@ -1822,138 +1260,21 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         </View>
       </CenterModal>
 
-
-    </ComposeContext.Provider>
-  );
-}
-
-function JsonEditorPane() {
-  const { colors, styles } = useTheme();
-  const {
-    jsonText,
-    jsonUndoStack,
-    jsonRedoStack,
-    jsonValid,
-    handleJsonChange,
-    handleJsonUndo,
-    handleJsonRedo,
-    handleJsonApply,
-    handleJsonCancel,
-    handleJsonExport,
-    handleJsonImportFile,
-  } = useCompose();
-
-  return (
-    <View>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          marginBottom: 10,
-        }}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={styles.medium}>JSON Payload</Text>
-          <View
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 3,
-              borderRadius: RADIUS.pill,
-              backgroundColor: jsonValid ? colors.accentSoft : colors.dangerBg,
-              borderWidth: 1,
-              borderColor: jsonValid ? colors.accentBorder : colors.dangerBorder,
-            }}
-          >
-            <Text
-              style={[
-                styles.smallMedium,
-                { color: jsonValid ? colors.accent : colors.dangerText },
-              ]}
-            >
-              {jsonValid ? 'Valid' : 'Syntax error'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <IconButton
-            compact
-            icon="rotate-ccw"
-            accessibilityLabel="Undo JSON edit"
-            disabled={!jsonUndoStack.length}
-            onPress={handleJsonUndo}
-          />
-          <IconButton
-            compact
-            icon="rotate-cw"
-            accessibilityLabel="Redo JSON edit"
-            disabled={!jsonRedoStack.length}
-            onPress={handleJsonRedo}
-          />
-        </View>
-      </View>
-
-      <TextInput
-        value={jsonText}
-        onChangeText={handleJsonChange}
-        multiline
-        autoCapitalize="none"
-        autoCorrect={false}
-        textAlignVertical="top"
-        style={{
-          fontFamily: FONT.mono,
-          fontSize: SIZE.small,
-          color: colors.text,
-          backgroundColor: colors.card,
-          borderWidth: 1,
-          borderColor: jsonValid ? colors.border : colors.dangerBorder,
-          borderRadius: RADIUS.card,
-          padding: 14,
-          minHeight: 300,
-          marginBottom: 14,
-        }}
+      <SendProgressModal
+        visible={sendProgress.visible}
+        title={sendProgress.title}
+        status={sendProgress.status}
+        cancelling={sendProgress.cancelling}
+        cleaning={sendProgress.cleaning}
+        logs={sendProgress.logs}
+        canRetry={sendProgress.canRetry}
+        canCleanup={sendProgress.canCleanup}
+        onCancel={sendProgress.handleCancel}
+        onRetry={sendProgress.handleRetry}
+        onCleanup={sendProgress.handleCleanup}
+        onClose={sendProgress.handleClose}
       />
-
-      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Import"
-            onPress={handleJsonImportFile}
-            style={{ paddingHorizontal: 6 }}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Export"
-            onPress={handleJsonExport}
-            style={{ paddingHorizontal: 6 }}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            title="Apply"
-            disabled={!jsonValid}
-            onPress={handleJsonApply}
-            style={{ paddingHorizontal: 6 }}
-          />
-        </View>
-        <View style={{ flex: 1 }}>
-          <Button
-            compact
-            quiet
-            title="Cancel"
-            onPress={handleJsonCancel}
-            style={{ paddingHorizontal: 6 }}
-          />
-        </View>
-      </View>
-    </View>
+    </ComposeContext.Provider>
   );
 }
 
@@ -1966,8 +1287,8 @@ function ComposeBottomBar() {
     hasDestination,
     validationErr,
     openSaveModal,
+    canSave,
     busy,
-    sendProgress,
     editing,
     canSend,
     handleSendPress,
@@ -2005,11 +1326,16 @@ function ComposeBottomBar() {
         }}
       >
         <View style={{ flex: 1 }}>
-          <Button quiet title="Save" onPress={() => openSaveModal(null)} />
+          <Button
+            quiet
+            title="Save"
+            disabled={!canSave || busy}
+            onPress={() => openSaveModal(null)}
+          />
         </View>
         <View style={{ flex: 1 }}>
           <Button
-            title={busy ? sendProgress || 'Sending...' : editing ? 'Update' : 'Send'}
+            title={busy ? 'Sending...' : editing ? 'Update' : 'Send'}
             disabled={!canSend}
             onPress={handleSendPress}
           />
@@ -2064,6 +1390,7 @@ export function Compose({ navigation, route }) {
     parts,
     message,
     handleModeChange,
+    jsonEditor,
     selectComposeType,
     pasteFromClipboard,
     toggleFileSpoiler,
@@ -2078,8 +1405,6 @@ export function Compose({ navigation, route }) {
   const msgInputRef = useRef(null);
   const selectionRef = useRef({ start: 0, end: 0 });
   const loadKey = route?.params?.loadKey ?? 'default';
-
-
 
   const suggestIndex = useMemo(
     () => makeIndex({ channels: list, roles, members, emojis }),
@@ -2134,7 +1459,7 @@ export function Compose({ navigation, route }) {
       unsubBlur();
       unsubRemove();
     };
-  }, [navigation, isDirty, openSaveModal]);
+  }, [navigation, isDirty, openSaveModal, clearDraft]);
 
   const setMainText = (val) => {
     setF((old) => (type === 'Embed' ? { ...old, above: val } : { ...old, body: val }));
@@ -2343,8 +1668,6 @@ export function Compose({ navigation, route }) {
   // Components V2 files belong to their blocks, so they aren't listed here
   const onDiscord = type === 'Components' ? [] : editing?.attachments || [];
 
-
-
   return (
     <SuggestionsProvider
       enabled={suggestionsEnabled && mode === 'Normal'}
@@ -2375,7 +1698,21 @@ export function Compose({ navigation, route }) {
 
         <ComposeScrollArea>
           <SlideView transitionKey={mode} direction={slideDir} duration={MOTION.open}>
-            {mode === 'JSON' ? <JsonEditorPane /> : null}
+            {mode === 'JSON' ? (
+              <JsonEditorPane
+                jsonText={jsonEditor.jsonText}
+                jsonUndoStack={jsonEditor.jsonUndoStack}
+                jsonRedoStack={jsonEditor.jsonRedoStack}
+                jsonValid={jsonEditor.jsonValid}
+                onChange={jsonEditor.handleJsonChange}
+                onUndo={jsonEditor.handleJsonUndo}
+                onRedo={jsonEditor.handleJsonRedo}
+                onApply={jsonEditor.handleJsonApply}
+                onCancel={jsonEditor.handleJsonCancel}
+                onExport={jsonEditor.handleJsonExport}
+                onImport={jsonEditor.handleJsonImportFile}
+              />
+            ) : null}
 
             {mode === 'Preview' ? (
               <View style={{ marginBottom: 16 }}>
@@ -2766,140 +2103,22 @@ export function Compose({ navigation, route }) {
                         </View>
                       ) : null}
                     </View>
-
-
                   </View>
                 ) : null}
 
                 {/* 4A. Collapsible Attachments Card */}
-                <View
-                  style={{
-                    marginBottom: 12,
-                    backgroundColor: colors.card,
-                    borderWidth: 1,
-                    borderColor:
-                      files.length > 0 || attachmentsOpen
-                        ? colors.accentBorder
-                        : colors.border,
-                    borderRadius: attachmentsOpen ? RADIUS.card : RADIUS.pill,
-                    overflow: 'hidden',
-                  }}
-                >
-                  <Pressable
-                    onPress={() => {
-                      easeLayout();
-                      setAttachmentsOpen((v) => !v);
-                    }}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      paddingHorizontal: 14,
-                      height: BTN_MEDIUM,
-                      backgroundColor: pressed ? colors.cardAlt : 'transparent',
-                    })}
-                  >
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.medium,
-                        { color: files.length > 0 ? colors.accent : colors.text },
-                      ]}
-                    >
-                      Attachments ({files.length + onDiscord.length}/10)
-                    </Text>
-                    <Feather
-                      name={attachmentsOpen ? 'minus' : 'plus'}
-                      size={15}
-                      color={
-                        attachmentsOpen || files.length > 0 ? colors.accent : colors.muted
-                      }
-                    />
-                  </Pressable>
-
-                  {attachmentsOpen ? (
-                    <View>
-                      <View style={styles.divider} />
-                      <View style={{ paddingHorizontal: 14, paddingVertical: 10 }}>
-                        {onDiscord.map((file) => (
-                          <View
-                            key={file.id}
-                            style={{
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 8,
-                              paddingVertical: 8,
-                            }}
-                          >
-                            <Text numberOfLines={1} style={[styles.small, { flex: 1 }]}>
-                              {file.filename} (on Discord)
-                            </Text>
-                            <Pill
-                              icon="x"
-                              accessibilityLabel={`Remove ${file.filename}`}
-                              onPress={() => removeAttachment(file.id)}
-                            />
-                          </View>
-                        ))}
-
-                        {effectiveFiles.length > 0 ? (
-                          <View style={{ marginBottom: 10 }}>
-                            {effectiveFiles.map((file, fIdx) => (
-                              <View
-                                key={file.id}
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  justifyContent: 'space-between',
-                                  gap: 8,
-                                  paddingVertical: 8,
-                                  borderTopWidth: fIdx === 0 ? 0 : 1,
-                                  borderColor: colors.border,
-                                }}
-                              >
-                                <Text numberOfLines={1} style={[styles.small, { flex: 1 }]}>
-                                  {fIdx + 1}. {file.name}
-                                </Text>
-                                <Pill
-                                  label="Spoiler"
-                                  tone={file.spoiler ? 'accent' : 'neutral'}
-                                  accessibilityLabel="Mark as spoiler"
-                                  onPress={() => toggleFileSpoiler(file.id)}
-                                />
-                                <Pill
-                                  icon="x"
-                                  accessibilityLabel="Remove attachment"
-                                  onPress={() => removeFile(file.id)}
-                                />
-                              </View>
-                            ))}
-                          </View>
-                        ) : null}
-
-                        <View style={{ flexDirection: 'row', gap: 8 }}>
-                          <View style={{ flex: 1 }}>
-                            <Button
-                              compact
-                              quiet
-                              title="Add Files"
-                              disabled={files.length >= 10}
-                              onPress={() => setAttachSheetOpen(true)}
-                            />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Button
-                              compact
-                              quiet
-                              title="Paste Image"
-                              disabled={files.length >= 10}
-                              onPress={pasteFromClipboard}
-                            />
-                          </View>
-                        </View>
-                      </View>
-                    </View>
-                  ) : null}
-                </View>
+                <AttachmentsCard
+                  files={files}
+                  effectiveFiles={effectiveFiles}
+                  onDiscord={onDiscord}
+                  open={attachmentsOpen}
+                  onToggleOpen={() => setAttachmentsOpen((v) => !v)}
+                  onOpenSheet={() => setAttachSheetOpen(true)}
+                  onPasteImage={pasteFromClipboard}
+                  onToggleSpoiler={toggleFileSpoiler}
+                  onRemoveFile={removeFile}
+                  onRemoveDiscordAttachment={removeAttachment}
+                />
 
                 {/* 4B. Embed & Components Mode Pills */}
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
