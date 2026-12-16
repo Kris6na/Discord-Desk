@@ -711,7 +711,13 @@ export function Credentials({ cfg, save, navigation }) {
                       easeLayout();
                       setAddBotOpen(false);
                     }}
-                    style={{ padding: 4 }}
+                    style={{
+                      width: BTN_SMALL,
+                      height: BTN_SMALL,
+                      borderRadius: RADIUS.pill,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
                     <Feather name="x" size={16} color={colors.muted} />
                   </Pressable>
@@ -856,7 +862,13 @@ export function Credentials({ cfg, save, navigation }) {
                       easeLayout();
                       setAddHookOpen(false);
                     }}
-                    style={{ padding: 4 }}
+                    style={{
+                      width: BTN_SMALL,
+                      height: BTN_SMALL,
+                      borderRadius: RADIUS.pill,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
                     <Feather name="x" size={16} color={colors.muted} />
                   </Pressable>

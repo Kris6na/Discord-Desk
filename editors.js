@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { View, Text, Switch, TextInput, Pressable, ScrollView, Dimensions } from 'react-native';
+import { View, Text, TextInput, Pressable, ScrollView, Dimensions, Image } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   Field,
@@ -75,32 +75,71 @@ const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
     />
   );
 
-const ToggleRow = ({ label, value, onValueChange }) => {
-  const { colors, styles } = useTheme();
+function HeaderInlineButton({ inline, onPress }) {
+  const { colors } = useTheme();
+  const active = !!inline;
   return (
-    <View
+    <Pressable
+      accessibilityLabel={active ? 'Disable inline field' : 'Make field inline'}
+      onPress={onPress}
       style={{
-        flexDirection: 'row',
+        padding: 6,
+        borderRadius: 8,
+        backgroundColor: active ? colors.accentSoft : 'transparent',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        backgroundColor: colors.cardAlt,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: RADIUS.field,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        marginBottom: 8,
+        justifyContent: 'center',
       }}
     >
-      <Text style={[styles.text, { flex: 1, paddingRight: 10 }]}>{label}</Text>
-      <Switch
-        value={!!value}
-        onValueChange={onValueChange}
-        trackColor={{ false: colors.border, true: colors.accent }}
+      <Feather
+        name="columns"
+        size={15}
+        color={active ? colors.accent : colors.muted}
       />
-    </View>
+    </Pressable>
   );
-};
+}
+
+function HeaderSeparatorButtons({ line, large, onToggleLine, onToggleLarge }) {
+  const { colors } = useTheme();
+  return (
+    <>
+      <Pressable
+        accessibilityLabel={line ? 'Hide divider line' : 'Show divider line'}
+        onPress={onToggleLine}
+        style={{
+          padding: 6,
+          borderRadius: 8,
+          backgroundColor: line ? colors.accentSoft : 'transparent',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Feather
+          name="minus"
+          size={15}
+          color={line ? colors.accent : colors.muted}
+        />
+      </Pressable>
+      <Pressable
+        accessibilityLabel={large ? 'Use normal spacing' : 'Use large spacing'}
+        onPress={onToggleLarge}
+        style={{
+          padding: 6,
+          borderRadius: 8,
+          backgroundColor: large ? colors.accentSoft : 'transparent',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <MaterialCommunityIcons
+          name={large ? 'arrow-expand-vertical' : 'arrow-collapse-vertical'}
+          size={16}
+          color={large ? colors.accent : colors.muted}
+        />
+      </Pressable>
+    </>
+  );
+}
 
 function HeaderColorButton({ color, onPress }) {
   const { colors } = useTheme();
@@ -204,10 +243,207 @@ function serializeButtonRows(rows) {
     .join('\n');
 }
 
-function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
+function parseEmojiDisplay(raw) {
+  const clean = String(raw || '').trim();
+  if (!clean) return { type: 'empty' };
+  const custom = clean.match(/^<(a?):(\w+):(\d+)>$/);
+  if (custom) {
+    return {
+      type: 'custom',
+      animated: !!custom[1],
+      name: custom[2],
+      id: custom[3],
+      uri: `https://cdn.discordapp.com/emojis/${custom[3]}.${custom[1] ? 'gif' : 'png'}`,
+    };
+  }
+  return { type: 'text', value: clean };
+}
+
+function EmojiPickerModal({ visible, value, emojis = [], onSelect, onClose }) {
+  const { colors, styles } = useTheme();
+  const [draft, setDraft] = useState('');
+  const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    if (!visible) return;
+    setDraft(String(value || '').trim());
+    setSearch('');
+  }, [visible, value]);
+
+  const q = search.trim().toLowerCase();
+  const filteredEmojis = q
+    ? (emojis || []).filter((e) => (e.name || '').toLowerCase().includes(q))
+    : emojis || [];
+
+  const done = (val) => {
+    onSelect(val);
+    onClose();
+  };
+
+  return (
+    <CenterModal visible={visible} onClose={onClose} padding={16}>
+      <View
+        style={{
+          backgroundColor: colors.card,
+          borderRadius: RADIUS.card,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 16,
+          maxHeight: Math.round(Dimensions.get('window').height * 0.82),
+        }}
+      >
+        <ModalHeader title="Button Emoji" onClose={onClose} />
+
+        {/* Standard Emoji Input + Clear */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+          <TextInput
+            value={draft}
+            onChangeText={(v) => setDraft(v.replace(/\|/g, ''))}
+            placeholder="Type Unicode emoji or :name:"
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={{
+              flex: 1,
+              height: BTN_HEIGHT,
+              backgroundColor: colors.cardAlt,
+              borderWidth: 1,
+              borderColor: colors.inputBorder,
+              borderRadius: RADIUS.field,
+              paddingHorizontal: 12,
+              paddingVertical: 0,
+              fontFamily: FONT.regular,
+              fontSize: SIZE.body,
+              color: colors.text,
+            }}
+          />
+          {draft ? (
+            <Pressable
+              accessibilityLabel="Clear emoji"
+              onPress={() => done('')}
+              style={{
+                height: BTN_SMALL,
+                paddingHorizontal: 12,
+                borderRadius: RADIUS.pill,
+                backgroundColor: colors.cardAlt,
+                borderWidth: 1,
+                borderColor: colors.border,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+              }}
+            >
+              <Feather name="x-circle" size={14} color={colors.muted} />
+              <Text style={[styles.smallMedium, { color: colors.text }]}>Clear</Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {/* Synced Server Emojis */}
+        {(emojis || []).length > 0 ? (
+          <View style={{ marginBottom: 12 }}>
+            <Text style={[styles.muted, { marginBottom: 6 }]}>Server Emojis</Text>
+            {(emojis || []).length > 8 ? (
+              <TextInput
+                value={search}
+                onChangeText={setSearch}
+                placeholder="Filter server emojis..."
+                placeholderTextColor={colors.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                style={{
+                  height: BTN_HEIGHT,
+                  backgroundColor: colors.cardAlt,
+                  borderWidth: 1,
+                  borderColor: colors.inputBorder,
+                  borderRadius: RADIUS.field,
+                  paddingHorizontal: 12,
+                  paddingVertical: 0,
+                  marginBottom: 8,
+                  fontFamily: FONT.regular,
+                  fontSize: SIZE.body,
+                  color: colors.text,
+                }}
+              />
+            ) : null}
+
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={{
+                maxHeight: 210,
+                backgroundColor: colors.bg,
+                borderRadius: RADIUS.field,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+              contentContainerStyle={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                padding: 8,
+                gap: 8,
+              }}
+            >
+              {filteredEmojis.length === 0 ? (
+                <Text style={[styles.muted, { padding: 8, marginBottom: 0 }]}>
+                  No matching server emojis.
+                </Text>
+              ) : (
+                filteredEmojis.map((em) => {
+                  const tag = `<${em.animated ? 'a' : ''}:${em.name}:${em.id}>`;
+                  const isSelected = draft === tag;
+                  const uri = `https://cdn.discordapp.com/emojis/${em.id}.${
+                    em.animated ? 'gif' : 'png'
+                  }`;
+                  return (
+                    <Pressable
+                      key={em.id}
+                      accessibilityLabel={`:${em.name}:`}
+                      onPress={() => done(tag)}
+                      style={({ pressed }) => ({
+                        width: 44,
+                        height: 44,
+                        borderRadius: RADIUS.chip,
+                        backgroundColor: isSelected
+                          ? colors.accentSoft
+                          : pressed
+                          ? colors.hoverFill
+                          : colors.card,
+                        borderWidth: 1,
+                        borderColor: isSelected ? colors.accentBorder : colors.border,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      })}
+                    >
+                      <Image source={{ uri }} style={{ width: 24, height: 24 }} />
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        ) : (
+          <Text style={[styles.muted, { marginBottom: 12 }]}>
+            Sync a server in Credentials to browse custom server emojis here, or type any standard emoji above.
+          </Text>
+        )}
+
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Button quiet title="Cancel" onPress={onClose} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button title="Apply" onPress={() => done(draft.trim())} />
+          </View>
+        </View>
+      </View>
+    </CenterModal>
+  );
+}
+
+function LinkButtonsEditor({ label, value, onChange, emojis = [], max = 5 }) {
   const { colors, styles } = useTheme();
   const [rows, setRows] = useState(() => parseButtonRows(value, max));
-  const [focusedEmojiId, setFocusedEmojiId] = useState(null);
+  const [emojiRowId, setEmojiRowId] = useState(null);
   const lastEmittedRef = useRef(value || '');
 
   useEffect(() => {
@@ -298,56 +534,46 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
                 ) : null}
               </View>
 
-              <View
-                style={{
-                  width: 68,
-                  height: BTN_MEDIUM,
-                  backgroundColor: colors.cardAlt,
-                  borderWidth: 1,
-                  borderColor: colors.inputBorder,
-                  borderRadius: RADIUS.field,
-                  justifyContent: 'center',
-                }}
-              >
-                {!row.emoji && focusedEmojiId !== row.id ? (
-                  <Text
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      left: 0,
-                      right: 0,
-                      textAlign: 'center',
-                      fontFamily: FONT.regular,
-                      fontSize: SIZE.small,
-                      color: colors.muted,
-                    }}
+              {(() => {
+                const disp = parseEmojiDisplay(row.emoji);
+                const hasEmoji = disp.type !== 'empty';
+                return (
+                  <Pressable
+                    accessibilityLabel="Choose button emoji"
+                    onPress={() => setEmojiRowId(row.id)}
+                    style={({ pressed }) => ({
+                      width: BTN_HEIGHT,
+                      height: BTN_HEIGHT,
+                      borderRadius: RADIUS.field,
+                      backgroundColor: pressed ? colors.hoverFill : colors.cardAlt,
+                      borderWidth: 1,
+                      borderColor: hasEmoji ? colors.accentBorder : colors.inputBorder,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    })}
                   >
-                    Emoji
-                  </Text>
-                ) : null}
-                <TextInput
-                  value={row.emoji}
-                  onChangeText={(v) => updateRow(row.id, { emoji: v.replace(/\|/g, '') })}
-                  onFocus={() => setFocusedEmojiId(row.id)}
-                  onBlur={() =>
-                    setFocusedEmojiId((cur) => (cur === row.id ? null : cur))
-                  }
-                  placeholder=""
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  accessibilityLabel="Button emoji"
-                  style={{
-                    width: '100%',
-                    height: BTN_MEDIUM,
-                    paddingHorizontal: 8,
-                    paddingVertical: 10,
-                    textAlign: 'center',
-                    fontFamily: FONT.regular,
-                    fontSize: SIZE.body,
-                    color: colors.text,
-                  }}
-                />
-              </View>
+                    {disp.type === 'custom' ? (
+                      <Image
+                        source={{ uri: disp.uri }}
+                        style={{ width: 20, height: 20 }}
+                      />
+                    ) : disp.type === 'text' ? (
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontFamily: FONT.regular,
+                          fontSize: SIZE.body,
+                          color: colors.text,
+                        }}
+                      >
+                        {disp.value}
+                      </Text>
+                    ) : (
+                      <Feather name="smile" size={16} color={colors.muted} />
+                    )}
+                  </Pressable>
+                );
+              })()}
 
               {max > 1 && rows.length > 1 ? (
                 <Pressable
@@ -407,6 +633,16 @@ function LinkButtonsEditor({ label, value, onChange, max = 5 }) {
           style={{ marginTop: 2 }}
         />
       ) : null}
+
+      <EmojiPickerModal
+        visible={!!emojiRowId}
+        value={rows.find((r) => r.id === emojiRowId)?.emoji || ''}
+        emojis={emojis}
+        onSelect={(val) => {
+          if (emojiRowId) updateRow(emojiRowId, { emoji: val });
+        }}
+        onClose={() => setEmojiRowId(null)}
+      />
     </View>
   );
 }
@@ -788,6 +1024,12 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                   adds={[['Field', {}]]}
                   addButtonLabel="Add new field"
                   addButtonIcon={null}
+                  renderHeaderActions={(x, put) => (
+                    <HeaderInlineButton
+                      inline={x.inline}
+                      onPress={() => put('inline', !x.inline)}
+                    />
+                  )}
                   render={(x, put) => (
                     <View>
                       {input(x, put)('name', 'Name', { maxLength: 256, suggest: true })}
@@ -796,11 +1038,6 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                         suggestTime: true,
                         maxLength: 1024,
                       })}
-                      <ToggleRow
-                        label="Inline"
-                        value={x.inline}
-                        onValueChange={(v) => put('inline', v)}
-                      />
                     </View>
                   )}
                 />
@@ -899,7 +1136,7 @@ const sides = [
   { value: 'button', label: 'Link Button' },
 ];
 
-export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
+export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], autoSplit = true }) => {
   const { colors, styles } = useTheme();
   const imageFiles = files.filter((f) => f.isImage);
   const [colorModalId, setColorModalId] = useState(null);
@@ -924,6 +1161,13 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                 onPress={() => put('spoiler', !x.spoiler)}
               />
             </>
+          ) : x.kind === 'Separator' ? (
+            <HeaderSeparatorButtons
+              line={!!x.line}
+              large={!!x.large}
+              onToggleLine={() => put('line', !x.line)}
+              onToggleLarge={() => put('large', !x.large)}
+            />
           ) : null
         }
         render={(x, put) => {
@@ -944,6 +1188,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                   blocks={x.blocks || []}
                   nested
                   files={files}
+                  emojis={emojis}
                   autoSplit={autoSplit}
                   onChange={(v) => put('blocks', v)}
                 />
@@ -966,24 +1211,17 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                 label="Buttons"
                 value={x.buttons || ''}
                 onChange={(v) => put('buttons', v)}
+                emojis={emojis}
                 max={5}
               />
             );
           }
           if (x.kind === 'Separator') {
             return (
-              <View>
-                <ToggleRow
-                  label="Show divider line"
-                  value={x.line}
-                  onValueChange={(v) => put('line', v)}
-                />
-                <ToggleRow
-                  label="Large spacing"
-                  value={x.large}
-                  onValueChange={(v) => put('large', v)}
-                />
-              </View>
+              <Text style={[styles.muted, { marginBottom: 0 }]}>
+                {x.line ? 'Divider line shown' : 'Spacing only'} ·{' '}
+                {x.large ? 'Large spacing' : 'Normal spacing'}
+              </Text>
             );
           }
           return (
@@ -1017,6 +1255,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                   label="Button"
                   value={x.buttons || ''}
                   onChange={(v) => put('buttons', v)}
+                  emojis={emojis}
                   max={1}
                 />
               )}

@@ -2956,6 +2956,7 @@ export function Compose({ navigation, route }) {
                       blocks={f.blocks || []}
                       onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
                       files={effectiveFiles}
+                      emojis={emojis}
                       autoSplit={splitting}
                     />
                   </View>

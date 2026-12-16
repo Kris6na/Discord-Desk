@@ -6,6 +6,7 @@ import {
   ScreenHeader,
   useTheme,
   RADIUS,
+  BTN_HEIGHT,
   BTN_SMALL,
   easeLayout,
 } from './ui';
@@ -143,10 +144,11 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
   ];
 
   const rowStyle = {
+    minHeight: BTN_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    paddingVertical: 8,
     gap: 12,
   };
 
