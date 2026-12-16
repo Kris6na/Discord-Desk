@@ -261,14 +261,12 @@ export function useSendProgress({ onSuccess }) {
   const runStartRef = useRef(Date.now());
   const stateRef = useRef({
     nextIndex: 0,
+    parentNextIndex: 0,
+    lastParentMessageId: '',
+    parentChannelId: '',
     createdThreadId: '',
     createdThreadByBot: false,
     cleanupAttempted: false,
-    parentMessageId: '',
-    parentChannelId: '',
-    attachedThreadId: '',
-    attachedThreadByBot: false,
-    attachNextIndex: 0,
   });
 
   const addLog = useCallback((text, tone = 'normal') => {
@@ -329,7 +327,7 @@ export function useSendProgress({ onSuccess }) {
       setCanRetry(false);
       setCanCleanup(false);
       setTitle(
-        job.attachThreadOnly
+        job.attachThreadJob
           ? 'Attaching Thread'
           : job.editing
           ? 'Updating Message'
@@ -341,14 +339,12 @@ export function useSendProgress({ onSuccess }) {
         setLogs([]);
         stateRef.current = {
           nextIndex: 0,
+          parentNextIndex: 0,
+          lastParentMessageId: '',
+          parentChannelId: '',
           createdThreadId: '',
           createdThreadByBot: false,
           cleanupAttempted: false,
-          parentMessageId: '',
-          parentChannelId: '',
-          attachedThreadId: '',
-          attachedThreadByBot: false,
-          attachNextIndex: 0,
         };
       } else {
         addLog('Retrying...', 'muted');
@@ -358,8 +354,7 @@ export function useSendProgress({ onSuccess }) {
 
       const {
         editing,
-        attachThreadOnly,
-        attachThread,
+        attachThreadJob,
         parts = [],
         keptAttachments = [],
         activeToken,
@@ -377,21 +372,16 @@ export function useSendProgress({ onSuccess }) {
       const sentEntries = [];
       let {
         nextIndex,
+        parentNextIndex,
+        lastParentMessageId,
+        parentChannelId,
         createdThreadId,
         createdThreadByBot,
         cleanupAttempted,
-        parentMessageId,
-        parentChannelId,
-        attachedThreadId,
-        attachedThreadByBot,
-        attachNextIndex,
       } = stateRef.current;
 
       const syncCleanupFlag = () => {
-        const hasBotThread =
-          (createdThreadId && createdThreadByBot) ||
-          (attachedThreadId && attachedThreadByBot);
-        setCanCleanup(Boolean(hasBotThread && activeToken && !cleanupAttempted));
+        setCanCleanup(Boolean(createdThreadId && createdThreadByBot && activeToken && !cleanupAttempted));
       };
 
       const makeRequestHooks = (hasFiles) => ({
@@ -405,126 +395,162 @@ export function useSendProgress({ onSuccess }) {
         },
       });
 
-      // Helper: send saved-message parts inside an attached thread
-      const sendThreadParts = async ({
-        threadId,
-        threadName,
-        threadParts,
-        threadMentions,
-        resolvedGuildId,
-        botObj,
-        startIndex,
-        onIndexChange,
-      }) => {
-        const totalThreadParts = threadParts.length;
-        for (let j = startIndex; j < totalThreadParts; j += 1) {
-          if (cancelRef.current) {
-            addLog(
-              j > 0
-                ? `Cancelled after thread part ${j}/${totalThreadParts}.`
-                : 'Cancelled. Thread first message not sent.',
-              'muted'
-            );
-            setStatus('cancelled');
-            setCanRetry(true);
-            syncCleanupFlag();
-            return false;
-          }
-
-          const tPart = threadParts[j];
-          const tFiles = tPart.files || [];
-          const tFileTag = fileCountTag(tFiles);
-          addLog(
-            totalThreadParts > 1
-              ? `Sending thread message part ${j + 1}/${totalThreadParts}${tFileTag}...`
-              : `Sending thread message${tFileTag}...`
-          );
-
-          const res = await discord(
-            activeToken,
-            `/channels/${threadId}/messages`,
-            tPart.message,
-            'POST',
-            tFiles,
-            makeRequestHooks(tFiles.length > 0)
-          );
-          markLastLogOk();
-          onIndexChange(j + 1);
-
-          if (res?.id) {
-            sentEntries.push({
-              id: res.id,
-              channel: res.channel_id || threadId,
-              guildId: resolvedGuildId || activeGuildId || '',
-              channelName: `↳ ${threadName}`,
-              senderKind: 'bot',
-              senderName: botObj?.name || 'Bot',
-              botId: botObj?.id || '',
-              hook: false,
-              hookId: '',
-              threadId,
-              username: '',
-              avatar: '',
-              mentions: !!threadMentions,
-              snippet: snippetFromMessagePayload(tPart.message),
-              time: Date.now(),
-            });
-          }
-
-          if (j < totalThreadParts - 1) {
-            const delayMs = splitOpts.delayMs || 1200;
-            if (delayMs >= 500) {
-              addLog(
-                `Waiting ${(delayMs / 1000).toFixed(1)}s before thread part ${j + 2}/${totalThreadParts}...`,
-                'muted'
-              );
-            }
-            const keepGoing = await cancellableSleep(delayMs, cancelRef);
-            if (!keepGoing) {
-              addLog(`Cancelled after thread part ${j + 1}/${totalThreadParts}.`, 'muted');
-              setStatus('cancelled');
-              setCanRetry(true);
-              syncCleanupFlag();
-              return false;
-            }
-          }
-        }
-        return true;
-      };
-
-      // Mode 1: Attach Thread Only (from Sent Messages)
-      if (attachThreadOnly) {
+      // Mode 1: Attach Thread Job (parent can be Saved Message, Sent Message, or Message Link)
+      if (attachThreadJob) {
         const {
-          messageId,
-          channelId,
-          guildId: targetGuildId,
-          channelName: targetChName,
+          parentKind, // 'saved' | 'sent' | 'link'
+          parentMessageId: initialParentMsgId = '',
+          parentChannelId: initialParentChId = '',
+          parentParts = [],
+          parentMentions = false,
+          guildId: targetGuildId = '',
+          channelName: targetChName = '',
           threadName,
           firstParts = [],
           firstMentions = false,
-          botId: targetBotId,
-          senderName: targetSenderName,
-        } = attachThreadOnly;
+          botId: targetBotId = '',
+          senderName: targetSenderName = '',
+        } = attachThreadJob;
 
         const botLabel = activeBot?.name || targetSenderName || 'Bot';
-        const parentLabel = targetChName || channelDisplay(list, channelId) || `Channel (${channelId})`;
+        const effectiveChannelId = parentChannelId || initialParentChId || channel;
+        const parentLabel =
+          targetChName || channelDisplay(list, effectiveChannelId) || `Channel (${effectiveChannelId})`;
 
         if (!isRetry) {
           addLog(`Target: ${parentLabel} via ${botLabel}`, 'muted');
           addLog(`Thread: "${shortLabel(threadName)}"`, 'muted');
-          if (firstParts.length > 1) {
-            addLog(`Queue: ${firstParts.length} parts for first message`, 'muted');
+          const queueBits = [
+            parentKind === 'saved'
+              ? parentParts.length > 1
+                ? `parent (${parentParts.length} parts)`
+                : 'parent message'
+              : null,
+            firstParts.length > 0
+              ? firstParts.length > 1
+                ? `starting message (${firstParts.length} parts)`
+                : 'starting message'
+              : null,
+          ].filter(Boolean);
+          if (queueBits.length) {
+            addLog(`Queue: ${queueBits.join(' -> ')}`, 'muted');
           }
         }
 
         try {
+          // Step 1: If parent is a Saved Message, post it first (attaching thread to the LAST part)
+          if (parentKind === 'saved') {
+            const totalParent = parentParts.length;
+            for (let p = parentNextIndex; p < totalParent; p += 1) {
+              if (cancelRef.current) {
+                addLog(
+                  p > 0
+                    ? `Cancelled after parent part ${p}/${totalParent}.`
+                    : 'Cancelled. Parent message not sent.',
+                  'muted'
+                );
+                setStatus('cancelled');
+                setCanRetry(true);
+                syncCleanupFlag();
+                return;
+              }
+
+              const pPart = parentParts[p];
+              const pFiles = pPart.files || [];
+              const pFileTag = fileCountTag(pFiles);
+              addLog(
+                totalParent > 1
+                  ? `Sending parent part ${p + 1}/${totalParent}${pFileTag}...`
+                  : `Sending parent message${pFileTag}...`
+              );
+
+              const res = await discord(
+                activeToken,
+                `/channels/${effectiveChannelId}/messages`,
+                pPart.message,
+                'POST',
+                pFiles,
+                makeRequestHooks(pFiles.length > 0)
+              );
+              markLastLogOk();
+              parentNextIndex = p + 1;
+              stateRef.current.parentNextIndex = parentNextIndex;
+
+              if (res?.id) {
+                // Always overwrite so the thread attaches to the LAST message sent
+                lastParentMessageId = res.id;
+                parentChannelId = res.channel_id || effectiveChannelId;
+                stateRef.current.lastParentMessageId = lastParentMessageId;
+                stateRef.current.parentChannelId = parentChannelId;
+
+                sentEntries.push({
+                  id: res.id,
+                  channel: parentChannelId,
+                  guildId: targetGuildId || activeGuildId || '',
+                  channelName: channelDisplay(list, parentChannelId),
+                  senderKind: 'bot',
+                  senderName: botLabel,
+                  botId: activeBot?.id || targetBotId || '',
+                  hook: false,
+                  hookId: '',
+                  threadId: '',
+                  username: '',
+                  avatar: '',
+                  mentions: !!parentMentions,
+                  snippet: snippetFromMessagePayload(pPart.message),
+                  time: Date.now(),
+                });
+              }
+
+              if (p < totalParent - 1) {
+                const delayMs = splitOpts.delayMs || 1200;
+                if (delayMs >= 500) {
+                  addLog(
+                    `Waiting ${(delayMs / 1000).toFixed(1)}s before parent part ${p + 2}/${totalParent}...`,
+                    'muted'
+                  );
+                }
+                const keepGoing = await cancellableSleep(delayMs, cancelRef);
+                if (!keepGoing) {
+                  addLog(`Cancelled after parent part ${parentNextIndex}/${totalParent}.`, 'muted');
+                  setStatus('cancelled');
+                  setCanRetry(true);
+                  syncCleanupFlag();
+                  return;
+                }
+              }
+            }
+          } else {
+            lastParentMessageId = lastParentMessageId || initialParentMsgId;
+            parentChannelId = parentChannelId || initialParentChId;
+            stateRef.current.lastParentMessageId = lastParentMessageId;
+            stateRef.current.parentChannelId = parentChannelId;
+          }
+
+          if (!lastParentMessageId || !parentChannelId) {
+            throw new Error('Could not determine parent message for thread attachment.');
+          }
+
+          // Step 2: Create the thread on the parent message (last part if saved parent split)
           if (!createdThreadId) {
+            if (cancelRef.current) {
+              addLog('Cancelled before attaching thread.', 'muted');
+              setStatus('cancelled');
+              setCanRetry(true);
+              syncCleanupFlag();
+              return;
+            }
             addLog(`Attaching thread "${shortLabel(threadName)}"...`);
-            const created = await createMessageThread(activeToken, channelId, messageId, {
-              name: threadName,
-              onRetry: makeRequestHooks(false).onRetry,
-              signal,
-            });
+            const created = await createMessageThread(
+              activeToken,
+              parentChannelId,
+              lastParentMessageId,
+              {
+                name: threadName,
+                onRetry: makeRequestHooks(false).onRetry,
+                signal,
+              }
+            );
             createdThreadId = created?.id || '';
             if (!createdThreadId) {
               throw new Error('Discord did not return a thread ID.');
@@ -538,7 +564,7 @@ export function useSendProgress({ onSuccess }) {
             await cacheCreatedThread({
               botId: activeBot?.id || targetBotId || '',
               guildId: resolvedGuildId,
-              parentId: channelId,
+              parentId: parentChannelId,
               threadId: createdThreadId,
               threadName: created?.name || threadName,
               threadType: created?.type || 11,
@@ -553,27 +579,88 @@ export function useSendProgress({ onSuccess }) {
             }
           }
 
+          // Step 3: Optionally send starting message inside the thread
           if (firstParts.length > 0) {
-            const ok = await sendThreadParts({
-              threadId: createdThreadId,
-              threadName,
-              threadParts: firstParts,
-              threadMentions: firstMentions,
-              resolvedGuildId: targetGuildId || activeGuildId || '',
-              botObj: activeBot || { id: targetBotId || '', name: botLabel },
-              startIndex: nextIndex,
-              onIndexChange: (val) => {
-                nextIndex = val;
-                stateRef.current.nextIndex = val;
-              },
-            });
-            if (!ok) return;
+            const totalFirst = firstParts.length;
+            for (let j = nextIndex; j < totalFirst; j += 1) {
+              if (cancelRef.current) {
+                addLog(
+                  j > 0
+                    ? `Cancelled after starting message part ${j}/${totalFirst}.`
+                    : 'Cancelled. Starting message not sent.',
+                  'muted'
+                );
+                setStatus('cancelled');
+                setCanRetry(true);
+                syncCleanupFlag();
+                return;
+              }
+
+              const tPart = firstParts[j];
+              const tFiles = tPart.files || [];
+              const tFileTag = fileCountTag(tFiles);
+              addLog(
+                totalFirst > 1
+                  ? `Sending starting message part ${j + 1}/${totalFirst}${tFileTag}...`
+                  : `Sending starting message${tFileTag}...`
+              );
+
+              const res = await discord(
+                activeToken,
+                `/channels/${createdThreadId}/messages`,
+                tPart.message,
+                'POST',
+                tFiles,
+                makeRequestHooks(tFiles.length > 0)
+              );
+              markLastLogOk();
+              nextIndex = j + 1;
+              stateRef.current.nextIndex = nextIndex;
+
+              if (res?.id) {
+                sentEntries.push({
+                  id: res.id,
+                  channel: res.channel_id || createdThreadId,
+                  guildId: targetGuildId || activeGuildId || '',
+                  channelName: `↳ ${threadName}`,
+                  senderKind: 'bot',
+                  senderName: botLabel,
+                  botId: activeBot?.id || targetBotId || '',
+                  hook: false,
+                  hookId: '',
+                  threadId: createdThreadId,
+                  username: '',
+                  avatar: '',
+                  mentions: !!firstMentions,
+                  snippet: snippetFromMessagePayload(tPart.message),
+                  time: Date.now(),
+                });
+              }
+
+              if (j < totalFirst - 1) {
+                const delayMs = splitOpts.delayMs || 1200;
+                if (delayMs >= 500) {
+                  addLog(
+                    `Waiting ${(delayMs / 1000).toFixed(1)}s before part ${j + 2}/${totalFirst}...`,
+                    'muted'
+                  );
+                }
+                const keepGoing = await cancellableSleep(delayMs, cancelRef);
+                if (!keepGoing) {
+                  addLog(`Cancelled after starting message part ${nextIndex}/${totalFirst}.`, 'muted');
+                  setStatus('cancelled');
+                  setCanRetry(true);
+                  syncCleanupFlag();
+                  return;
+                }
+              }
+            }
           }
 
           const totalTime = formatElapsed(Date.now() - runStartRef.current);
           addLog(
             firstParts.length > 0
-              ? `Done: Thread attached & ${firstParts.length > 1 ? `${firstParts.length} parts` : 'message'} posted (${totalTime}).`
+              ? `Done: Thread attached & ${firstParts.length > 1 ? `${firstParts.length} parts` : 'starting message'} posted (${totalTime}).`
               : `Done: Thread "${shortLabel(threadName)}" attached (${totalTime}).`,
             'ok'
           );
@@ -582,7 +669,7 @@ export function useSendProgress({ onSuccess }) {
           setCanCleanup(false);
           onSuccess?.({
             editing: false,
-            attachThreadOnly: true,
+            attachThreadJob: true,
             totalParts: firstParts.length,
             createdThreadId,
           });
@@ -592,6 +679,8 @@ export function useSendProgress({ onSuccess }) {
             addLog(
               createdThreadId
                 ? 'Cancelled after thread created.'
+                : lastParentMessageId && parentKind === 'saved'
+                ? 'Cancelled after parent message sent.'
                 : 'Cancelled. Thread not created.',
               'muted'
             );
@@ -600,10 +689,11 @@ export function useSendProgress({ onSuccess }) {
             syncCleanupFlag();
             return;
           }
+          const inFirstPhase = Boolean(createdThreadId && firstParts.length > 0);
           const { message: failLine, retryable } = classifyFailure(e, {
-            partIndex: nextIndex,
-            totalParts: Math.max(1, firstParts.length),
-            sentCount: nextIndex,
+            partIndex: inFirstPhase ? nextIndex : parentNextIndex,
+            totalParts: inFirstPhase ? firstParts.length : Math.max(1, parentParts.length),
+            sentCount: inFirstPhase ? nextIndex : parentNextIndex,
           });
           addLog(failLine, 'error');
           setStatus('failed');
@@ -617,6 +707,7 @@ export function useSendProgress({ onSuccess }) {
         return;
       }
 
+      // Mode 2: Standard Send / Edit
       const senderLabel =
         editing?.hook || (senderKind === 'webhook' && activeHook)
           ? (f.username || '').trim() ||
@@ -638,7 +729,6 @@ export function useSendProgress({ onSuccess }) {
         const queueMeta = [
           parts.length > 1 ? `${parts.length} parts` : null,
           totalFiles > 0 ? `${totalFiles} ${totalFiles === 1 ? 'file' : 'files'}` : null,
-          attachThread?.name ? `attach thread "${shortLabel(attachThread.name)}"` : null,
         ]
           .filter(Boolean)
           .join(', ');
@@ -806,12 +896,6 @@ export function useSendProgress({ onSuccess }) {
           stateRef.current.nextIndex = nextIndex;
 
           if (res?.id) {
-            if (!parentMessageId) {
-              parentMessageId = res.id;
-              parentChannelId = res.channel_id || createdThreadId || (f.threadId || '').trim() || channel;
-              stateRef.current.parentMessageId = parentMessageId;
-              stateRef.current.parentChannelId = parentChannelId;
-            }
             const resolvedThreadId = createdThreadId || (f.threadId || '').trim() || '';
             const resolvedChannelId = res.channel_id || resolvedThreadId || channel;
             const resolvedSenderName =
@@ -855,75 +939,9 @@ export function useSendProgress({ onSuccess }) {
           }
         }
 
-        // Optional post-send Attach Thread (bot mode)
-        if (
-          senderKind === 'bot' &&
-          attachThread?.name &&
-          parentMessageId &&
-          parentChannelId &&
-          !isForum &&
-          !createdThreadId &&
-          !(f.threadId || '').trim()
-        ) {
-          const attachName = attachThread.name.trim();
-          const attachParts = Array.isArray(attachThread.firstParts) ? attachThread.firstParts : [];
-
-          if (!attachedThreadId) {
-            if (cancelRef.current) {
-              addLog('Cancelled before attaching thread.', 'muted');
-              setStatus('cancelled');
-              setCanRetry(true);
-              syncCleanupFlag();
-              return;
-            }
-            addLog(`Attaching thread "${shortLabel(attachName)}"...`);
-            const created = await createMessageThread(activeToken, parentChannelId, parentMessageId, {
-              name: attachName,
-              onRetry: makeRequestHooks(false).onRetry,
-              signal,
-            });
-            attachedThreadId = created?.id || '';
-            if (!attachedThreadId) {
-              throw new Error('Discord did not return a thread ID.');
-            }
-            attachedThreadByBot = true;
-            stateRef.current.attachedThreadId = attachedThreadId;
-            stateRef.current.attachedThreadByBot = true;
-            markLastLogOk();
-
-            await cacheCreatedThread({
-              botId: activeBot?.id || '',
-              guildId: created?.guild_id || activeGuildId || '',
-              parentId: parentChannelId,
-              threadId: attachedThreadId,
-              threadName: created?.name || attachName,
-              threadType: created?.type || 11,
-            });
-          }
-
-          if (attachParts.length > 0) {
-            const ok = await sendThreadParts({
-              threadId: attachedThreadId,
-              threadName: attachName,
-              threadParts: attachParts,
-              threadMentions: !!attachThread.firstMentions,
-              resolvedGuildId: activeGuildId || '',
-              botObj: activeBot,
-              startIndex: attachNextIndex,
-              onIndexChange: (val) => {
-                attachNextIndex = val;
-                stateRef.current.attachNextIndex = val;
-              },
-            });
-            if (!ok) return;
-          }
-        }
-
         const totalTime = formatElapsed(Date.now() - runStartRef.current);
         addLog(
-          attachThread?.name && attachedThreadId
-            ? `Done: Message sent & thread attached (${totalTime}).`
-            : total > 1
+          total > 1
             ? `Done: Sent ${total} parts (${totalTime}).`
             : `Done: Message sent (${totalTime}).`,
           'ok'
@@ -931,7 +949,7 @@ export function useSendProgress({ onSuccess }) {
         setStatus('done');
         setCanRetry(false);
         setCanCleanup(false);
-        onSuccess?.({ editing: false, totalParts: total, attachedThreadId });
+        onSuccess?.({ editing: false, totalParts: total });
       } catch (e) {
         clearLastLogProgress();
         if (cancelRef.current || e?.name === 'AbortError') {
@@ -991,53 +1009,30 @@ export function useSendProgress({ onSuccess }) {
 
   const handleCleanup = useCallback(async () => {
     const job = jobRef.current;
-    const {
-      createdThreadId,
-      createdThreadByBot,
-      attachedThreadId,
-      attachedThreadByBot,
-      cleanupAttempted,
-    } = stateRef.current;
-    const targetThreadId =
-      (attachedThreadId && attachedThreadByBot && attachedThreadId) ||
-      (createdThreadId && createdThreadByBot && createdThreadId) ||
-      '';
-    if (!job || !targetThreadId || !job.activeToken || cleanupAttempted) {
+    const { createdThreadId, createdThreadByBot, cleanupAttempted } = stateRef.current;
+    if (!job || !createdThreadId || !createdThreadByBot || !job.activeToken || cleanupAttempted) {
       return;
     }
-    const isAttachedThread = targetThreadId === attachedThreadId;
     setCleaning(true);
     setCanCleanup(false);
     addLog('Cleaning up thread...');
     try {
-      await discord(job.activeToken, `/channels/${targetThreadId}`, undefined, 'DELETE');
-      await removeSentHistoryForThread(targetThreadId);
+      await discord(job.activeToken, `/channels/${createdThreadId}`, undefined, 'DELETE');
+      await removeSentHistoryForThread(createdThreadId);
       markLastLogOk();
       addLog('Thread deleted.', 'ok');
-      if (isAttachedThread) {
-        stateRef.current.attachedThreadId = '';
-        stateRef.current.attachedThreadByBot = false;
-        stateRef.current.attachNextIndex = 0;
-      } else {
-        stateRef.current.createdThreadId = '';
-        stateRef.current.createdThreadByBot = false;
-        stateRef.current.nextIndex = 0;
-      }
+      stateRef.current.createdThreadId = '';
+      stateRef.current.createdThreadByBot = false;
       stateRef.current.cleanupAttempted = true;
+      stateRef.current.nextIndex = 0;
     } catch (e) {
       const { alreadyDeleted, message } = classifyCleanupError(e);
       stateRef.current.cleanupAttempted = true;
       if (alreadyDeleted) {
-        await removeSentHistoryForThread(targetThreadId);
-        if (isAttachedThread) {
-          stateRef.current.attachedThreadId = '';
-          stateRef.current.attachedThreadByBot = false;
-          stateRef.current.attachNextIndex = 0;
-        } else {
-          stateRef.current.createdThreadId = '';
-          stateRef.current.createdThreadByBot = false;
-          stateRef.current.nextIndex = 0;
-        }
+        await removeSentHistoryForThread(createdThreadId);
+        stateRef.current.createdThreadId = '';
+        stateRef.current.createdThreadByBot = false;
+        stateRef.current.nextIndex = 0;
         addLog(message, 'muted');
       } else {
         addLog(message, 'error');

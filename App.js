@@ -176,7 +176,6 @@ function AppShell({
   handleSaveByLink,
   handleClearAllSaved,
   handlePickSentHistory,
-  handleAttachThreadFromHistory,
   handleSaveSentAsDraft,
   handleAddSentByLink,
   handleDeleteSent,
@@ -245,7 +244,7 @@ function AppShell({
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ComposeProvider cfg={cfg} onSaveCfg={saveCfg} savedItems={savedItems} onRefreshLists={refreshLists}>
+        <ComposeProvider cfg={cfg} onSaveCfg={saveCfg} savedItems={savedItems} sentHistory={sentHistory} onRefreshLists={refreshLists}>
           <NavigationContainer
             theme={navTheme}
             onStateChange={(state) => {
@@ -451,7 +450,6 @@ function AppShell({
                     history={sentHistory}
                     loadingId={loadingHistoryId}
                     onPick={(item) => handlePickSentHistory(item, navigation)}
-                    onAttachThread={(item) => handleAttachThreadFromHistory(item, navigation)}
                     onSaveAsDraft={handleSaveSentAsDraft}
                     onAddByLink={handleAddSentByLink}
                     onDelete={handleDeleteSent}
@@ -951,25 +949,6 @@ export default function App() {
     return String(text || '').trim().slice(0, 90);
   };
 
-  const handleAttachThreadFromHistory = (item, navigation) => {
-    if (!item) return;
-    navigation.replace('Compose', {
-      loadKey: Date.now(),
-      initialLoad: {
-        kind: 'attachThread',
-        meta: {
-          id: item.id,
-          channel: item.channel,
-          guildId: item.guildId || '',
-          channelName: item.channelName || '',
-          botId: item.botId || '',
-          senderName: item.senderName || '',
-          snippet: item.snippet || '',
-        },
-      },
-    });
-  };
-
   const handleSaveSentAsDraft = async (item) => {
     if (!item) return;
     const activeCfg = cfgRef.current;
@@ -1246,7 +1225,6 @@ ${item.snippet || ''}`,
           handleSaveByLink={handleSaveByLink}
           handleClearAllSaved={handleClearAllSaved}
           handlePickSentHistory={handlePickSentHistory}
-          handleAttachThreadFromHistory={handleAttachThreadFromHistory}
           handleSaveSentAsDraft={handleSaveSentAsDraft}
           handleAddSentByLink={handleAddSentByLink}
           handleDeleteSent={handleDeleteSent}

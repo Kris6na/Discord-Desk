@@ -17,7 +17,6 @@ export function EditHistoryWindow({
   history,
   loadingId,
   onPick,
-  onAttachThread,
   onSaveAsDraft,
   onAddByLink,
   onDelete,
@@ -89,8 +88,7 @@ export function EditHistoryWindow({
           history.map((item) => {
             const isLoadingThis =
               loadingId === item.id ||
-              loadingId === `save:${item.id}` ||
-              loadingId === `thread:${item.id}`;
+              loadingId === `save:${item.id}`;
             return (
               <View key={item.id} style={styles.card}>
                 <View
@@ -176,15 +174,6 @@ export function EditHistoryWindow({
         actions={
           selectedItem
             ? [
-                onAttachThread && !selectedItem.threadId
-                  ? {
-                      key: 'attach-thread',
-                      icon: 'message-square',
-                      label: 'Attach thread',
-                      tone: 'accent',
-                      onPress: () => onAttachThread(selectedItem),
-                    }
-                  : null,
                 onSaveAsDraft
                   ? {
                       key: 'save-draft',
