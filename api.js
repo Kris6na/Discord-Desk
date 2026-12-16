@@ -302,6 +302,28 @@ export async function createThread(
   );
 }
 
+export async function createMessageThread(
+  token,
+  channelId,
+  messageId,
+  { name, autoArchiveDuration, onRetry, signal } = {}
+) {
+  const cleanName = (name || '').trim().slice(0, 100);
+  if (!cleanName) throw new Error('Enter a thread name.');
+  if (!channelId || !messageId) throw new Error('Missing message target.');
+  return discord(
+    token,
+    `/channels/${channelId}/messages/${messageId}/threads`,
+    {
+      name: cleanName,
+      ...(autoArchiveDuration ? { auto_archive_duration: autoArchiveDuration } : {}),
+    },
+    'POST',
+    undefined,
+    { onRetry, signal }
+  );
+}
+
 export function botAvatarUrl(info) {
   if (!info || !info.avatar) return '';
   const av = String(info.avatar).trim();

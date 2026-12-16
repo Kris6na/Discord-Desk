@@ -23,6 +23,7 @@ import { SavedMessagesWindow, EditHistoryWindow, getBots, getWebhooks } from './
 import { fromMessage } from './load';
 import {
   discord,
+  createMessageThread,
   webhook,
   isCacheStale,
   DEFAULT_CFG,
@@ -175,6 +176,7 @@ function AppShell({
   handleClearAllSaved,
   handlePickSentHistory,
   handleReuseSentHistory,
+  handleCreateThreadFromMessage,
   handleLoadByLink,
   handleDeleteSent,
   handleClearHistoryItem,
@@ -447,6 +449,9 @@ function AppShell({
                     loadingId={loadingHistoryId}
                     onPick={(item) => handlePickSentHistory(item, navigation)}
                     onReuse={(item) => handleReuseSentHistory(item, navigation)}
+                    onCreateThread={(target, opts) =>
+                      handleCreateThreadFromMessage(target, opts, navigation)
+                    }
                     onLoadByLink={(target) => handleLoadByLink(target, navigation)}
                     onDelete={handleDeleteSent}
                     onClear={handleClearHistoryItem}
@@ -891,6 +896,148 @@ export default function App() {
   const handleReuseSentHistory = (item, navigation) =>
     loadSentItem(item, navigation, { reuse: true });
 
+  const handleCreateThreadFromMessage = async (
+    { guildId, channelId, messageId, botId, channelName },
+    { threadName, firstMessage = '', openComposer = false },
+    navigation
+  ) => {
+    const cleanName = String(threadName || '').trim().slice(0, 100);
+    if (!cleanName) return;
+
+    const activeCfg = cfgRef.current;
+    const bots = getBots(activeCfg);
+    let matchedBot =
+      (botId && bots.find((b) => b.id === botId)) ||
+      (guildId &&
+        bots.find((b) => Array.isArray(b.servers) && b.servers.some((s) => s.id === guildId))) ||
+      null;
+
+    // Fallback: match bot by cached channelId if guildId wasn't stored
+    if (!matchedBot && channelId) {
+      for (const b of bots) {
+        for (const srv of b.servers || []) {
+          try {
+            const raw = await Cache.getItem(botGuildCacheKey(b.id, srv.id));
+            const parsed = raw ? JSON.parse(raw) : null;
+            if (Array.isArray(parsed?.list) && parsed.list.some((c) => c.id === channelId)) {
+              matchedBot = b;
+              if (!guildId) guildId = srv.id;
+              break;
+            }
+          } catch {}
+        }
+        if (matchedBot) break;
+      }
+    }
+
+    if (!matchedBot) {
+      matchedBot =
+        (activeCfg?.defaultSender?.kind === 'bot' &&
+          bots.find((b) => b.id === activeCfg.defaultSender.id)) ||
+        bots[0] ||
+        null;
+    }
+
+    const botToken = matchedBot?.token || (activeCfg?.token || '').trim();
+    if (!botToken) {
+      showAlert('Bot Token Required', 'Add a bot token in Credentials to create threads.');
+      return;
+    }
+
+    setLoadingHistoryId(`thread:${messageId}`);
+    try {
+      const created = await createMessageThread(botToken, channelId, messageId, {
+        name: cleanName,
+      });
+      const newThreadId = created?.id || '';
+      if (!newThreadId) {
+        throw new Error('Discord did not return a thread ID.');
+      }
+      const resolvedGuildId = created?.guild_id || guildId || '';
+      const resolvedThreadName = created?.name || cleanName;
+
+      // Update local guild cache if present so Compose immediately displays the thread label
+      if (matchedBot?.id && resolvedGuildId) {
+        try {
+          const cKey = botGuildCacheKey(matchedBot.id, resolvedGuildId);
+          const raw = await Cache.getItem(cKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed?.list) && !parsed.list.some((x) => x.id === newThreadId)) {
+              const gName = parsed.guildName || 'Server';
+              const label = `↳ ${resolvedThreadName}`;
+              parsed.list.push({
+                id: newThreadId,
+                type: created?.type || 11,
+                isThread: true,
+                parentId: channelId,
+                guild: gName,
+                guildId: resolvedGuildId,
+                label,
+                name: `${label} in ${gName}`,
+              });
+              await Cache.setItem(cKey, JSON.stringify(parsed));
+            }
+          }
+        } catch {}
+      }
+
+      const trimmedFirst = String(firstMessage || '').trim();
+      if (trimmedFirst) {
+        const msgRes = await discord(
+          botToken,
+          `/channels/${newThreadId}/messages`,
+          { content: trimmedFirst },
+          'POST'
+        );
+        if (msgRes?.id) {
+          const entry = {
+            id: msgRes.id,
+            channel: newThreadId,
+            guildId: resolvedGuildId,
+            channelName: `↳ ${resolvedThreadName}`,
+            senderKind: 'bot',
+            senderName: matchedBot?.name || 'Bot',
+            botId: matchedBot?.id || '',
+            hook: false,
+            hookId: '',
+            threadId: newThreadId,
+            username: '',
+            avatar: '',
+            mentions: false,
+            snippet: trimmedFirst.slice(0, 90),
+            time: Date.now(),
+          };
+          const nextHist = [entry, ...sentHistoryRef.current].slice(0, 25);
+          sentHistoryRef.current = nextHist;
+          setSentHistory(nextHist);
+          await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(nextHist)).catch(() => {});
+        }
+      }
+
+      showToast('Thread Created', `Attached "${resolvedThreadName}".`, 'success');
+
+      if (openComposer) {
+        navigation.replace('Compose', {
+          loadKey: Date.now(),
+          initialLoad: {
+            kind: 'composeInThread',
+            meta: {
+              guildId: resolvedGuildId,
+              channel: channelId,
+              threadId: newThreadId,
+              botId: matchedBot?.id || '',
+            },
+          },
+        });
+      }
+    } catch (e) {
+      showAlert('Could not create thread', e.message);
+    } finally {
+      setLoadingHistoryId('');
+    }
+  };
+
   const handleLoadByLink = async ({ guildId, channelId, messageId, mode }, navigation) => {
     const activeCfg = cfgRef.current;
     const bots = getBots(activeCfg);
@@ -1058,6 +1205,7 @@ ${item.snippet || ''}`,
           handleClearAllSaved={handleClearAllSaved}
           handlePickSentHistory={handlePickSentHistory}
           handleReuseSentHistory={handleReuseSentHistory}
+          handleCreateThreadFromMessage={handleCreateThreadFromMessage}
           handleLoadByLink={handleLoadByLink}
           handleDeleteSent={handleDeleteSent}
           handleClearHistoryItem={handleClearHistoryItem}

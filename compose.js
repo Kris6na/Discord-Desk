@@ -397,7 +397,7 @@ export function ComposeProvider({ cfg, children }) {
 
   const resetSession = useCallback(
     (initialLoad) => {
-      loadedFromExistingRef.current = !!initialLoad;
+      loadedFromExistingRef.current = !!initialLoad && initialLoad.kind !== 'composeInThread';
       setSavedId(initialLoad?.kind === 'saved' ? initialLoad.item.id : '');
       setMode('Normal');
       setSlideDir(0);
@@ -524,6 +524,32 @@ export function ComposeProvider({ cfg, children }) {
           setChannel(meta.channel || '');
           setEditing(isEdit ? { ...meta, parsedType: resolvedType } : null);
         }
+      } else if (initialLoad.kind === 'composeInThread') {
+        const { meta } = initialLoad;
+        setType('Plain');
+        setF({
+          ...defaultFormFromCfg(cfg),
+          threadId: meta.threadId || '',
+        });
+        setMentions(false);
+        setSplitEnabled(true);
+        setSavedTitle('');
+        setEditing(null);
+
+        const matchedBot =
+          (meta.botId && bots.find((b) => b.id === meta.botId)) ||
+          (meta.guildId &&
+            bots.find(
+              (b) => Array.isArray(b.servers) && b.servers.some((s) => s.id === meta.guildId)
+            )) ||
+          (defSender?.kind === 'bot' && bots.find((b) => b.id === defSender.id)) ||
+          bots[0] ||
+          null;
+        setSenderKind('bot');
+        setBotId(matchedBot?.id || '');
+        setHookId('');
+        setGuildId(meta.guildId || '');
+        setChannel(meta.channel || '');
       }
       setBaselineSnapshot(null);
       setReady(true);
