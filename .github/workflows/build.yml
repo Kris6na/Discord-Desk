@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'LICENSE', 'README.md', 'build.yml', '.gitignore']
+    paths-ignore: ['**.md', 'LICENSE', '.github/workflows/build.yml', '.gitignore']
   workflow_dispatch:
     inputs:
       publish_release:
@@ -28,14 +28,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      - name: Cache npm downloads
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-
+          cache: 'npm'
 
       - name: Set automatic build version
         id: version
@@ -107,6 +100,11 @@ jobs:
           KEY_PASS: ${{ secrets.KEY_PASSWORD }}
           APK_NAME: ${{ steps.version.outputs.apk_name }}
         run: |
+          if [ -z "$KS" ] || [ -z "$KS_PASS" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, or KEY_PASSWORD)."
+            exit 1
+          fi
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
           TOOLS=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           APK="android/app/build/outputs/apk/release/app-release.apk"
@@ -117,7 +115,6 @@ jobs:
             --key-pass env:KEY_PASS \
             "$APK"
           "$TOOLS/apksigner" verify --verbose "$APK"
-          rm -f "$RUNNER_TEMP/release.keystore"
           mkdir -p dist
           cp "$APK" "dist/$APK_NAME"
 
@@ -147,8 +144,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --exclude-drafts --limit 100 --json tagName,publishedAt \
-            --jq 'sort_by(.publishedAt) | reverse | .[3:] | .[].tagName' |
+            --jq 'sort_by(.publishedAt) | reverse | .[2:] | .[].tagName' |
           while read -r tag; do
             gh release delete "$tag" --cleanup-tag --yes
           done
-          
