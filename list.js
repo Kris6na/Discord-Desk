@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useContext, createContext } from 'react';
 import { View, Text, Pressable, ScrollView, Animated, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -35,9 +35,13 @@ const KIND_ICONS = {
   Field: 'list',
 };
 
+const CardTooltipContext = createContext(null);
+
 export function HeaderIconButton({ label, onPress, disabled, active, style, children }) {
   const { colors, styles } = useTheme();
-  const [hintOpen, setHintOpen] = useState(false);
+  const cardCtx = useContext(CardTooltipContext);
+  const [localHintOpen, setLocalHintOpen] = useState(false);
+  const btnRef = useRef(null);
   const timerRef = useRef(null);
 
   useEffect(
@@ -48,22 +52,33 @@ export function HeaderIconButton({ label, onPress, disabled, active, style, chil
   );
 
   const showHint = () => {
+    if (cardCtx?.showTooltip && btnRef.current?.measureInWindow) {
+      btnRef.current.measureInWindow((x, _y, width) => {
+        cardCtx.showTooltip({ label, x, width });
+      });
+      return;
+    }
     if (timerRef.current) clearTimeout(timerRef.current);
-    setHintOpen(true);
+    setLocalHintOpen(true);
     timerRef.current = setTimeout(() => {
-      setHintOpen(false);
+      setLocalHintOpen(false);
     }, 1500);
   };
 
   return (
-    <View style={{ position: 'relative', alignItems: 'center', justifyContent: 'center' }}>
-      {hintOpen ? (
+    <View
+      ref={btnRef}
+      collapsable={false}
+      style={{ position: 'relative', alignItems: 'center', justifyContent: 'center' }}
+    >
+      {!cardCtx && localHintOpen ? (
         <View
           pointerEvents="none"
           style={{
             position: 'absolute',
             bottom: '100%',
             right: 0,
+            minWidth: 110,
             marginBottom: 6,
             backgroundColor: colors.toastBg,
             borderWidth: 1,
@@ -112,7 +127,32 @@ export function HeaderIconButton({ label, onPress, disabled, active, style, chil
 function Card({ item, title, iconName, extraActions, actions, children }) {
   const { colors, styles } = useTheme();
   const [open, setOpen] = useState(true);
+  const [tooltip, setTooltip] = useState(null);
+  const headerRowRef = useRef(null);
+  const tipTimerRef = useRef(null);
   const rot = useRef(new Animated.Value(1)).current;
+
+  useEffect(
+    () => () => {
+      if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
+    },
+    []
+  );
+
+  const showTooltip = ({ label, x, width }) => {
+    if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
+    if (headerRowRef.current?.measureInWindow) {
+      headerRowRef.current.measureInWindow((hx, _hy, hWidth) => {
+        const rightOffset = Math.max(0, Math.round(hx + hWidth - (x + width)));
+        setTooltip({ label, rightOffset });
+      });
+    } else {
+      setTooltip({ label, rightOffset: 0 });
+    }
+    tipTimerRef.current = setTimeout(() => {
+      setTooltip(null);
+    }, 1500);
+  };
 
   useEffect(() => {
     Animated.timing(rot, {
@@ -134,76 +174,105 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
   };
 
   return (
-    <View
-      style={{
-        backgroundColor: colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: RADIUS.field,
-        padding: 12,
-        marginTop: 8,
-      }}
-    >
+    <CardTooltipContext.Provider value={{ showTooltip }}>
       <View
         style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 6,
-          zIndex: 10,
+          backgroundColor: colors.card,
+          borderWidth: 1,
+          borderColor: colors.border,
+          borderRadius: RADIUS.field,
+          padding: 12,
+          marginTop: 8,
         }}
       >
-        <Pressable
-          onPress={toggle}
+        <View
+          ref={headerRowRef}
+          collapsable={false}
           style={{
-            flex: 1,
+            position: 'relative',
             flexDirection: 'row',
             alignItems: 'center',
+            justifyContent: 'space-between',
             gap: 6,
-            paddingVertical: 4,
+            zIndex: 10,
           }}
         >
-          <Animated.View style={{ transform: [{ rotate }] }}>
-            <Feather
-              name="chevron-right"
-              size={15}
-              color={open ? colors.accent : colors.muted}
-            />
-          </Animated.View>
-          {iconName ? (
-            <Feather
-              name={iconName}
-              size={14}
-              color={open ? colors.accent : colors.muted}
-            />
-          ) : null}
-          <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
-            {title}
-          </Text>
-        </Pressable>
-
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-          {extraActions}
-          {actions.map(([actIcon, label, go, off]) => (
-            <HeaderIconButton
-              key={label}
-              label={label}
-              onPress={go}
-              disabled={off}
-              style={{ opacity: off ? 0.28 : 1 }}
+          {tooltip ? (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                bottom: '100%',
+                right: tooltip.rightOffset,
+                marginBottom: 6,
+                backgroundColor: colors.toastBg,
+                borderWidth: 1,
+                borderColor: colors.accentBorder,
+                paddingHorizontal: 12,
+                paddingVertical: 4,
+                borderRadius: RADIUS.pill,
+                elevation: 8,
+                zIndex: 30,
+              }}
             >
-              <Feather
-                name={actIcon}
-                size={15}
-                color={actIcon === 'trash-2' ? colors.danger : colors.text}
-              />
-            </HeaderIconButton>
-          ))}
-        </View>
-      </View>
+              <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.text }]}>
+                {tooltip.label}
+              </Text>
+            </View>
+          ) : null}
 
-      {open ? <View style={{ marginTop: 8 }}>{children}</View> : null}
-    </View>
+          <Pressable
+            onPress={toggle}
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingVertical: 4,
+            }}
+          >
+            <Animated.View style={{ transform: [{ rotate }] }}>
+              <Feather
+                name="chevron-right"
+                size={15}
+                color={open ? colors.accent : colors.muted}
+              />
+            </Animated.View>
+            {iconName ? (
+              <Feather
+                name={iconName}
+                size={14}
+                color={open ? colors.accent : colors.muted}
+              />
+            ) : null}
+            <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
+              {title}
+            </Text>
+          </Pressable>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+            {extraActions}
+            {actions.map(([actIcon, label, go, off]) => (
+              <HeaderIconButton
+                key={label}
+                label={label}
+                onPress={go}
+                disabled={off}
+                style={{ opacity: off ? 0.28 : 1 }}
+              >
+                <Feather
+                  name={actIcon}
+                  size={15}
+                  color={actIcon === 'trash-2' ? colors.danger : colors.text}
+                />
+              </HeaderIconButton>
+            ))}
+          </View>
+        </View>
+
+        {open ? <View style={{ marginTop: 8 }}>{children}</View> : null}
+      </View>
+    </CardTooltipContext.Provider>
   );
 }
 
