@@ -363,6 +363,7 @@ function AppShell({
                     {/* Bottom Centered Updates Pill */}
                     <View style={{ alignItems: 'center', paddingTop: 8 }}>
                       <PressScale
+                        disabled={updater.busy}
                         onPress={updater.press}
                         style={({ pressed }) => ({
                           flexDirection: 'row',
@@ -374,7 +375,7 @@ function AppShell({
                           backgroundColor: colors.card,
                           borderWidth: 1,
                           borderColor: updater.dot ? colors.accentBorder : colors.border,
-                          opacity: pressed ? 0.85 : 1,
+                          opacity: pressed && !updater.busy ? 0.85 : 1,
                         })}
                       >
                         <Feather

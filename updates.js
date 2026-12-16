@@ -77,6 +77,7 @@ export function useUpdater() {
 
   const install = () =>
     run(async () => {
+      setStatus('Starting download…');
       const path = `${FileSystem.cacheDirectory}update-${release.tag}.apk`;
       const download = FileSystem.createDownloadResumable(release.url, path, {}, (p) => {
         const percent = Math.floor((p.totalBytesWritten / release.size) * 100);
@@ -99,6 +100,7 @@ export function useUpdater() {
   return {
     subtitle: status || (release ? `Tap to install ${release.tag}` : `v${current} · Tap to check`),
     dot: !!release,
+    busy: !!busy,
     press: busy ? () => {} : release ? install : check,
   };
 }
