@@ -48,6 +48,7 @@ export function Credentials({ cfg, save, navigation }) {
   const [availableGuilds, setAvailableGuilds] = useState([]);
   const [fetchingKey, setFetchingKey] = useState('');
   const [guildStats, setGuildStats] = useState({});
+  const [channelPickerTarget, setChannelPickerTarget] = useState(null);
 
   const [addHookOpen, setAddHookOpen] = useState(false);
   const [hookName, setHookName] = useState('');
@@ -67,6 +68,7 @@ export function Credentials({ cfg, save, navigation }) {
               const parsed = JSON.parse(raw);
               nextStats[key] = {
                 channels: (parsed.list || []).length,
+                channelList: Array.isArray(parsed.list) ? parsed.list : [],
                 members: Array.isArray(parsed.members) ? parsed.members.length : null,
                 syncedAt: parsed.time || null,
               };
@@ -116,6 +118,18 @@ export function Credentials({ cfg, save, navigation }) {
     const nextBots = (cur.bots || []).map((b) =>
       b.id === botItem.id ? { ...b, defaultServerId: serverId } : b
     );
+    await persistBotsAndDefault(nextBots, cur.defaultSender);
+  };
+
+  const setDefaultChannelForServer = async (botId, serverId, channelId) => {
+    const cur = dRef.current;
+    const nextBots = (cur.bots || []).map((b) => {
+      if (b.id !== botId) return b;
+      const nextServers = (b.servers || []).map((sItem) =>
+        sItem.id === serverId ? { ...sItem, defaultChannelId: channelId || '' } : sItem
+      );
+      return { ...b, servers: nextServers };
+    });
     await persistBotsAndDefault(nextBots, cur.defaultSender);
   };
 
@@ -249,6 +263,7 @@ export function Credentials({ cfg, save, navigation }) {
         ...prev,
         [key]: {
           channels: res.list.length,
+          channelList: res.list,
           members: res.members.length,
           syncedAt: res.time,
         },
@@ -403,6 +418,22 @@ export function Credentials({ cfg, save, navigation }) {
       (d.bots || []).find((b) => b.id === guildPickerBot.id) || guildPickerBot;
     return new Set((latestBot.servers || []).map((sItem) => sItem.id));
   }, [guildPickerBot, d.bots]);
+
+  const channelPickerData = useMemo(() => {
+    if (!channelPickerTarget) return { items: [], selectedId: '' };
+    const { botId, serverId } = channelPickerTarget;
+    const latestBot = (d.bots || []).find((b) => b.id === botId);
+    const latestSrv = (latestBot?.servers || []).find((sItem) => sItem.id === serverId);
+    const statObj = guildStats[`${botId}:${serverId}`];
+    const items = (statObj?.channelList || []).map((ch) => ({
+      id: ch.id,
+      name: ch.label || ch.name,
+    }));
+    return {
+      items,
+      selectedId: latestSrv?.defaultChannelId || '',
+    };
+  }, [channelPickerTarget, d.bots, guildStats]);
 
   const toggleEditMode = () => {
     easeLayout();
@@ -572,9 +603,19 @@ export function Credentials({ cfg, save, navigation }) {
                         botServers.map((srv, sIdx) => {
                           const statKey = `${b.id}:${srv.id}`;
                           const isFetching = fetchingKey === statKey;
-                          const cachedCount = guildStats[statKey]?.channels;
-                          const cachedMembers = guildStats[statKey]?.members;
+                          const statObj = guildStats[statKey];
+                          const cachedCount = statObj?.channels;
+                          const cachedList = statObj?.channelList || [];
+                          const cachedMembers = statObj?.members;
                           const isSrvDef = effectiveDefServerId === srv.id;
+                          const isSynced = typeof cachedCount === 'number';
+                          const defChId = srv.defaultChannelId || '';
+                          const defChHit = defChId
+                            ? cachedList.find((ch) => ch.id === defChId)
+                            : null;
+                          const defChLabel = defChId
+                            ? defChHit?.label || defChHit?.name || `Channel (${defChId})`
+                            : 'No default channel set';
                           return (
                             <View
                               key={srv.id}
@@ -597,11 +638,45 @@ export function Credentials({ cfg, save, navigation }) {
                                   <Text numberOfLines={1} style={[styles.medium, { marginBottom: 2 }]}>
                                     {srv.name}
                                   </Text>
-                                  <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
-                                    {typeof cachedCount === 'number'
-                                      ? `${cachedCount} synced`
-                                      : 'Not synced'}
-                                  </Text>
+                                  {isSynced ? (
+                                    <Pressable
+                                      onPress={() =>
+                                        setChannelPickerTarget({
+                                          botId: b.id,
+                                          serverId: srv.id,
+                                          serverName: srv.name,
+                                        })
+                                      }
+                                      hitSlop={6}
+                                      style={({ pressed }) => ({
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        alignSelf: 'flex-start',
+                                        gap: 2,
+                                        paddingVertical: 2,
+                                        opacity: pressed ? 0.72 : 1,
+                                      })}
+                                    >
+                                      <Text
+                                        numberOfLines={1}
+                                        style={[
+                                          styles.smallMedium,
+                                          { color: colors.accent, flexShrink: 1 },
+                                        ]}
+                                      >
+                                        {defChLabel}
+                                      </Text>
+                                      <Feather
+                                        name="chevron-right"
+                                        size={13}
+                                        color={colors.accent}
+                                      />
+                                    </Pressable>
+                                  ) : (
+                                    <Text numberOfLines={1} style={[styles.muted, { marginBottom: 0 }]}>
+                                      Not synced
+                                    </Text>
+                                  )}
                                 </View>
 
                                 <Pressable
@@ -922,6 +997,28 @@ export function Credentials({ cfg, save, navigation }) {
         emptyText="No servers found for this bot."
         onSelect={handlePickGuildToAdd}
         onClose={() => setGuildPickerBot(null)}
+      />
+
+      <SearchablePickerModal
+        visible={!!channelPickerTarget}
+        title={
+          channelPickerTarget
+            ? `Default Channel (${channelPickerTarget.serverName})`
+            : 'Default Channel'
+        }
+        items={channelPickerData.items}
+        selectedId={channelPickerData.selectedId}
+        allowClear
+        emptyText="No synced channels found for this server."
+        onSelect={(pickedChId) => {
+          if (!channelPickerTarget) return;
+          setDefaultChannelForServer(
+            channelPickerTarget.botId,
+            channelPickerTarget.serverId,
+            pickedChId
+          );
+        }}
+        onClose={() => setChannelPickerTarget(null)}
       />
     </View>
   );

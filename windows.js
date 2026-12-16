@@ -77,7 +77,11 @@ export function getDefaultSender(cfg) {
 
 export function buildSettingsState(src) {
   const bots = getBots(src).map((b) => {
-    const srvs = Array.isArray(b.servers) ? b.servers : [];
+    const srvs = (Array.isArray(b.servers) ? b.servers : []).map((sItem) => ({
+      ...sItem,
+      defaultChannelId:
+        typeof sItem.defaultChannelId === 'string' ? sItem.defaultChannelId : '',
+    }));
     const defSrvId =
       b.defaultServerId && srvs.some((sItem) => sItem.id === b.defaultServerId)
         ? b.defaultServerId

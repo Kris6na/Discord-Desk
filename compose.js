@@ -402,6 +402,27 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }));
   }, [senderKind, activeBot, list]);
 
+  const autoAppliedChannelRef = useRef(false);
+
+  const applyServerDefaultChannel = useCallback(
+    (targetBot, targetGuildId, cachedItems) => {
+      const srvObj = (targetBot?.servers || []).find((sItem) => sItem.id === targetGuildId);
+      const defChId = srvObj?.defaultChannelId || '';
+      if (!defChId) return false;
+      const hit = (cachedItems || []).find((x) => x.id === defChId);
+      if (hit?.isThread && hit.parentId) {
+        setChannel(hit.parentId);
+        setF((old) => ({ ...old, threadId: hit.id, threadName: '' }));
+      } else {
+        setChannel(defChId);
+        setF((old) => ({ ...old, threadId: '', threadName: '' }));
+      }
+      autoAppliedChannelRef.current = true;
+      return true;
+    },
+    []
+  );
+
   useEffect(() => {
     if (!ready || editing || senderKind !== 'bot') return;
     if (servers.length === 0) {
@@ -417,11 +438,36 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
     if (!guildId) {
       setGuildId(preferredServerId);
+      applyServerDefaultChannel(activeBot, preferredServerId, list);
     } else if (!servers.some((srv) => srv.id === guildId)) {
       setGuildId(preferredServerId);
-      setChannel('');
+      if (!applyServerDefaultChannel(activeBot, preferredServerId, list)) {
+        setChannel('');
+      }
+    } else if (!channel && !autoAppliedChannelRef.current) {
+      applyServerDefaultChannel(activeBot, guildId, list);
     }
-  }, [ready, editing, senderKind, activeBot, servers, guildId, channel]);
+  }, [
+    ready,
+    editing,
+    senderKind,
+    activeBot,
+    servers,
+    guildId,
+    channel,
+    list,
+    applyServerDefaultChannel,
+  ]);
+
+  // If cache finishes loading after guildId was set and defaultChannelId is a thread, upgrade channel -> parentId + threadId
+  useEffect(() => {
+    if (!ready || editing || senderKind !== 'bot' || !guildId || !channel || f.threadId) return;
+    const hit = list.find((x) => x.id === channel);
+    if (hit?.isThread && hit.parentId) {
+      setChannel(hit.parentId);
+      setF((old) => ({ ...old, threadId: hit.id, threadName: '' }));
+    }
+  }, [ready, editing, senderKind, guildId, channel, f.threadId, list]);
 
   const activeGuildId = useMemo(() => {
     if (guildId) return guildId;
@@ -433,6 +479,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const resetSession = useCallback(
     (initialLoad) => {
       resumeRef.current = null;
+      autoAppliedChannelRef.current = !!initialLoad;
       setSavedId(initialLoad?.kind === 'saved' ? initialLoad.item.id : '');
       setMode('Normal');
       setSlideDir(0);
@@ -874,6 +921,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       const found = bots.find((b) => b.id === rawId);
       if (!found) return;
       easeLayout();
+      autoAppliedChannelRef.current = false;
       setSenderKind('bot');
       setBotId(found.id);
       setHookId('');
@@ -1677,8 +1725,10 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
-            setChannel('');
             setF((old) => ({ ...old, threadId: '', threadName: '' }));
+            if (!applyServerDefaultChannel(activeBot, id, list)) {
+              setChannel('');
+            }
           }
         }}
         onSelectChannel={(id) => {
