@@ -402,27 +402,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
     }));
   }, [senderKind, activeBot, list]);
 
-  const autoAppliedChannelRef = useRef(false);
-
-  const applyServerDefaultChannel = useCallback(
-    (targetBot, targetGuildId, cachedItems) => {
-      const srvObj = (targetBot?.servers || []).find((sItem) => sItem.id === targetGuildId);
-      const defChId = srvObj?.defaultChannelId || '';
-      if (!defChId) return false;
-      const hit = (cachedItems || []).find((x) => x.id === defChId);
-      if (hit?.isThread && hit.parentId) {
-        setChannel(hit.parentId);
-        setF((old) => ({ ...old, threadId: hit.id, threadName: '' }));
-      } else {
-        setChannel(defChId);
-        setF((old) => ({ ...old, threadId: '', threadName: '' }));
-      }
-      autoAppliedChannelRef.current = true;
-      return true;
-    },
-    []
-  );
-
   useEffect(() => {
     if (!ready || editing || senderKind !== 'bot') return;
     if (servers.length === 0) {
@@ -438,36 +417,11 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
 
     if (!guildId) {
       setGuildId(preferredServerId);
-      applyServerDefaultChannel(activeBot, preferredServerId, list);
     } else if (!servers.some((srv) => srv.id === guildId)) {
       setGuildId(preferredServerId);
-      if (!applyServerDefaultChannel(activeBot, preferredServerId, list)) {
-        setChannel('');
-      }
-    } else if (!channel && !autoAppliedChannelRef.current) {
-      applyServerDefaultChannel(activeBot, guildId, list);
+      setChannel('');
     }
-  }, [
-    ready,
-    editing,
-    senderKind,
-    activeBot,
-    servers,
-    guildId,
-    channel,
-    list,
-    applyServerDefaultChannel,
-  ]);
-
-  // If cache finishes loading after guildId was set and defaultChannelId is a thread, upgrade channel -> parentId + threadId
-  useEffect(() => {
-    if (!ready || editing || senderKind !== 'bot' || !guildId || !channel || f.threadId) return;
-    const hit = list.find((x) => x.id === channel);
-    if (hit?.isThread && hit.parentId) {
-      setChannel(hit.parentId);
-      setF((old) => ({ ...old, threadId: hit.id, threadName: '' }));
-    }
-  }, [ready, editing, senderKind, guildId, channel, f.threadId, list]);
+  }, [ready, editing, senderKind, activeBot, servers, guildId, channel]);
 
   const activeGuildId = useMemo(() => {
     if (guildId) return guildId;
@@ -479,7 +433,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const resetSession = useCallback(
     (initialLoad) => {
       resumeRef.current = null;
-      autoAppliedChannelRef.current = !!initialLoad;
       setSavedId(initialLoad?.kind === 'saved' ? initialLoad.item.id : '');
       setMode('Normal');
       setSlideDir(0);
@@ -921,7 +874,6 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       const found = bots.find((b) => b.id === rawId);
       if (!found) return;
       easeLayout();
-      autoAppliedChannelRef.current = false;
       setSenderKind('bot');
       setBotId(found.id);
       setHookId('');
@@ -1725,10 +1677,8 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
+            setChannel('');
             setF((old) => ({ ...old, threadId: '', threadName: '' }));
-            if (!applyServerDefaultChannel(activeBot, id, list)) {
-              setChannel('');
-            }
           }
         }}
         onSelectChannel={(id) => {
@@ -2041,12 +1991,7 @@ function ComposeBottomBar() {
         }}
       >
         <View style={{ flex: 1 }}>
-          <Button
-            quiet
-            title="Save"
-            disabled={!!validationErr}
-            onPress={() => openSaveModal(null)}
-          />
+          <Button quiet title="Save" onPress={() => openSaveModal(null)} />
         </View>
         <View style={{ flex: 1 }}>
           <Button
@@ -2122,6 +2067,8 @@ export function Compose({ navigation, route }) {
   const loadKey = route?.params?.loadKey ?? 'default';
 
   const [toolToast, setToolToast] = useState(null);
+  const [toolTipWidth, setToolTipWidth] = useState(0);
+  const [toolbarBoxWidth, setToolbarBoxWidth] = useState(0);
   const [toolPositions, setToolPositions] = useState({});
   const [toolbarScrollX, setToolbarScrollX] = useState(0);
   const toastTimerRef = useRef(null);
@@ -2678,7 +2625,13 @@ export function Compose({ navigation, route }) {
 
                 {/* 3. Message Card + Docked Toolbar */}
                 {type !== 'Components' ? (
-                  <View style={{ marginBottom: 12, position: 'relative', zIndex: 5 }}>
+                  <View
+                    onLayout={(e) => {
+                      const w = e.nativeEvent.layout.width;
+                      if (w > 0 && w !== toolbarBoxWidth) setToolbarBoxWidth(w);
+                    }}
+                    style={{ marginBottom: 12, position: 'relative', zIndex: 5 }}
+                  >
                     <View
                       style={{
                         backgroundColor: colors.card,
@@ -2841,14 +2794,27 @@ export function Compose({ navigation, route }) {
                     {toolToast && activeToastPos ? (
                       <View
                         pointerEvents="none"
+                        onLayout={(e) => {
+                          const w = e.nativeEvent.layout.width;
+                          if (w > 0 && w !== toolTipWidth) setToolTipWidth(w);
+                        }}
                         style={{
                           position: 'absolute',
                           bottom: '100%',
                           marginBottom: 6,
                           left: Math.max(
-                            8,
-                            activeToastPos.x + activeToastPos.width / 2 - toolbarScrollX - 44
+                            0,
+                            Math.min(
+                              Math.max(0, (toolbarBoxWidth || 320) - toolTipWidth),
+                              Math.round(
+                                activeToastPos.x +
+                                  activeToastPos.width / 2 -
+                                  toolbarScrollX -
+                                  toolTipWidth / 2
+                              )
+                            )
                           ),
+                          opacity: toolTipWidth === 0 ? 0 : 1,
                           backgroundColor: colors.toastBg,
                           borderWidth: 1,
                           borderColor: colors.accentBorder,
@@ -2858,7 +2824,7 @@ export function Compose({ navigation, route }) {
                           elevation: 8,
                         }}
                       >
-                        <Text style={[styles.smallMedium, { color: colors.text }]}>
+                        <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.text }]}>
                           {toolToast.label}
                         </Text>
                       </View>

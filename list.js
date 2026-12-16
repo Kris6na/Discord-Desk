@@ -128,6 +128,7 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
   const { colors, styles } = useTheme();
   const [open, setOpen] = useState(true);
   const [tooltip, setTooltip] = useState(null);
+  const [tipWidth, setTipWidth] = useState(0);
   const headerRowRef = useRef(null);
   const tipTimerRef = useRef(null);
   const rot = useRef(new Animated.Value(1)).current;
@@ -143,11 +144,11 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
     if (tipTimerRef.current) clearTimeout(tipTimerRef.current);
     if (headerRowRef.current?.measureInWindow) {
       headerRowRef.current.measureInWindow((hx, _hy, hWidth) => {
-        const rightOffset = Math.max(0, Math.round(hx + hWidth - (x + width)));
-        setTooltip({ label, rightOffset });
+        const btnCenter = x - hx + width / 2;
+        setTooltip({ label, btnCenter, headerWidth: hWidth });
       });
     } else {
-      setTooltip({ label, rightOffset: 0 });
+      setTooltip({ label, btnCenter: null, headerWidth: 0 });
     }
     tipTimerRef.current = setTimeout(() => {
       setTooltip(null);
@@ -200,10 +201,25 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
           {tooltip ? (
             <View
               pointerEvents="none"
+              onLayout={(e) => {
+                const w = e.nativeEvent.layout.width;
+                if (w > 0 && w !== tipWidth) setTipWidth(w);
+              }}
               style={{
                 position: 'absolute',
                 bottom: '100%',
-                right: tooltip.rightOffset,
+                ...(tooltip.btnCenter != null
+                  ? {
+                      left: Math.max(
+                        0,
+                        Math.min(
+                          Math.max(0, tooltip.headerWidth - tipWidth),
+                          Math.round(tooltip.btnCenter - tipWidth / 2)
+                        )
+                      ),
+                    }
+                  : { right: 0 }),
+                opacity: tooltip.btnCenter != null && tipWidth === 0 ? 0 : 1,
                 marginBottom: 6,
                 backgroundColor: colors.toastBg,
                 borderWidth: 1,
