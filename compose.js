@@ -1799,9 +1799,9 @@ export function Compose({ navigation, route }) {
                   members={members}
                   files={effectiveFiles}
                   sender={
-                    isWebhookSender
+                    senderDisplayName || isWebhookSender
                       ? {
-                          isWebhook: true,
+                          isWebhook: isWebhookSender,
                           name: senderDisplayName,
                           avatar: senderAvatar,
                         }

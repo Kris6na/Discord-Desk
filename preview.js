@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { View, Text, Image, Pressable } from 'react-native';
+import { View, Text, Image, Pressable, Linking } from 'react-native';
 import { Feather } from '@expo/vector-icons';
-import { useTheme, RADIUS, FONT } from './ui';
+import { useTheme, RADIUS, FONT, showToast } from './ui';
 import { formatDiscordTimestamp } from './mentions';
 
 // Discord message bubble styles (preserved as Discord visual exception)
@@ -17,6 +17,14 @@ const link = { color: '#00A8FC' };
 
 const TOKEN =
   /(`[^`]+`|\|\|.+?\|\||\*\*\*.+?\*\*\*|\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
+
+function openPreviewUrl(url) {
+  const clean = String(url || '').trim();
+  if (!/^https?:\/\/\S+$/i.test(clean)) return;
+  Linking.openURL(clean).catch(() => {
+    showToast('Cannot open link', 'Could not open this URL.', 'error');
+  });
+}
 
 function isRenderableUri(uri) {
   return (
@@ -436,7 +444,16 @@ function inline(line, ch, roles, members) {
     if (p.startsWith('__')) return wrap(2, { textDecorationLine: 'underline' });
     if (p.startsWith('~~')) return wrap(2, { textDecorationLine: 'line-through' });
     if (p[0] === '*' || p[0] === '_') return wrap(1, { fontStyle: 'italic' });
-    if (p[0] === '[') return <Text key={i} style={link}>{p.slice(1, p.indexOf(']'))}</Text>;
+    if (p[0] === '[') {
+      const splitIdx = p.indexOf('](');
+      const label = splitIdx > 1 ? p.slice(1, splitIdx) : p.slice(1, p.indexOf(']'));
+      const url = splitIdx > 1 ? p.slice(splitIdx + 2, -1) : '';
+      return (
+        <Text key={i} style={link} onPress={url ? () => openPreviewUrl(url) : undefined}>
+          {label}
+        </Text>
+      );
+    }
     if ((m = p.match(/^<(a?):\w+:(\d+)>$/))) {
       return (
         <Image
@@ -469,7 +486,11 @@ function inline(line, ch, roles, members) {
       return <Text key={i} style={pill}>{mem ? `@${mem.name}` : '@user'}</Text>;
     }
     if (p[0] === '@') return <Text key={i} style={pill}>{p}</Text>;
-    return <Text key={i} style={link}>{p}</Text>;
+    return (
+      <Text key={i} style={link} onPress={() => openPreviewUrl(p)}>
+        {p}
+      </Text>
+    );
   });
 }
 
@@ -550,30 +571,72 @@ const Row = ({ children }) => (
 
 const bold = [white, { fontFamily: FONT.medium, fontWeight: '700' }];
 
-const Btn = ({ b }) => (
-  <Text style={[white, { backgroundColor: '#4E5058', borderRadius: 8, padding: 10 }]}>
-    {b.emoji && !b.emoji.id ? b.emoji.name + ' ' : ''}
-    {b.emoji?.id ? (
-      <Image
-        source={{
-          uri: `https://cdn.discordapp.com/emojis/${b.emoji.id}.${
-            b.emoji.animated ? 'gif' : 'png'
-          }`,
+const Btn = ({ b }) => {
+  const hasUrl = Boolean(b?.url && /^https?:\/\/\S+$/i.test(String(b.url).trim()));
+  const content = (
+    <Text style={[white, { backgroundColor: '#4E5058', borderRadius: 8, padding: 10 }]}>
+      {b.emoji && !b.emoji.id ? b.emoji.name + ' ' : ''}
+      {b.emoji?.id ? (
+        <Image
+          source={{
+            uri: `https://cdn.discordapp.com/emojis/${b.emoji.id}.${
+              b.emoji.animated ? 'gif' : 'png'
+            }`,
+          }}
+          style={{ width: 18, height: 18 }}
+        />
+      ) : null}
+      {b.emoji?.id ? ' ' : ''}
+      {b.label} ↗
+    </Text>
+  );
+  if (!hasUrl) return content;
+  return (
+    <Pressable
+      onPress={() => openPreviewUrl(b.url)}
+      style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+    >
+      {content}
+    </Pressable>
+  );
+};
+
+function ReplyBanner({ messageRef }) {
+  const msgId = String(messageRef?.message_id || '').trim();
+  if (!msgId) return null;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        marginBottom: 6,
+        paddingLeft: 12,
+      }}
+    >
+      <Feather name="corner-up-left" size={13} color="#949BA4" />
+      <Text
+        numberOfLines={1}
+        style={{
+          fontFamily: FONT.regular,
+          fontSize: 12,
+          color: '#949BA4',
+          flex: 1,
         }}
-        style={{ width: 18, height: 18 }}
-      />
-    ) : null}
-    {b.emoji?.id ? ' ' : ''}
-    {b.label} ↗
-  </Text>
-);
+      >
+        Replying to message #{msgId.slice(-6)}
+      </Text>
+    </View>
+  );
+}
 
 function SenderHeader({ sender }) {
   if (!sender?.name && !sender?.isWebhook) return null;
-  const displayName = (sender.name || 'Webhook').trim();
+  const displayName = (sender.name || (sender.isWebhook ? 'Webhook' : 'Bot')).trim();
   const avatarUrl = (sender.avatar || '').trim();
   const validAvatar = /^https?:\/\/\S+$/.test(avatarUrl);
   const nowStr = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const fallbackInitial = (displayName[0] || (sender.isWebhook ? 'W' : 'B')).toUpperCase();
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
@@ -593,7 +656,7 @@ function SenderHeader({ sender }) {
           <Text
             style={{ fontFamily: FONT.medium, color: '#FFFFFF', fontWeight: '700', fontSize: 16 }}
           >
-            {(displayName[0] || 'W').toUpperCase()}
+            {fallbackInitial}
           </Text>
         </View>
       )}
@@ -811,6 +874,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
 
   return (
     <View style={{ backgroundColor: '#313338', borderRadius: RADIUS.field, padding: 12 }}>
+      {showHeader && <ReplyBanner messageRef={message.message_reference} />}
       {showHeader && <SenderHeader sender={sender} />}
       {message.content ? <View style={{ marginBottom: 8 }}>{md(message.content)}</View> : null}
       {!message.components ? (
@@ -827,10 +891,22 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
               {e.author && (
                 <Row>
                   <Icon url={e.author.icon_url} />
-                  <Text style={bold}>{e.author.name}</Text>
+                  <Text
+                    style={bold}
+                    onPress={e.author.url ? () => openPreviewUrl(e.author.url) : undefined}
+                  >
+                    {e.author.name}
+                  </Text>
                 </Row>
               )}
-              {e.title && <Text style={[bold, e.url && link]}>{e.title}</Text>}
+              {e.title && (
+                <Text
+                  style={[bold, e.url && link]}
+                  onPress={e.url ? () => openPreviewUrl(e.url) : undefined}
+                >
+                  {e.title}
+                </Text>
+              )}
               {e.description && <View>{md(e.description)}</View>}
             </View>
             {e.thumbnail && <Picture url={e.thumbnail.url} style={{ width: 70, height: 70 }} />}
