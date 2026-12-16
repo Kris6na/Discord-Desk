@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { View, Text, Switch, TextInput, Pressable, ScrollView, Dimensions } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   Field,
   Button,
@@ -22,7 +22,7 @@ import {
 } from './ui';
 import { SuggestTextInput } from './suggestions';
 import List from './list';
-import ColorField from './color';
+import { ColorPickerModal, validHex } from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
@@ -102,7 +102,73 @@ const ToggleRow = ({ label, value, onValueChange }) => {
   );
 };
 
-const long = { multiline: true, autoCapitalize: 'sentences' };
+function HeaderColorButton({ color, onPress }) {
+  const { colors } = useTheme();
+  const hasColor = validHex(color);
+  return (
+    <Pressable
+      accessibilityLabel="Choose accent color"
+      onPress={onPress}
+      style={{
+        padding: 6,
+        borderRadius: 8,
+        position: 'relative',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <MaterialCommunityIcons
+        name="palette-outline"
+        size={17}
+        color={hasColor ? colors.accent : colors.text}
+      />
+      {hasColor ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 4,
+            right: 4,
+            width: 7,
+            height: 7,
+            borderRadius: 3.5,
+            backgroundColor: '#' + color,
+            borderWidth: 1,
+            borderColor: colors.card,
+          }}
+        />
+      ) : null}
+    </Pressable>
+  );
+}
+
+function HeaderSpoilerButton({ spoiler, onPress }) {
+  const { colors } = useTheme();
+  const active = !!spoiler;
+  return (
+    <Pressable
+      accessibilityLabel={active ? 'Disable spoiler' : 'Mark as spoiler'}
+      onPress={onPress}
+      style={{
+        padding: 6,
+        borderRadius: 8,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Feather
+        name={active ? 'eye-off' : 'eye'}
+        size={15}
+        color={active ? colors.accent : colors.text}
+      />
+    </Pressable>
+  );
+}
+
+const long = {
+  multiline: true,
+  autoCapitalize: 'sentences',
+  style: { minHeight: BTN_HEIGHT, paddingVertical: 10 },
+};
 
 function parseButtonRows(raw, max) {
   const lines = String(raw || '')
@@ -593,7 +659,9 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
             placeholder="URL or attachment://"
             style={[
               { marginBottom: 0 },
-              !multiline && { height: BTN_MEDIUM, paddingVertical: 0 },
+              multiline
+                ? { minHeight: BTN_HEIGHT, paddingVertical: 10 }
+                : { height: BTN_MEDIUM, paddingVertical: 0 },
             ]}
           />
         </View>
@@ -671,107 +739,125 @@ function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAtta
 
 export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
   const imageFiles = files.filter((f) => f.isImage);
+  const [colorModalId, setColorModalId] = useState(null);
+  const activeEmbed = (embeds || []).find((e) => e.id === colorModalId) || null;
+
   return (
-    <List
-      items={embeds}
-      onChange={onChange}
-      name="Embed"
-      max={autoSplit ? 25 : 10}
-      adds={[['Embed', {}]]}
-      render={(e, set) => {
-        const f = input(e, set);
-        const fieldList = e.fields || [];
-        return (
-          <View>
-            <Section title="Author">
-              {f('author', 'Name', { maxLength: 256, suggest: true })}
-              {f('authorUrl', 'Link')}
-              <ImageUrlField
-                label="Icon URL"
-                value={e.authorIcon || ''}
-                onChangeText={(v) => set('authorIcon', v)}
-                imageFiles={imageFiles}
-                onPickAttachment={(ref) => set('authorIcon', ref)}
-              />
-            </Section>
-            <Section title="Body" start>
-              {f('title', 'Title', { maxLength: 256, suggest: true })}
-              {f('body', 'Description', {
-                ...long,
-                suggestTime: true,
-                charLimit: 4096,
-                style: { minHeight: 80 },
-                ...(autoSplit ? {} : { maxLength: 4096 }),
-              })}
-              {f('url', 'Title Link')}
-              <ColorField value={e.color} onChange={(v) => set('color', v)} />
-            </Section>
-            <Section title="Fields">
-              <List
-                items={fieldList}
-                onChange={(v) => set('fields', v)}
-                name="Field"
-                max={25}
-                adds={[['Field', {}]]}
-                addButtonLabel="Add new field"
-                addButtonIcon={null}
-                render={(x, put) => (
-                  <View>
-                    {input(x, put)('name', 'Name', { maxLength: 256, suggest: true })}
-                    {input(x, put)('value', 'Value', {
-                      ...long,
-                      suggestTime: true,
-                      maxLength: 1024,
-                      style: { minHeight: 80 },
-                    })}
-                    <ToggleRow
-                      label="Inline"
-                      value={x.inline}
-                      onValueChange={(v) => put('inline', v)}
-                    />
-                  </View>
-                )}
-              />
-            </Section>
-            <Section title="Images">
-              <ImageUrlField
-                label="Image URLs"
-                value={e.images || ''}
-                onChangeText={(v) => set('images', v)}
-                multiline
-                imageFiles={imageFiles}
-                onPickAttachment={(ref) =>
-                  set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)
-                }
-              />
-              <ImageUrlField
-                label="Thumbnail URL"
-                value={e.thumb || ''}
-                onChangeText={(v) => set('thumb', v)}
-                imageFiles={imageFiles}
-                onPickAttachment={(ref) => set('thumb', ref)}
-              />
-            </Section>
-            <Section title="Footer">
-              {f('footer', 'Footer text', {
-                ...long,
-                maxLength: 2048,
-                suggest: true,
-                style: { minHeight: 80 },
-              })}
-              <ImageUrlField
-                label="Footer Icon URL"
-                value={e.footerIcon || ''}
-                onChangeText={(v) => set('footerIcon', v)}
-                imageFiles={imageFiles}
-                onPickAttachment={(ref) => set('footerIcon', ref)}
-              />
-              {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
-            </Section>
-          </View>
-        );
-      }}
-    />
+    <View>
+      <List
+        items={embeds}
+        onChange={onChange}
+        name="Embed"
+        max={autoSplit ? 25 : 10}
+        adds={[['Embed', {}]]}
+        renderHeaderActions={(e) => (
+          <HeaderColorButton color={e.color} onPress={() => setColorModalId(e.id)} />
+        )}
+        render={(e, set) => {
+          const f = input(e, set);
+          const fieldList = e.fields || [];
+          return (
+            <View>
+              <Section title="Author">
+                {f('author', 'Name', { maxLength: 256, suggest: true })}
+                {f('authorUrl', 'Link')}
+                <ImageUrlField
+                  label="Icon URL"
+                  value={e.authorIcon || ''}
+                  onChangeText={(v) => set('authorIcon', v)}
+                  imageFiles={imageFiles}
+                  onPickAttachment={(ref) => set('authorIcon', ref)}
+                />
+              </Section>
+              <Section title="Body" start>
+                {f('title', 'Title', { maxLength: 256, suggest: true })}
+                {f('body', 'Description', {
+                  ...long,
+                  suggestTime: true,
+                  charLimit: 4096,
+                  ...(autoSplit ? {} : { maxLength: 4096 }),
+                })}
+                {f('url', 'Title Link')}
+              </Section>
+              <Section title="Fields">
+                <List
+                  items={fieldList}
+                  onChange={(v) => set('fields', v)}
+                  name="Field"
+                  max={25}
+                  adds={[['Field', {}]]}
+                  addButtonLabel="Add new field"
+                  addButtonIcon={null}
+                  render={(x, put) => (
+                    <View>
+                      {input(x, put)('name', 'Name', { maxLength: 256, suggest: true })}
+                      {input(x, put)('value', 'Value', {
+                        ...long,
+                        suggestTime: true,
+                        maxLength: 1024,
+                      })}
+                      <ToggleRow
+                        label="Inline"
+                        value={x.inline}
+                        onValueChange={(v) => put('inline', v)}
+                      />
+                    </View>
+                  )}
+                />
+              </Section>
+              <Section title="Images">
+                <ImageUrlField
+                  label="Image URLs"
+                  value={e.images || ''}
+                  onChangeText={(v) => set('images', v)}
+                  multiline
+                  imageFiles={imageFiles}
+                  onPickAttachment={(ref) =>
+                    set('images', e.images ? `${e.images.trim()}\n${ref}` : ref)
+                  }
+                />
+                <ImageUrlField
+                  label="Thumbnail URL"
+                  value={e.thumb || ''}
+                  onChangeText={(v) => set('thumb', v)}
+                  imageFiles={imageFiles}
+                  onPickAttachment={(ref) => set('thumb', ref)}
+                />
+              </Section>
+              <Section title="Footer">
+                {f('footer', 'Footer text', {
+                  ...long,
+                  maxLength: 2048,
+                  suggest: true,
+                })}
+                <ImageUrlField
+                  label="Footer Icon URL"
+                  value={e.footerIcon || ''}
+                  onChangeText={(v) => set('footerIcon', v)}
+                  imageFiles={imageFiles}
+                  onPickAttachment={(ref) => set('footerIcon', ref)}
+                />
+                {f('time', 'Timestamp', { placeholder: 'YYYY-MM-DD hh:mm, or now' })}
+              </Section>
+            </View>
+          );
+        }}
+      />
+
+      <ColorPickerModal
+        visible={!!activeEmbed}
+        value={activeEmbed?.color || ''}
+        onSelect={(hex) => {
+          if (!activeEmbed) return;
+          onChange(
+            (embeds || []).map((item) =>
+              item.id === activeEmbed.id ? { ...item, color: hex } : item
+            )
+          );
+        }}
+        onClose={() => setColorModalId(null)}
+      />
+    </View>
   );
 };
 
@@ -816,29 +902,36 @@ const sides = [
 export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true }) => {
   const { colors, styles } = useTheme();
   const imageFiles = files.filter((f) => f.isImage);
+  const [colorModalId, setColorModalId] = useState(null);
+  const activeContainer = (blocks || []).find((b) => b.id === colorModalId) || null;
+
   return (
-    <List
-      items={blocks}
-      onChange={onChange}
-      name="Block"
-      max={autoSplit ? 80 : 40}
-      adds={nested ? inner : outer}
-      addMenuTitle={nested ? 'Add Inside Container' : 'Add Component Block'}
-      addButtonLabel={nested ? 'Add Inner Block' : 'Add Block'}
-      render={(x, put) => {
-        const f = input(x, put);
-        if (x.kind === 'Container') {
-          return (
-            <View>
-              <ColorField value={x.color} onChange={(v) => put('color', v)} />
-              <ToggleRow
-                label="Spoiler"
-                value={x.spoiler}
-                onValueChange={(v) => put('spoiler', v)}
+    <View>
+      <List
+        items={blocks}
+        onChange={onChange}
+        name="Block"
+        max={autoSplit ? 80 : 40}
+        adds={nested ? inner : outer}
+        addMenuTitle={nested ? 'Add Inside Container' : 'Add Component Block'}
+        addButtonLabel={nested ? 'Add Inner Block' : 'Add Block'}
+        renderHeaderActions={(x, put) =>
+          x.kind === 'Container' ? (
+            <>
+              <HeaderColorButton color={x.color} onPress={() => setColorModalId(x.id)} />
+              <HeaderSpoilerButton
+                spoiler={x.spoiler}
+                onPress={() => put('spoiler', !x.spoiler)}
               />
+            </>
+          ) : null
+        }
+        render={(x, put) => {
+          const f = input(x, put);
+          if (x.kind === 'Container') {
+            return (
               <View
                 style={{
-                  marginTop: 4,
                   paddingLeft: 10,
                   borderLeftWidth: 2,
                   borderLeftColor: x.color ? '#' + x.color : colors.border,
@@ -855,83 +948,96 @@ export const Blocks = ({ blocks, onChange, nested, files = [], autoSplit = true 
                   onChange={(v) => put('blocks', v)}
                 />
               </View>
-            </View>
-          );
-        }
-        if (x.kind === 'Gallery') {
-          return (
-            <GalleryEditor
-              value={x.images || ''}
-              onChange={(v) => put('images', v)}
-              imageFiles={imageFiles}
-              max={10}
-            />
-          );
-        }
-        if (x.kind === 'Buttons') {
-          return (
-            <LinkButtonsEditor
-              label="Buttons"
-              value={x.buttons || ''}
-              onChange={(v) => put('buttons', v)}
-              max={5}
-            />
-          );
-        }
-        if (x.kind === 'Separator') {
-          return (
-            <View>
-              <ToggleRow
-                label="Show divider line"
-                value={x.line}
-                onValueChange={(v) => put('line', v)}
-              />
-              <ToggleRow
-                label="Large spacing"
-                value={x.large}
-                onValueChange={(v) => put('large', v)}
-              />
-            </View>
-          );
-        }
-        return (
-          <View>
-            {f('text', 'Content', {
-              ...long,
-              suggestTime: true,
-              charLimit: 4000,
-              style: { minHeight: 80 },
-              ...(autoSplit ? {} : { maxLength: 4000 }),
-            })}
-            <Text style={styles.muted}>Side Accessory</Text>
-            <SegmentedTabs
-              options={sides}
-              value={x.side || ''}
-              onChange={(v) => put('side', v)}
-              height={36}
-              fontSize={SIZE.small}
-              style={{ marginBottom: 10 }}
-            />
-            {x.side === 'thumb' && (
-              <ImageUrlField
-                label="Thumbnail URL"
-                value={x.thumb || ''}
-                onChangeText={(v) => put('thumb', v)}
+            );
+          }
+          if (x.kind === 'Gallery') {
+            return (
+              <GalleryEditor
+                value={x.images || ''}
+                onChange={(v) => put('images', v)}
                 imageFiles={imageFiles}
-                onPickAttachment={(ref) => put('thumb', ref)}
+                max={10}
               />
-            )}
-            {x.side === 'button' && (
+            );
+          }
+          if (x.kind === 'Buttons') {
+            return (
               <LinkButtonsEditor
-                label="Button"
+                label="Buttons"
                 value={x.buttons || ''}
                 onChange={(v) => put('buttons', v)}
-                max={1}
+                max={5}
               />
-            )}
-          </View>
-        );
-      }}
-    />
+            );
+          }
+          if (x.kind === 'Separator') {
+            return (
+              <View>
+                <ToggleRow
+                  label="Show divider line"
+                  value={x.line}
+                  onValueChange={(v) => put('line', v)}
+                />
+                <ToggleRow
+                  label="Large spacing"
+                  value={x.large}
+                  onValueChange={(v) => put('large', v)}
+                />
+              </View>
+            );
+          }
+          return (
+            <View>
+              {f('text', 'Content', {
+                ...long,
+                suggestTime: true,
+                charLimit: 4000,
+                ...(autoSplit ? {} : { maxLength: 4000 }),
+              })}
+              <Text style={styles.muted}>Side Accessory</Text>
+              <SegmentedTabs
+                options={sides}
+                value={x.side || ''}
+                onChange={(v) => put('side', v)}
+                height={36}
+                fontSize={SIZE.small}
+                style={{ marginBottom: 10 }}
+              />
+              {x.side === 'thumb' && (
+                <ImageUrlField
+                  label="Thumbnail URL"
+                  value={x.thumb || ''}
+                  onChangeText={(v) => put('thumb', v)}
+                  imageFiles={imageFiles}
+                  onPickAttachment={(ref) => put('thumb', ref)}
+                />
+              )}
+              {x.side === 'button' && (
+                <LinkButtonsEditor
+                  label="Button"
+                  value={x.buttons || ''}
+                  onChange={(v) => put('buttons', v)}
+                  max={1}
+                />
+              )}
+            </View>
+          );
+        }}
+      />
+
+      <ColorPickerModal
+        visible={!!activeContainer}
+        value={activeContainer?.color || ''}
+        onSelect={(hex) => {
+          if (!activeContainer) return;
+          onChange(
+            (blocks || []).map((item) =>
+              item.id === activeContainer.id ? { ...item, color: hex } : item
+            )
+          );
+        }}
+        onClose={() => setColorModalId(null)}
+      />
+    </View>
   );
 };

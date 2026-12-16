@@ -34,7 +34,7 @@ const KIND_ICONS = {
   Field: 'list',
 };
 
-function Card({ item, title, iconName, actions, children }) {
+function Card({ item, title, iconName, extraActions, actions, children }) {
   const { colors, styles } = useTheme();
   const [open, setOpen] = useState(true);
   const rot = useRef(new Animated.Value(1)).current;
@@ -107,6 +107,7 @@ function Card({ item, title, iconName, actions, children }) {
         </Pressable>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+          {extraActions}
           {actions.map(([actIcon, label, go, off]) => (
             <Pressable
               key={label}
@@ -141,6 +142,7 @@ export default function List({
   adds,
   max,
   render,
+  renderHeaderActions,
   addMenuTitle,
   addButtonLabel,
   addButtonIcon = 'plus',
@@ -178,12 +180,15 @@ export default function List({
         const hint = item.title || item.name || item.text;
         const kindLabel = item.kind || name;
         const iconName = KIND_ICONS[item.kind] || KIND_ICONS[name] || null;
+        const put = (k, v) =>
+          onChange(items.map((x, n) => (n === i ? { ...x, [k]: v } : x)));
         return (
           <Card
             key={item.id}
             item={item}
             iconName={iconName}
             title={`${kindLabel} ${i + 1}${hint ? ' — ' + hint : ''}`}
+            extraActions={renderHeaderActions ? renderHeaderActions(item, put) : null}
             actions={[
               ['arrow-up', 'Move up', () => move(i, i - 1), !i],
               ['arrow-down', 'Move down', () => move(i, i + 1), i === items.length - 1],
@@ -191,9 +196,7 @@ export default function List({
               ['trash-2', 'Delete', () => remove(i), false],
             ]}
           >
-            {render(item, (k, v) =>
-              onChange(items.map((x, n) => (n === i ? { ...x, [k]: v } : x)))
-            )}
+            {render(item, put)}
           </Card>
         );
       })}

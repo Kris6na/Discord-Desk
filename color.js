@@ -9,7 +9,7 @@ import {
   Animated,
   Dimensions,
 } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
   Button,
   CenterModal,
@@ -25,7 +25,7 @@ import {
   motionDuration,
 } from './ui';
 
-const validHex = (v) => /^[0-9a-f]{6}$/i.test(v || '');
+export const validHex = (v) => /^[0-9a-f]{6}$/i.test(v || '');
 
 function hslToHex(h, sat, l) {
   const sNorm = sat / 100;
@@ -244,24 +244,23 @@ function GradientSlider({ label, valueLabel, value, min, max, stops, onChange })
 
 const HUE_STOPS = Array.from({ length: 36 }, (_, i) => '#' + hslToHex(i * 10, 90, 52));
 
-export default function ColorField({ value, onChange }) {
+export function ColorPickerModal({ visible, value, onSelect, onClose }) {
   const { colors, styles } = useTheme();
-  const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('Presets');
   const [draft, setDraft] = useState('');
   const [hsl, setHsl] = useState(() => hexToHsl(value));
 
-  const show = () => {
+  useEffect(() => {
+    if (!visible) return;
     const clean = (value || '').replace('#', '').toUpperCase();
     setDraft(clean);
     setHsl(hexToHsl(clean));
     setTab('Presets');
-    setOpen(true);
-  };
+  }, [visible, value]);
 
   const done = (v) => {
-    onChange(v);
-    setOpen(false);
+    onSelect(v);
+    onClose();
   };
 
   const selectHex = (hex) => {
@@ -290,6 +289,200 @@ export default function ColorField({ value, onChange }) {
   const hasValid = validHex(draft);
   const previewHex = hasValid ? '#' + draft : colors.border;
 
+  return (
+    <CenterModal visible={visible} onClose={onClose} padding={16}>
+      <View
+        style={{
+          backgroundColor: colors.card,
+          borderRadius: RADIUS.card,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 16,
+          maxHeight: Math.round(Dimensions.get('window').height * 0.86),
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: 12,
+          }}
+        >
+          <Text style={styles.title}>Choose Color</Text>
+          <Pressable onPress={onClose} style={{ padding: 4 }}>
+            <Feather name="x" size={20} color={colors.muted} />
+          </Pressable>
+        </View>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            backgroundColor: colors.cardAlt,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderLeftWidth: 5,
+            borderLeftColor: previewHex,
+            borderRadius: RADIUS.field,
+            padding: 10,
+            marginBottom: 14,
+          }}
+        >
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 8,
+              backgroundColor: hasValid ? '#' + draft : 'transparent',
+              borderWidth: 1,
+              borderColor: colors.border,
+            }}
+          />
+          <View
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: draft && !hasValid ? colors.dangerBorder : colors.inputBorder,
+              borderRadius: RADIUS.field,
+              paddingHorizontal: 10,
+              height: BTN_SMALL,
+            }}
+          >
+            <Text style={[styles.text, { color: colors.muted, marginRight: 2 }]}>#</Text>
+            <TextInput
+              value={draft}
+              onChangeText={(v) => selectHex(v.replace(/[^0-9a-f]/gi, '').slice(0, 6))}
+              placeholder="4FB6A8"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={6}
+              style={{
+                flex: 1,
+                fontFamily: FONT.regular,
+                fontSize: SIZE.body,
+                color: colors.text,
+                paddingVertical: 0,
+              }}
+            />
+          </View>
+          <Pressable
+            onPress={() => done('')}
+            style={{
+              height: BTN_SMALL,
+              paddingHorizontal: 12,
+              borderRadius: RADIUS.pill,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <Feather name="x-circle" size={14} color={colors.muted} />
+            <Text style={[styles.smallMedium, { color: colors.text }]}>Clear</Text>
+          </Pressable>
+        </View>
+
+        <SegmentedTabs
+          options={['Presets', 'Custom']}
+          value={tab}
+          onChange={setTab}
+          height={36}
+          fontSize={SIZE.body}
+          style={{ marginBottom: 14 }}
+        />
+
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          style={{ maxHeight: 280 }}
+        >
+          <SlideView transitionKey={tab} direction={0} duration={MOTION.open}>
+            {tab === 'Presets' ? (
+              <View>
+                {PRESET_GROUPS.map((group) => (
+                  <View key={group.label} style={{ marginBottom: 14 }}>
+                    <Text style={[styles.muted, { marginBottom: 8 }]}>{group.label}</Text>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                      }}
+                    >
+                      {group.colors.map((hex) => (
+                        <ColorSwatch
+                          key={hex}
+                          hex={hex}
+                          selected={draft === hex}
+                          onPress={() => selectHex(hex)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={{ paddingTop: 4 }}>
+                <GradientSlider
+                  label="Hue"
+                  valueLabel={`${hsl.h}°`}
+                  value={hsl.h}
+                  min={0}
+                  max={360}
+                  stops={HUE_STOPS}
+                  onChange={(h) => updateHsl({ h })}
+                />
+                <GradientSlider
+                  label="Saturation"
+                  valueLabel={`${hsl.s}%`}
+                  value={hsl.s}
+                  min={0}
+                  max={100}
+                  stops={satStops}
+                  onChange={(sat) => updateHsl({ s: sat })}
+                />
+                <GradientSlider
+                  label="Lightness"
+                  valueLabel={`${hsl.l}%`}
+                  value={hsl.l}
+                  min={0}
+                  max={100}
+                  stops={lightStops}
+                  onChange={(l) => updateHsl({ l })}
+                />
+              </View>
+            )}
+          </SlideView>
+        </ScrollView>
+
+        <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+          <View style={{ flex: 1 }}>
+            <Button quiet title="Cancel" onPress={onClose} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Button
+              title="Apply Color"
+              disabled={!hasValid}
+              onPress={() => done(draft)}
+            />
+          </View>
+        </View>
+      </View>
+    </CenterModal>
+  );
+}
+
+export default function ColorField({ value, onChange }) {
+  const { colors, styles } = useTheme();
+  const [open, setOpen] = useState(false);
   const hasColor = validHex(value);
 
   return (
@@ -297,7 +490,7 @@ export default function ColorField({ value, onChange }) {
       <Text style={styles.muted}>Color</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Pressable
-          onPress={show}
+          onPress={() => setOpen(true)}
           style={[
             styles.input,
             {
@@ -328,7 +521,7 @@ export default function ColorField({ value, onChange }) {
 
         <Pressable
           accessibilityLabel="Open color picker"
-          onPress={show}
+          onPress={() => setOpen(true)}
           style={({ pressed }) => ({
             width: BTN_HEIGHT,
             height: BTN_HEIGHT,
@@ -340,201 +533,35 @@ export default function ColorField({ value, onChange }) {
             justifyContent: 'center',
           })}
         >
-          <Feather
-            name="droplet"
-            size={16}
+          <MaterialCommunityIcons
+            name="palette-outline"
+            size={19}
             color={hasColor ? colors.accent : colors.muted}
           />
+          {hasColor ? (
+            <View
+              style={{
+                position: 'absolute',
+                top: 6,
+                right: 6,
+                width: 8,
+                height: 8,
+                borderRadius: 4,
+                backgroundColor: '#' + value,
+                borderWidth: 1,
+                borderColor: colors.card,
+              }}
+            />
+          ) : null}
         </Pressable>
       </View>
 
-      <CenterModal visible={open} onClose={() => setOpen(false)} padding={16}>
-        <View
-          style={{
-            backgroundColor: colors.card,
-            borderRadius: RADIUS.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: 16,
-            maxHeight: Math.round(Dimensions.get('window').height * 0.86),
-          }}
-        >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 12,
-            }}
-          >
-            <Text style={styles.title}>Choose Color</Text>
-            <Pressable onPress={() => setOpen(false)} style={{ padding: 4 }}>
-              <Feather name="x" size={20} color={colors.muted} />
-            </Pressable>
-          </View>
-
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              backgroundColor: colors.cardAlt,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderLeftWidth: 5,
-              borderLeftColor: previewHex,
-              borderRadius: RADIUS.field,
-              padding: 10,
-              marginBottom: 14,
-            }}
-          >
-            <View
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 8,
-                backgroundColor: hasValid ? '#' + draft : 'transparent',
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            />
-            <View
-              style={{
-                flex: 1,
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: colors.card,
-                borderWidth: 1,
-                borderColor: draft && !hasValid ? colors.dangerBorder : colors.inputBorder,
-                borderRadius: RADIUS.field,
-                paddingHorizontal: 10,
-                height: BTN_SMALL,
-              }}
-            >
-              <Text style={[styles.text, { color: colors.muted, marginRight: 2 }]}>#</Text>
-              <TextInput
-                value={draft}
-                onChangeText={(v) => selectHex(v.replace(/[^0-9a-f]/gi, '').slice(0, 6))}
-                placeholder="4FB6A8"
-                placeholderTextColor={colors.muted}
-                autoCapitalize="characters"
-                autoCorrect={false}
-                maxLength={6}
-                style={{
-                  flex: 1,
-                  fontFamily: FONT.regular,
-                  fontSize: SIZE.body,
-                  color: colors.text,
-                  paddingVertical: 0,
-                }}
-              />
-            </View>
-            <Pressable
-              onPress={() => done('')}
-              style={{
-                height: BTN_SMALL,
-                paddingHorizontal: 12,
-                borderRadius: RADIUS.pill,
-                backgroundColor: colors.card,
-                borderWidth: 1,
-                borderColor: colors.border,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <Feather name="x-circle" size={14} color={colors.muted} />
-              <Text style={[styles.smallMedium, { color: colors.text }]}>Clear</Text>
-            </Pressable>
-          </View>
-
-          <SegmentedTabs
-            options={['Presets', 'Custom']}
-            value={tab}
-            onChange={setTab}
-            height={36}
-            fontSize={SIZE.body}
-            style={{ marginBottom: 14 }}
-          />
-
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            style={{ maxHeight: 280 }}
-          >
-            <SlideView transitionKey={tab} direction={0} duration={MOTION.open}>
-              {tab === 'Presets' ? (
-                <View>
-                  {PRESET_GROUPS.map((group) => (
-                    <View key={group.label} style={{ marginBottom: 14 }}>
-                      <Text style={[styles.muted, { marginBottom: 8 }]}>{group.label}</Text>
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          justifyContent: 'space-between',
-                          gap: 6,
-                        }}
-                      >
-                        {group.colors.map((hex) => (
-                          <ColorSwatch
-                            key={hex}
-                            hex={hex}
-                            selected={draft === hex}
-                            onPress={() => selectHex(hex)}
-                          />
-                        ))}
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ) : (
-                <View style={{ paddingTop: 4 }}>
-                  <GradientSlider
-                    label="Hue"
-                    valueLabel={`${hsl.h}°`}
-                    value={hsl.h}
-                    min={0}
-                    max={360}
-                    stops={HUE_STOPS}
-                    onChange={(h) => updateHsl({ h })}
-                  />
-                  <GradientSlider
-                    label="Saturation"
-                    valueLabel={`${hsl.s}%`}
-                    value={hsl.s}
-                    min={0}
-                    max={100}
-                    stops={satStops}
-                    onChange={(sat) => updateHsl({ s: sat })}
-                  />
-                  <GradientSlider
-                    label="Lightness"
-                    valueLabel={`${hsl.l}%`}
-                    value={hsl.l}
-                    min={0}
-                    max={100}
-                    stops={lightStops}
-                    onChange={(l) => updateHsl({ l })}
-                  />
-                </View>
-              )}
-            </SlideView>
-          </ScrollView>
-
-          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-            <View style={{ flex: 1 }}>
-              <Button quiet title="Cancel" onPress={() => setOpen(false)} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button
-                title="Apply Color"
-                disabled={!hasValid}
-                onPress={() => done(draft)}
-              />
-            </View>
-          </View>
-        </View>
-      </CenterModal>
+      <ColorPickerModal
+        visible={open}
+        value={value}
+        onSelect={onChange}
+        onClose={() => setOpen(false)}
+      />
     </View>
   );
 }
