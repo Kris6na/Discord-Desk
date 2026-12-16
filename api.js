@@ -23,33 +23,115 @@ export {
   checkParts,
 } from './messageBuilder';
 
-async function call(url, opts) {
+function extractDiscordErrorDetail(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  if (Array.isArray(obj._errors) && obj._errors.length) {
+    const first = obj._errors[0];
+    if (first?.message) return String(first.message);
+  }
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === 'object') {
+      const found = extractDiscordErrorDetail(val);
+      if (found) return found;
+    }
+  }
+  return '';
+}
+
+function sendWithProgress(url, opts, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(opts.method || 'GET', url);
+    const headers = opts.headers || {};
+    Object.entries(headers).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) {
+        xhr.setRequestHeader(k, String(v));
+      }
+    });
+    if (xhr.upload && typeof onProgress === 'function') {
+      let lastPct = -1;
+      xhr.upload.onprogress = (e) => {
+        if (e && e.lengthComputable && e.total > 0) {
+          const pct = Math.max(0, Math.min(100, Math.round((e.loaded / e.total) * 100)));
+          if (pct !== lastPct) {
+            lastPct = pct;
+            onProgress({ loaded: e.loaded, total: e.total, percent: pct });
+          }
+        }
+      };
+    }
+    xhr.onload = () => {
+      const status = xhr.status || 0;
+      resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        text: xhr.responseText || '',
+        retryAfter: xhr.getResponseHeader('retry-after'),
+      });
+    };
+    xhr.onerror = () => reject(new Error('Network error'));
+    xhr.ontimeout = () => reject(new Error('Network timeout'));
+    xhr.onabort = () => reject(new Error('Request aborted'));
+    xhr.send(opts.body);
+  });
+}
+
+async function call(url, opts, { onProgress, onRetry } = {}) {
+  const useXhr =
+    typeof onProgress === 'function' &&
+    typeof XMLHttpRequest !== 'undefined' &&
+    typeof FormData !== 'undefined' &&
+    opts.body instanceof FormData;
+
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    let res;
+    let status;
+    let ok;
+    let text;
+    let retryHeader;
     try {
-      res = await fetch(url, opts);
+      if (useXhr) {
+        const res = await sendWithProgress(url, opts, onProgress);
+        status = res.status;
+        ok = res.ok;
+        text = res.text;
+        retryHeader = res.retryAfter;
+      } else {
+        const res = await fetch(url, opts);
+        status = res.status;
+        ok = res.ok;
+        text = await res.text();
+        retryHeader = res.headers?.get?.('retry-after');
+      }
     } catch {
       throw new Error('Could not reach Discord. Check your internet connection.');
     }
-    const text = await res.text();
-    if (res.status === 429) {
+
+    if (status === 429) {
       if (attempt === 2) {
         throw new Error('429: Discord rate limit exceeded. Try again shortly.');
       }
-      let retrySec = Number(res.headers?.get?.('retry-after')) || 0;
+      let retrySec = Number(retryHeader) || 0;
       try {
         const j = JSON.parse(text);
         if (typeof j?.retry_after === 'number') retrySec = j.retry_after;
       } catch {}
       const waitMs = Math.min(Math.max(Math.ceil((retrySec || 1.5) * 1000) + 150, 500), 30000);
+      onRetry?.({ attempt: attempt + 1, waitMs, retrySec });
       await sleep(waitMs);
       continue;
     }
-    if (!res.ok) {
-      let msg = `Discord error (${res.status})`;
+
+    if (!ok) {
+      let msg = `Discord error (${status})`;
       try {
         const j = JSON.parse(text);
-        if (j?.message) msg = `${res.status}: ${j.message}`;
+        if (j?.message) {
+          const detail = extractDiscordErrorDetail(j.errors);
+          msg =
+            detail && detail !== j.message
+              ? `${status}: ${j.message} (${detail})`
+              : `${status}: ${j.message}`;
+        }
       } catch {}
       throw new Error(msg);
     }
@@ -85,24 +167,36 @@ function makeRequest(body, files) {
   return { headers: {}, body: form };
 }
 
-export async function discord(token, path, body, method, files) {
+export async function discord(token, path, body, method, files, hooks = {}) {
   const req = makeRequest(body, files);
-  const text = await call('https://discord.com/api/v10' + path, {
-    method: method || (body || (files && files.length) ? 'POST' : 'GET'),
-    headers: {
-      Authorization: `Bot ${token}`,
-      'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
-      ...req.headers,
+  const text = await call(
+    'https://discord.com/api/v10' + path,
+    {
+      method: method || (body || (files && files.length) ? 'POST' : 'GET'),
+      headers: {
+        Authorization: `Bot ${token}`,
+        'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
+        ...req.headers,
+      },
+      body: req.body,
     },
-    body: req.body,
-  });
+    hooks
+  );
   return text ? JSON.parse(text) : {};
 }
 
 export async function createThread(
   token,
   channelId,
-  { name, isForum = false, isAnnouncement = false, message = null, files = [] }
+  {
+    name,
+    isForum = false,
+    isAnnouncement = false,
+    message = null,
+    files = [],
+    onProgress,
+    onRetry,
+  }
 ) {
   const cleanName = (name || '').trim().slice(0, 100);
   if (!cleanName) throw new Error('Enter a thread name.');
@@ -112,7 +206,9 @@ export async function createThread(
         token,
         `/channels/${channelId}/threads`,
         { name: cleanName, message },
-        'POST'
+        'POST',
+        undefined,
+        { onRetry }
       );
     }
     const form = new FormData();
@@ -142,7 +238,8 @@ export async function createThread(
           'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
         },
         body: form,
-      }
+      },
+      { onProgress, onRetry }
     );
     return text ? JSON.parse(text) : {};
   }
@@ -153,7 +250,9 @@ export async function createThread(
       name: cleanName,
       type: isAnnouncement ? 10 : 11,
     },
-    'POST'
+    'POST',
+    undefined,
+    { onRetry }
   );
 }
 
@@ -309,7 +408,10 @@ export async function verifyWebhookUrl(url) {
   return text ? JSON.parse(text) : {};
 }
 
-export async function webhook(url, { id, body, method, threadId, files }) {
+export async function webhook(
+  url,
+  { id, body, method, threadId, files, onProgress, onRetry }
+) {
   const m = (method || 'POST').toUpperCase();
   const path = id ? `${url}/messages/${id}` : url;
   const params = [];
@@ -321,10 +423,14 @@ export async function webhook(url, { id, body, method, threadId, files }) {
   }
   const fullUrl = params.length ? `${path}?${params.join('&')}` : path;
   const req = makeRequest(body, files);
-  const text = await call(fullUrl, {
-    method: m,
-    headers: req.headers,
-    body: req.body,
-  });
+  const text = await call(
+    fullUrl,
+    {
+      method: m,
+      headers: req.headers,
+      body: req.body,
+    },
+    { onProgress, onRetry }
+  );
   return text ? JSON.parse(text) : {};
 }

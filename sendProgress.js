@@ -21,9 +21,28 @@ function shortLabel(text, max = 24) {
   return `${clean.slice(0, max - 3)}...`;
 }
 
+function fileCountTag(files) {
+  const n = Array.isArray(files) ? files.length : 0;
+  if (!n) return '';
+  return n === 1 ? ' (1 file)' : ` (${n} files)`;
+}
+
+function formatElapsed(ms) {
+  const sec = Math.max(0, ms) / 1000;
+  return sec < 10 ? `${sec.toFixed(1)}s` : `${Math.round(sec)}s`;
+}
+
+function stripStatusPrefix(msg) {
+  return String(msg || '')
+    .replace(/^\d{3}:\s*/, '')
+    .trim();
+}
+
 function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } = {}) {
   const msg = String(err?.message || '');
   const lower = msg.toLowerCase();
+  const detail = stripStatusPrefix(msg);
+  const shortDetail = detail.length > 90 ? `${detail.slice(0, 87)}...` : detail;
 
   const isOffline =
     lower.includes('could not reach discord') ||
@@ -40,63 +59,115 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
     lower.includes('unknown channel') ||
     lower.includes('unknown webhook') ||
     lower.includes('unknown message');
-  const isRejected =
-    /^400\b|\(400\)|^413\b|\(413\)/.test(msg) ||
-    lower.includes('invalid form') ||
-    lower.includes('too large');
+  const isTooLarge =
+    /^413\b|\(413\)/.test(msg) ||
+    lower.includes('too large') ||
+    lower.includes('request entity');
+  const isBadRequest =
+    /^400\b|\(400\)/.test(msg) || lower.includes('invalid form');
+
+  const retryable = isOffline || isRateLimit || (!isAuth && !isPerm && !isNotFound && !isTooLarge && !isBadRequest);
 
   if (totalParts > 1 && sentCount > 0) {
     const reason = isOffline
       ? 'no internet'
       : isRateLimit
       ? 'rate limited'
+      : isTooLarge
+      ? 'file too large'
       : isPerm
       ? 'no permission'
       : isNotFound
       ? 'not found'
       : isAuth
       ? 'auth failed'
-      : isRejected
-      ? 'rejected'
-      : 'Discord error';
-    const nextStep =
-      isOffline || isRateLimit || reason === 'Discord error'
-        ? 'Tap Retry to continue.'
-        : 'Tap Close to edit.';
+      : isBadRequest
+      ? shortDetail || 'rejected'
+      : shortDetail || 'Discord error';
+    const nextStep = retryable ? 'Tap Retry to continue.' : 'Tap Close to edit.';
     const sentLabel =
       sentCount === 1
         ? `Part 1/${totalParts} sent.`
         : `Parts 1-${sentCount}/${totalParts} sent.`;
-    return `Failed on part ${partIndex + 1}/${totalParts} (${reason}). ${sentLabel} ${nextStep}`;
+    return {
+      message: `Failed on part ${partIndex + 1}/${totalParts} (${reason}). ${sentLabel} ${nextStep}`,
+      retryable,
+    };
   }
 
-  if (isOffline) return 'Failed: No internet. Reconnect and tap Retry.';
-  if (isRateLimit) return 'Failed: Rate limited by Discord. Wait a moment and tap Retry.';
-  if (isAuth) return 'Failed: Auth failed. Tap Close and check Credentials.';
-  if (isPerm) return 'Failed: Missing bot permission. Check channel access or tap Close.';
-  if (isNotFound) return 'Failed: Channel or webhook not found. Tap Close and pick another.';
-  if (isRejected) return 'Failed: Rejected by Discord. Tap Close to fix content or files.';
-  return 'Failed: Discord error. Tap Retry or Close.';
+  if (isOffline) {
+    return {
+      message: 'Failed: No internet. Reconnect and tap Retry.',
+      retryable: true,
+    };
+  }
+  if (isRateLimit) {
+    return {
+      message: 'Failed: Rate limited by Discord. Wait a moment and tap Retry.',
+      retryable: true,
+    };
+  }
+  if (isTooLarge) {
+    return {
+      message: 'Failed: File too large for Discord. Tap Close to remove or shrink attachments.',
+      retryable: false,
+    };
+  }
+  if (isAuth) {
+    return {
+      message: 'Failed: Auth failed. Tap Close and check Credentials.',
+      retryable: false,
+    };
+  }
+  if (isPerm) {
+    return {
+      message: 'Failed: Missing permission. Check channel or webhook access, then tap Close.',
+      retryable: false,
+    };
+  }
+  if (isNotFound) {
+    return {
+      message: 'Failed: Channel, thread, or webhook not found. Tap Close and pick another.',
+      retryable: false,
+    };
+  }
+  if (isBadRequest) {
+    return {
+      message: shortDetail
+        ? `Failed: Rejected by Discord (${shortDetail}). Tap Close to edit.`
+        : 'Failed: Rejected by Discord. Tap Close to fix content or files.',
+      retryable: false,
+    };
+  }
+  return {
+    message: shortDetail
+      ? `Failed: ${shortDetail}. Tap Retry or Close.`
+      : 'Failed: Discord error. Tap Retry or Close.',
+    retryable: true,
+  };
 }
 
 function classifyCleanupError(err) {
   const msg = String(err?.message || '');
   const lower = msg.toLowerCase();
+  if (/^404\b|\(404\)/.test(msg) || lower.includes('unknown channel')) {
+    return { alreadyDeleted: true, message: 'Thread already deleted on Discord.' };
+  }
   if (
     lower.includes('could not reach discord') ||
     lower.includes('network') ||
     lower.includes('internet')
   ) {
-    return 'Clean-up failed (offline). Thread kept.';
+    return { alreadyDeleted: false, message: 'Clean up failed (offline). Thread kept.' };
   }
   if (
     /^403\b|\(403\)/.test(msg) ||
     lower.includes('missing permission') ||
     lower.includes('missing access')
   ) {
-    return 'Clean-up failed (no permission). Thread kept.';
+    return { alreadyDeleted: false, message: 'Clean up failed (no permission). Thread kept.' };
   }
-  return 'Clean-up failed. Thread kept.';
+  return { alreadyDeleted: false, message: 'Clean up failed. Thread kept.' };
 }
 
 async function cancellableSleep(ms, cancelRef) {
@@ -148,6 +219,7 @@ export function useSendProgress({ onSuccess }) {
 
   const cancelRef = useRef(false);
   const jobRef = useRef(null);
+  const runStartRef = useRef(Date.now());
   const stateRef = useRef({
     nextIndex: 0,
     createdThreadId: '',
@@ -156,10 +228,27 @@ export function useSendProgress({ onSuccess }) {
   });
 
   const addLog = useCallback((text, tone = 'normal') => {
+    const stamp = formatElapsed(Date.now() - runStartRef.current);
     setLogs((prev) => [
       ...prev,
-      { id: `${Date.now()}-${prev.length}-${Math.random().toString(36).slice(2, 5)}`, text, tone },
+      {
+        id: `${Date.now()}-${prev.length}-${Math.random().toString(36).slice(2, 5)}`,
+        stamp,
+        text,
+        tone,
+      },
     ]);
+  }, []);
+
+  const updateLastLogSuffix = useCallback((suffix) => {
+    setLogs((prev) => {
+      if (!prev.length) return prev;
+      const copy = [...prev];
+      const last = copy[copy.length - 1];
+      if (last.suffix === suffix) return prev;
+      copy[copy.length - 1] = { ...last, suffix };
+      return copy;
+    });
   }, []);
 
   const markLastLogOk = useCallback(() => {
@@ -168,6 +257,17 @@ export function useSendProgress({ onSuccess }) {
       const copy = [...prev];
       const last = copy[copy.length - 1];
       copy[copy.length - 1] = { ...last, suffix: ' OK', tone: 'ok' };
+      return copy;
+    });
+  }, []);
+
+  const clearLastLogProgress = useCallback(() => {
+    setLogs((prev) => {
+      if (!prev.length) return prev;
+      const last = prev[prev.length - 1];
+      if (!last.suffix || last.suffix === ' OK') return prev;
+      const copy = [...prev];
+      copy[copy.length - 1] = { ...last, suffix: '' };
       return copy;
     });
   }, []);
@@ -184,6 +284,7 @@ export function useSendProgress({ onSuccess }) {
       setTitle(job.editing ? 'Updating Message' : 'Sending Message');
 
       if (!isRetry) {
+        runStartRef.current = Date.now();
         setLogs([]);
         stateRef.current = {
           nextIndex: 0,
@@ -217,24 +318,69 @@ export function useSendProgress({ onSuccess }) {
       let { nextIndex, createdThreadId, createdThreadByBot, cleanupAttempted } = stateRef.current;
 
       const syncCleanupFlag = () => {
-        setCanCleanup(Boolean(createdThreadId && createdThreadByBot && activeToken && !cleanupAttempted));
+        setCanCleanup(
+          Boolean(createdThreadId && createdThreadByBot && activeToken && !cleanupAttempted)
+        );
       };
+
+      const makeRequestHooks = (hasFiles) => ({
+        onProgress: hasFiles
+          ? ({ percent }) => updateLastLogSuffix(` (${percent}%)`)
+          : undefined,
+        onRetry: ({ waitMs }) => {
+          clearLastLogProgress();
+          addLog(`Rate limited — retrying in ${(waitMs / 1000).toFixed(1)}s...`, 'muted');
+        },
+      });
+
+      const senderLabel =
+        editing?.hook || (senderKind === 'webhook' && activeHook)
+          ? (f.username || '').trim() ||
+            activeHook?.discordName ||
+            activeHook?.name ||
+            editing?.senderName ||
+            'Webhook'
+          : activeBot?.name || editing?.senderName || 'Bot';
+
+      const newThreadName = (f.threadName || '').trim();
+      const targetChId = editing ? editing.channel : (f.threadId || '').trim() || channel;
+      const targetLabel = newThreadName
+        ? `↳ ${shortLabel(newThreadName)}`
+        : editing?.channelName ||
+          (targetChId ? channelDisplay(list, targetChId) : 'Webhook channel');
+
+      if (!isRetry) {
+        const totalFiles = parts.reduce((sum, p) => sum + (p.files?.length || 0), 0);
+        const queueMeta = [
+          parts.length > 1 ? `${parts.length} parts` : null,
+          totalFiles > 0 ? `${totalFiles} ${totalFiles === 1 ? 'file' : 'files'}` : null,
+        ]
+          .filter(Boolean)
+          .join(', ');
+        addLog(`Target: ${targetLabel} via ${senderLabel}`, 'muted');
+        if (queueMeta) {
+          addLog(`Queue: ${queueMeta}`, 'muted');
+        }
+      }
 
       try {
         if (editing) {
-          addLog('Updating message...');
+          const editFiles = parts[0]?.files || [];
+          addLog(`Updating message${fileCountTag(editFiles)}...`);
           const body = editBody(
             parts[0].message,
             keptAttachments.map((x) => x.id),
             !!editing.attachmentsChanged
           );
+          const reqHooks = makeRequestHooks(editFiles.length > 0);
           if (editing.hook) {
             await webhook(editing.hookUrl, {
               id: editing.id,
               body,
               method: 'PATCH',
               threadId: editing.threadId || undefined,
-              files: parts[0].files,
+              files: editFiles,
+              ...reqHooks,
             });
           } else {
             await discord(
@@ -242,11 +388,15 @@ export function useSendProgress({ onSuccess }) {
               `/channels/${editing.channel}/messages/${editing.id}`,
               body,
               'PATCH',
-              parts[0].files
+              editFiles,
+              reqHooks
             );
           }
           markLastLogOk();
-          addLog('Done: Message updated.', 'ok');
+          addLog(
+            `Done: Message updated (${formatElapsed(Date.now() - runStartRef.current)}).`,
+            'ok'
+          );
           setStatus('done');
           setCanRetry(false);
           setCanCleanup(false);
@@ -254,7 +404,6 @@ export function useSendProgress({ onSuccess }) {
           return;
         }
 
-        const newThreadName = (f.threadName || '').trim();
         const selectedCh = list.find((x) => x.id === channel);
         const isForum = selectedCh?.type === 15;
         const isAnnouncement = selectedCh?.type === 5;
@@ -266,6 +415,7 @@ export function useSendProgress({ onSuccess }) {
             name: newThreadName,
             isForum: false,
             isAnnouncement,
+            onRetry: makeRequestHooks(false).onRetry,
           });
           createdThreadId = created?.id || '';
           createdThreadByBot = !!createdThreadId;
@@ -274,7 +424,10 @@ export function useSendProgress({ onSuccess }) {
           markLastLogOk();
 
           if (cancelRef.current) {
-            addLog('Cancelled. No new parts sent.', 'muted');
+            addLog(
+              total === 1 ? 'Cancelled. Message not sent.' : 'Cancelled. No parts sent.',
+              'muted'
+            );
             setStatus('cancelled');
             setCanRetry(true);
             syncCleanupFlag();
@@ -287,7 +440,9 @@ export function useSendProgress({ onSuccess }) {
             addLog(
               nextIndex > 0
                 ? `Cancelled after part ${nextIndex}/${total}.`
-                : 'Cancelled. No new parts sent.',
+                : total === 1
+                ? 'Cancelled. Message not sent.'
+                : 'Cancelled. No parts sent.',
               'muted'
             );
             setStatus('cancelled');
@@ -297,17 +452,20 @@ export function useSendProgress({ onSuccess }) {
           }
 
           const part = parts[i];
+          const partFiles = part.files || [];
+          const fileTag = fileCountTag(partFiles);
           const isForumFirst =
             senderKind === 'bot' && i === 0 && newThreadName && isForum && !createdThreadId;
 
           if (isForumFirst) {
-            addLog(`Creating forum post "${shortLabel(newThreadName)}"...`);
+            addLog(`Creating forum post "${shortLabel(newThreadName)}"${fileTag}...`);
           } else if (total > 1) {
-            addLog(`Sending part ${i + 1}/${total}...`);
+            addLog(`Sending part ${i + 1}/${total}${fileTag}...`);
           } else {
-            addLog('Sending message...');
+            addLog(`Sending message${fileTag}...`);
           }
 
+          const reqHooks = makeRequestHooks(partFiles.length > 0);
           let res;
           if (senderKind === 'webhook' && activeHook) {
             const hookBody = {
@@ -322,7 +480,8 @@ export function useSendProgress({ onSuccess }) {
               body: hookBody,
               method: 'POST',
               threadId: createdThreadId || (f.threadId || '').trim() || undefined,
-              files: part.files,
+              files: partFiles,
+              ...reqHooks,
             });
             if (i === 0 && newThreadName && res?.channel_id) {
               createdThreadId = res.channel_id;
@@ -333,7 +492,8 @@ export function useSendProgress({ onSuccess }) {
               name: newThreadName,
               isForum: true,
               message: part.message,
-              files: part.files,
+              files: partFiles,
+              ...reqHooks,
             });
             createdThreadId = created?.id || '';
             createdThreadByBot = !!createdThreadId;
@@ -350,7 +510,8 @@ export function useSendProgress({ onSuccess }) {
               `/channels/${targetId}/messages`,
               part.message,
               'POST',
-              part.files
+              partFiles,
+              reqHooks
             );
           }
 
@@ -392,7 +553,11 @@ export function useSendProgress({ onSuccess }) {
           }
 
           if (i < total - 1) {
-            const keepGoing = await cancellableSleep(splitOpts.delayMs || 1200, cancelRef);
+            const delayMs = splitOpts.delayMs || 1200;
+            if (delayMs >= 500) {
+              addLog(`Waiting ${(delayMs / 1000).toFixed(1)}s before part ${i + 2}/${total}...`, 'muted');
+            }
+            const keepGoing = await cancellableSleep(delayMs, cancelRef);
             if (!keepGoing) {
               addLog(`Cancelled after part ${nextIndex}/${total}.`, 'muted');
               setStatus('cancelled');
@@ -403,27 +568,34 @@ export function useSendProgress({ onSuccess }) {
           }
         }
 
-        addLog(total > 1 ? `Done: Sent ${total} parts.` : 'Done: Message sent.', 'ok');
+        const totalTime = formatElapsed(Date.now() - runStartRef.current);
+        addLog(
+          total > 1
+            ? `Done: Sent ${total} parts (${totalTime}).`
+            : `Done: Message sent (${totalTime}).`,
+          'ok'
+        );
         setStatus('done');
         setCanRetry(false);
         setCanCleanup(false);
         onSuccess?.({ editing: false, totalParts: total });
       } catch (e) {
-        const failLine = classifyFailure(e, {
+        clearLastLogProgress();
+        const { message: failLine, retryable } = classifyFailure(e, {
           partIndex: nextIndex,
           totalParts: parts.length,
           sentCount: nextIndex,
         });
         addLog(failLine, 'error');
         setStatus('failed');
-        setCanRetry(true);
+        setCanRetry(retryable);
         syncCleanupFlag();
       } finally {
         setCancelling(false);
         await appendSentHistory(sentEntries);
       }
     },
-    [addLog, markLastLogOk, onSuccess]
+    [addLog, updateLastLogSuffix, markLastLogOk, clearLastLogProgress, onSuccess]
   );
 
   const start = useCallback(
@@ -465,8 +637,17 @@ export function useSendProgress({ onSuccess }) {
       // Thread (and any parts inside it) were removed, so Retry starts cleanly
       stateRef.current.nextIndex = 0;
     } catch (e) {
+      const { alreadyDeleted, message } = classifyCleanupError(e);
       stateRef.current.cleanupAttempted = true;
-      addLog(classifyCleanupError(e), 'error');
+      if (alreadyDeleted) {
+        await removeSentHistoryForThread(createdThreadId);
+        stateRef.current.createdThreadId = '';
+        stateRef.current.createdThreadByBot = false;
+        stateRef.current.nextIndex = 0;
+        addLog(message, 'muted');
+      } else {
+        addLog(message, 'error');
+      }
     } finally {
       setCleaning(false);
     }
@@ -528,6 +709,15 @@ export function SendProgressModal({
     return colors.text;
   };
 
+  const statusBadge = (() => {
+    if (cleaning) return { label: 'Cleaning', bg: colors.cardAlt, border: colors.border, color: colors.muted };
+    if (status === 'running') return { label: cancelling ? 'Cancelling' : 'In Progress', bg: colors.accentSoft, border: colors.accentBorder, color: colors.accent };
+    if (status === 'done') return { label: 'Completed', bg: colors.accentSoft, border: colors.accentBorder, color: colors.accent };
+    if (status === 'failed') return { label: 'Failed', bg: colors.dangerBg, border: colors.dangerBorder, color: colors.dangerText };
+    if (status === 'cancelled') return { label: 'Cancelled', bg: colors.cardAlt, border: colors.border, color: colors.muted };
+    return null;
+  })();
+
   return (
     <CenterModal
       visible={visible}
@@ -541,20 +731,48 @@ export function SendProgressModal({
           borderWidth: 1,
           borderColor: colors.border,
           padding: 16,
-          maxHeight: Math.round(Dimensions.get('window').height * 0.78),
+          maxHeight: Math.round(Dimensions.get('window').height * 0.82),
         }}
       >
-        <Text style={[styles.title, { marginBottom: 12 }]}>{title}</Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            marginBottom: 12,
+          }}
+        >
+          <Text numberOfLines={1} style={[styles.title, { flex: 1 }]}>
+            {title}
+          </Text>
+          {statusBadge ? (
+            <View
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 3,
+                borderRadius: RADIUS.pill,
+                backgroundColor: statusBadge.bg,
+                borderWidth: 1,
+                borderColor: statusBadge.border,
+              }}
+            >
+              <Text style={[styles.smallMedium, { color: statusBadge.color }]}>
+                {statusBadge.label}
+              </Text>
+            </View>
+          ) : null}
+        </View>
 
-        {/* Top monospace log section */}
+        {/* Monospace log section */}
         <View
           style={{
             backgroundColor: colors.bg,
             borderRadius: RADIUS.field,
             borderWidth: 1,
             borderColor: colors.border,
-            minHeight: 150,
-            maxHeight: 260,
+            minHeight: 170,
+            maxHeight: 320,
             marginBottom: 14,
             overflow: 'hidden',
           }}
@@ -565,20 +783,38 @@ export function SendProgressModal({
             contentContainerStyle={{ padding: 12, gap: 6 }}
           >
             {logs.map((entry) => (
-              <Text
+              <View
                 key={entry.id}
-                style={{
-                  fontFamily: FONT.mono,
-                  fontSize: SIZE.small,
-                  lineHeight: 18,
-                  color: lineColor(entry.tone),
-                }}
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
               >
-                {entry.text}
-                {entry.suffix ? (
-                  <Text style={{ color: colors.accent }}>{entry.suffix}</Text>
+                {entry.stamp ? (
+                  <Text
+                    style={{
+                      fontFamily: FONT.mono,
+                      fontSize: SIZE.small,
+                      lineHeight: 18,
+                      color: colors.muted,
+                      minWidth: 36,
+                    }}
+                  >
+                    {entry.stamp}
+                  </Text>
                 ) : null}
-              </Text>
+                <Text
+                  style={{
+                    flex: 1,
+                    fontFamily: FONT.mono,
+                    fontSize: SIZE.small,
+                    lineHeight: 18,
+                    color: lineColor(entry.tone),
+                  }}
+                >
+                  {entry.text}
+                  {entry.suffix ? (
+                    <Text style={{ color: colors.accent }}>{entry.suffix}</Text>
+                  ) : null}
+                </Text>
+              </View>
             ))}
           </ScrollView>
         </View>
