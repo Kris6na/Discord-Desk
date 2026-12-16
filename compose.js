@@ -68,6 +68,7 @@ import {
   createThread,
   fetchSingleGuildData,
   buildMessage,
+  DEFAULT_MENTION_TYPES,
   buildMessages,
   checkParts,
   webhook,
@@ -697,16 +698,17 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
   const maxLimit = splitting ? Math.min(maxSplitParts * 2000, HARD_LIMITS.maxTotalChars) : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
+  const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
   const parts = useMemo(
-    () => buildMessages(type, f, mentions, effectiveFiles, splitOpts, emojis),
-    [type, f, mentions, effectiveFiles, splitOpts, emojis]
+    () => buildMessages(type, f, mentionArg, effectiveFiles, splitOpts, emojis),
+    [type, f, mentionArg, effectiveFiles, splitOpts, emojis]
   );
   const message =
-    parts[0]?.message || buildMessage(type, f, mentions, effectiveFiles, emojis);
+    parts[0]?.message || buildMessage(type, f, mentionArg, effectiveFiles, emojis);
 
 
   const currentPayloadObject = useMemo(() => {
-    const whole = buildMessage(type, f, mentions, effectiveFiles, emojis);
+    const whole = buildMessage(type, f, mentionArg, effectiveFiles, emojis);
     if (senderKind === 'webhook' && (activeHook || editing?.hook)) {
       return {
         ...whole,
@@ -716,7 +718,7 @@ export function ComposeProvider({ cfg, onSaveCfg, children }) {
       };
     }
     return whole;
-  }, [type, f, mentions, effectiveFiles, emojis, senderKind, activeHook, editing]);
+  }, [type, f, mentionArg, effectiveFiles, emojis, senderKind, activeHook, editing]);
 
   const enterJsonMode = (dir = 1) => {
     const formatted = JSON.stringify(currentPayloadObject, null, 2);

@@ -16,6 +16,7 @@ import {
   DEFAULT_SUGGESTION_TYPES,
   DEFAULT_TOOLBAR_BUTTONS,
   DEFAULT_DELIVERY_OPTIONS,
+  DEFAULT_MENTION_TYPES,
   MAX_SPLIT_PARTS,
 } from './api';
 
@@ -58,6 +59,13 @@ function SettingChip({ label, active, onPress, icon = null }) {
     </Pressable>
   );
 }
+
+const MENTION_TYPE_OPTIONS = [
+  { key: 'users', label: 'Users' },
+  { key: 'roles', label: 'Roles' },
+  { key: 'everyone', label: '@everyone' },
+  { key: 'here', label: '@here' },
+];
 
 const APPEARANCE_OPTIONS = [
   { value: 'system', label: 'System', icon: 'smartphone' },
@@ -300,6 +308,32 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
               </View>
             </View>
           ) : null}
+        </View>
+
+        {/* Mentions */}
+        <View style={cardStyle}>
+          <View style={{ paddingVertical: 10 }}>
+            <Text style={styles.medium}>Mentions</Text>
+            <Text style={styles.muted}>Who gets pinged when Mentions is on</Text>
+          </View>
+          {MENTION_TYPE_OPTIONS.map((opt) => (
+            <View key={opt.key}>
+              <View style={styles.divider} />
+              <View style={rowStyle}>
+                <Text style={styles.medium}>{opt.label}</Text>
+                <Switch
+                  value={{ ...DEFAULT_MENTION_TYPES, ...d.mentionTypes }[opt.key]}
+                  onValueChange={(v) =>
+                    persistUpdate((prev) => ({
+                      ...prev,
+                      mentionTypes: { ...prev.mentionTypes, [opt.key]: v },
+                    }))
+                  }
+                  trackColor={{ false: colors.border, true: colors.accent }}
+                />
+              </View>
+            </View>
+          ))}
         </View>
 
         {/* 3. Auto-Split Long Messages */}

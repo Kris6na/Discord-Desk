@@ -43,6 +43,42 @@ export const DEFAULT_TOOLBAR_BUTTONS = {
   timestamp: true,
 };
 
+export const DEFAULT_MENTION_TYPES = {
+  users: true,
+  roles: true,
+  everyone: false,
+  here: false,
+};
+
+// `mentions` is false (no pings) or the object of allowed mention types.
+// Discord has one "everyone" permission covering both @everyone and @here.
+const allowedMentions = (mentions) => {
+  if (!mentions) return { parse: [] };
+  const t = { ...DEFAULT_MENTION_TYPES, ...mentions };
+  return {
+    parse: [t.users && 'users', t.roles && 'roles', (t.everyone || t.here) && 'everyone'].filter(Boolean),
+  };
+};
+
+// When only one of @everyone / @here is allowed, put an invisible space in the
+// other so Discord doesn't read it as a ping
+const separatePings = (value, mentions) => {
+  const t = { ...DEFAULT_MENTION_TYPES, ...(mentions || {}) };
+  const blocked = mentions && t.everyone !== t.here ? (t.everyone ? 'here' : 'everyone') : null;
+  const walk = (v) => {
+    if (typeof v === 'string') {
+      const clean = v.replace(/@\u200b(everyone|here)/g, '@$1');
+      return blocked ? clean.split('@' + blocked).join('@\u200b' + blocked) : clean;
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    }
+    return v;
+  };
+  return walk(value);
+};
+
 export const DEFAULT_DELIVERY_OPTIONS = {
   mentions: true,
   silent: true,
@@ -662,8 +698,9 @@ function assignFilesToMessages(messages, files) {
 }
 
 export function buildMessage(type, f, mentions, files = [], emojis = []) {
+  f = separatePings(f, mentions);
   const base = {
-    allowed_mentions: { parse: mentions ? ['everyone', 'roles', 'users'] : [] },
+    allowed_mentions: allowedMentions(mentions),
     ...(files.length
       ? {
           attachments: files.map((file, idx) => ({
@@ -693,11 +730,12 @@ export function buildMessages(
   splitOpts = DEFAULT_SPLIT,
   emojis = []
 ) {
+  f = separatePings(f, mentions);
   if (!splitOpts?.enabled) {
     return [{ message: buildMessage(type, f, mentions, files, emojis), files }];
   }
 
-  const allowed_mentions = { parse: mentions ? ['everyone', 'roles', 'users'] : [] };
+  const allowed_mentions = allowedMentions(mentions);
   const baseFlags = (f.silent ? 4096 : 0) | (type === 'Plain' && f.noPreview ? 4 : 0);
 
   if (type === 'Plain') {
