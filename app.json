@@ -10,7 +10,7 @@
       "backgroundColor": "#14181F"
     },
     "android": {
-      "package": "com.personal.discorddesk",
+      "package": "io.github.kris6na.discorddesk",
       "versionCode": 3,
       "allowBackup": false,
       "softwareKeyboardLayoutMode": "resize",
