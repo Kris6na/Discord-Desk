@@ -1002,13 +1002,13 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         ? ''
         : replyAccessStatus === 'checking'
         ? 'Checking link…'
-        : replyAccessError || 'Tap ✓ to confirm the reply link.'
+        : replyAccessError || 'Tap ✓ to confirm.'
       : '';
   const threadModeErr =
     canReply && threadModeOpen
       ? selectedParentSaved
         ? selectedChObj?.type === 15
-          ? 'Select a text or announcement channel (not a forum channel) for a saved parent.'
+          ? 'Select a text or announcement channel.'
           : checkParts(parentParts) || (!(f.threadName || '').trim() ? 'Enter a thread name.' : '')
         : selectedParentSent
         ? parentAccessStatus === 'ok'
@@ -1019,11 +1019,11 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           ? 'Checking selected message…'
           : parentAccessError || 'Could not verify the selected message.'
         : !parentInput
-        ? 'Paste a Discord message link or select a parent message.'
+        ? 'Add a link or select a message.'
         : parentAccessStatus !== 'ok'
         ? parentAccessStatus === 'checking'
           ? 'Checking link…'
-          : parentAccessError || 'Tap ✓ to confirm the parent link.'
+          : parentAccessError || 'Tap ✓ to confirm.'
         : !(f.threadName || '').trim()
         ? 'Enter a thread name.'
         : ''
@@ -1572,7 +1572,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
             placeholder="e.g. Patch Notes Discussion"
           />
           <Text style={[styles.muted, { marginBottom: 10 }]}>
-            The thread will be created automatically when you tap Send.
+            Thread is created on Send.
           </Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             <View style={{ flex: 1 }}>
@@ -1647,7 +1647,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         <View style={styles.card}>
           <Text style={[styles.title, { marginBottom: 4 }]}>Edit message by link</Text>
           <Text style={[styles.muted, { marginBottom: 10 }]}>
-            Paste a Discord message link to load and edit it directly in the Editor.
+            Paste a message link to edit.
           </Text>
           <Field
             label="Discord message link"

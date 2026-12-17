@@ -577,7 +577,7 @@ const httpOnly = (u) => !u || /^https?:\/\/\S+$/.test(u);
 const web = (u) => !u || /^(https?:\/\/|attachment:\/\/)\S+$/.test(u);
 
 export function check(m, files = []) {
-  if (files.length > 10) return 'Attach 10 files or fewer per message.';
+  if (files.length > 10) return 'Maximum 10 files per message.';
   const attachedNames = new Set(files.map((x) => x.name));
   const checkAttachmentRef = (u) => {
     if (!u || !u.startsWith('attachment://')) return '';
@@ -588,7 +588,7 @@ export function check(m, files = []) {
   if ((m.content || '').length > 2000) return 'Text is over 2000 characters.';
   if (m.embeds) {
     if (!m.embeds.length) return 'Add an embed.';
-    if (m.embeds.length > 10) return 'Over 10 embeds (extra images count as embeds).';
+    if (m.embeds.length > 10) return 'Maximum 10 embeds, including extra images.';
     if (m.embeds.some((e) => e.timestamp === 'invalid'))
       return 'Use YYYY-MM-DD hh:mm for timestamps.';
     let total = 0;
@@ -670,7 +670,7 @@ export function check(m, files = []) {
     }
     if ((p.type === 17 || p.type === 1) && !p.components.length)
       bad = 'A container or button row is empty.';
-    if (p.type === 1 && p.components.length > 5) bad = 'Use 5 buttons or fewer per row.';
+    if (p.type === 1 && p.components.length > 5) bad = 'Maximum 5 buttons per row.';
     if (p.type === 12 && (!p.items.length || p.items.length > 10))
       bad = 'A gallery needs 1 to 10 images.';
     if (p.type === 12 && !p.items.every((x) => web(x.media.url))) {
@@ -704,7 +704,7 @@ export function check(m, files = []) {
   return (
     bad ||
     (count > 40
-      ? 'Over 40 components.'
+      ? 'Maximum 40 components.'
       : chars > 4000
       ? 'Over 4000 characters in total.'
       : '')

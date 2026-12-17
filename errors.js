@@ -1,5 +1,5 @@
 // The one place that works out what went wrong and how to say it
-export const BAD_LINK = 'Paste a full Discord message link (Copy Message Link in Discord).';
+export const BAD_LINK = 'Enter a valid message link.';
 export const NO_TOKEN = 'Add a bot token in Credentials first.';
 
 // An error whose message is already written for the person using the app
@@ -33,18 +33,18 @@ export function linkError(err, { guildId, bots = [], botId } = {}) {
   const e = errorFlags(err);
   if (e.isRateLimit) {
     const wait = err?.waitSeconds ? `in ${err.waitSeconds} seconds` : 'shortly';
-    return `Discord asked the app to slow down. Try again ${wait}.`;
+    return `Rate limit reached. Try again ${wait}.`;
   }
   if (e.isTimeout || e.isOffline || e.isServer) {
     return 'Couldn’t check the link. Check your connection and try again.';
   }
-  if (e.isAuth) return 'The bot token was rejected. Check it in Credentials.';
+  if (e.isAuth) return 'Invalid bot token. Check Credentials.';
   if (e.isPerm) {
     const other =
       guildId &&
       bots.find((b) => b.id !== botId && (b.servers || []).some((s) => s.id === guildId));
     const tip = other ? `Try switching to ${other.name}.` : 'Check the bot’s channel permissions.';
-    return `Your bot can’t access this message. ${tip}`;
+    return `Bot can’t access this message. ${tip}`;
   }
   if (e.isNotFound) return 'Message not found. Check the link.';
   return err?.message ? `Couldn’t check the link. ${err.message}` : 'Couldn’t check the link.';

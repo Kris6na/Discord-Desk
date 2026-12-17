@@ -360,7 +360,7 @@ export function ComposeToCard() {
               editable={!replyLocked}
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder="Paste Discord message link..."
+              placeholder="Paste message link…"
               placeholderTextColor={colors.muted}
               style={[
                 styles.medium,
@@ -385,7 +385,7 @@ export function ComposeToCard() {
             ) : null}
             <InlineRowButton
               icon="x"
-              label={replyText ? 'Clear reply link' : 'Close reply mode'}
+              label={replyText ? 'Clear reply link' : 'Close reply'}
               onPress={() => {
                 easeLayout();
                 if (replyText) {
@@ -425,7 +425,7 @@ export function ComposeToCard() {
             }}
           >
             <Text style={[styles.smallMedium, { color: colors.accent, width: 46 }]}>
-              Parent
+              Source
             </Text>
 
             {hasSelectedParent ? (
@@ -442,7 +442,7 @@ export function ComposeToCard() {
                 editable={!parentLocked}
                 autoCapitalize="none"
                 autoCorrect={false}
-                placeholder="Paste link or select..."
+                placeholder="Paste or select…"
                 placeholderTextColor={colors.muted}
                 style={[
                   styles.medium,
@@ -469,7 +469,7 @@ export function ComposeToCard() {
             {parentText && !hasSelectedParent && !parentLocked ? (
               <InlineRowButton
                 icon="check"
-                label="Confirm parent link"
+                label="Confirm source link"
                 tone="accent"
                 disabled={parentAccessStatus === 'checking'}
                 onPress={() => {
@@ -481,7 +481,7 @@ export function ComposeToCard() {
 
             <InlineRowButton
               icon="x"
-              label={parentText || hasSelectedParent ? 'Clear parent' : 'Close thread mode'}
+              label={parentText || hasSelectedParent ? 'Clear source' : 'Close thread'}
               onPress={() => {
                 easeLayout();
                 if (parentText || hasSelectedParent) {
@@ -495,6 +495,12 @@ export function ComposeToCard() {
               }}
             />
           </View>
+
+          {parentAccessStatus === 'checking' || parentAccessError ? (
+            <View style={{ marginTop: -4, paddingHorizontal: 4 }}>
+              <LinkStatus status={parentAccessStatus} error={parentAccessError} />
+            </View>
+          ) : null}
 
           <View
             style={{
@@ -529,12 +535,6 @@ export function ComposeToCard() {
               ]}
             />
           </View>
-
-          {parentAccessStatus === 'checking' || parentAccessError ? (
-            <View style={{ marginTop: 6, paddingHorizontal: 4 }}>
-              <LinkStatus status={parentAccessStatus} error={parentAccessError} />
-            </View>
-          ) : null}
 
           {selectedParentSaved ? (
             <Text style={[styles.muted, { marginTop: 6, marginBottom: 0, paddingHorizontal: 4 }]}>

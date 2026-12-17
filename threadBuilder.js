@@ -335,7 +335,7 @@ export function ThreadBuilderWindow({
       : parentCheck.status === 'checking'
       ? 'Checking link…'
       : parentCheck.error || 'Tap Confirm to check the parent link.'
-    : 'Select a parent message or paste a Discord message link.';
+    : 'Add a link or select a message.';
 
   const queuedErr = resolvedQueued.find((q) => q.err)?.err || '';
 

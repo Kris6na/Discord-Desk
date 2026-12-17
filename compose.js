@@ -656,7 +656,7 @@ export function Compose({ navigation, route }) {
               ? {
                   key: 'toggle-reply',
                   icon: 'corner-up-left',
-                  label: replyOpen ? 'Cancel reply' : 'Reply to message',
+                  label: replyOpen ? 'Disable reply mode' : 'Enable reply mode',
                   tone: replyOpen ? 'accent' : 'default',
                   onPress: () => {
                     easeLayout();
@@ -677,7 +677,7 @@ export function Compose({ navigation, route }) {
               ? {
                   key: 'toggle-thread-mode',
                   icon: 'message-square',
-                  label: threadModeOpen ? 'Cancel thread mode' : 'Start thread on message',
+                  label: threadModeOpen ? 'Disable thread mode' : 'Enable thread mode',
                   tone: threadModeOpen ? 'accent' : 'default',
                   onPress: () => {
                     easeLayout();

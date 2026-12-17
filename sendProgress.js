@@ -94,64 +94,64 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
 
   if (isTimeout) {
     return {
-      message: 'Failed: Timed out. The message may have been sent, so check the channel before you tap Retry.',
+      message: 'Request timed out. Check the channel before retrying.',
       retryable: true,
     };
   }
   if (isDeleted) {
     return {
-      message: 'Failed: This message no longer exists on Discord. Tap Close.',
+      message: 'Message no longer exists on Discord.',
       retryable: false,
     };
   }
   if (isOffline) {
     return {
-      message: 'Failed: No internet. Reconnect and tap Retry.',
+      message: 'No internet connection. Reconnect and retry.',
       retryable: true,
     };
   }
   if (isRateLimit) {
     return {
-      message: 'Failed: Rate limited by Discord. Wait a moment and tap Retry.',
+      message: 'Rate limit reached. Retry shortly.',
       retryable: true,
     };
   }
   if (isTooLarge) {
     return {
-      message: 'Failed: File too large for Discord. Tap Close to remove or shrink attachments.',
+      message: 'File too large. Remove or reduce attachments.',
       retryable: false,
     };
   }
   if (isAuth) {
     return {
-      message: 'Failed: Auth failed. Tap Close and check Credentials.',
+      message: 'Authentication failed. Check Credentials.',
       retryable: false,
     };
   }
   if (isPerm) {
     return {
-      message: 'Failed: Missing permission. Check channel or webhook access, then tap Close.',
+      message: 'Permission denied. Check channel or webhook access.',
       retryable: false,
     };
   }
   if (isNotFound) {
     return {
-      message: 'Failed: Channel, thread, or webhook not found. Tap Close and pick another.',
+      message: 'Destination not found. Select another.',
       retryable: false,
     };
   }
   if (isBadRequest) {
     return {
       message: shortDetail
-        ? `Failed: Rejected by Discord (${shortDetail}). Tap Close to edit.`
-        : 'Failed: Rejected by Discord. Tap Close to fix content or files.',
+        ? `Rejected by Discord (${shortDetail}).`
+        : 'Rejected by Discord. Check content or files.',
       retryable: false,
     };
   }
   return {
     message: shortDetail
-      ? `Failed: ${shortDetail}. Tap Retry or Close.`
-      : 'Failed: Discord error. Tap Retry or Close.',
+      ? `${shortDetail}.`
+      : 'Discord error. Retry or close.',
     retryable: true,
   };
 }
