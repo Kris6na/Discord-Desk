@@ -106,16 +106,16 @@ export function useJsonEditor({
       if (editing) {
         const wasV2 = editing.parsedType === 'Components';
         if (wasV2 && converted.type !== 'Components') {
-          showAlert(
-            'Cannot change mode',
-            'Components V2 messages cannot be changed to Plain/Embed while editing.'
+          showToast(
+            'Could not change mode',
+            'Components V2 messages cannot be changed to Plain/Embed while editing.', 'error'
           );
           return;
         }
         if (!wasV2 && converted.type === 'Components') {
-          showAlert(
-            'Cannot change mode',
-            'Existing messages cannot be converted to Components V2 while editing.'
+          showToast(
+            'Could not change mode',
+            'Existing messages cannot be converted to Components V2 while editing.', 'error'
           );
           return;
         }
@@ -135,9 +135,9 @@ export function useJsonEditor({
       setJsonRedoStack([]);
       setSlideDir(-1);
       setMode('Normal');
-      showAlert('JSON Applied', 'Message fields updated from JSON.');
+      showToast('JSON applied', 'Message fields updated from JSON.', 'success');
     } catch (e) {
-      showAlert('Invalid JSON', e.message);
+      showToast('Invalid JSON', e.message, 'error');
     }
   };
 
@@ -178,7 +178,7 @@ export function useJsonEditor({
         showToast('Exported', `Saved ${saved}.`, 'success');
       }
     } catch (e) {
-      showAlert('Export failed', e?.message || 'Could not export JSON file.');
+      showToast('Could not export', e?.message || 'Could not export JSON file.', 'error');
     }
   };
 
@@ -194,7 +194,7 @@ export function useJsonEditor({
         encoding: FileSystem.EncodingType.UTF8,
       });
       if (!raw || !raw.trim()) {
-        showAlert('Empty File', 'The selected JSON file is empty.');
+        showToast('Empty file', 'The selected JSON file is empty.', 'error');
         return;
       }
       const parsed = JSON.parse(raw);
@@ -202,9 +202,9 @@ export function useJsonEditor({
       handleJsonChange(formatted);
     } catch (e) {
       if (e instanceof SyntaxError) {
-        showAlert('Invalid JSON', 'The selected file does not contain valid JSON.');
+        showToast('Invalid JSON', 'The selected file does not contain valid JSON.', 'error');
       } else {
-        showAlert('Import failed', e?.message || 'Could not read the selected JSON file.');
+        showToast('Could not import', e?.message || 'Could not read the selected JSON file.', 'error');
       }
     }
   };
@@ -229,7 +229,7 @@ export function useJsonEditor({
       handleJsonChange(next);
       showToast('Pasted', 'Clipboard content inserted.', 'success');
     } catch (e) {
-      showAlert('Paste failed', e?.message || 'Could not read clipboard.');
+      showToast('Could not paste', e?.message || 'Could not read clipboard.', 'error');
     }
   };
 
@@ -370,22 +370,9 @@ export function JsonEditorPane({
 
       <ActionSheetMenu
         visible={menuOpen}
-        title="JSON Actions"
+        title="JSON options"
         onClose={() => setMenuOpen(false)}
         actions={[
-          {
-            key: 'import',
-            icon: 'download',
-            label: 'Import .json file',
-            onPress: onImport,
-          },
-          {
-            key: 'export',
-            icon: 'upload',
-            label: 'Export .json file',
-            disabled: !hasText,
-            onPress: onExport,
-          },
           {
             key: 'copy',
             icon: 'copy',
@@ -400,9 +387,22 @@ export function JsonEditorPane({
             onPress: onPaste,
           },
           {
+            key: 'import',
+            icon: 'download',
+            label: 'Import JSON file',
+            onPress: onImport,
+          },
+          {
+            key: 'export',
+            icon: 'upload',
+            label: 'Export JSON file',
+            disabled: !hasText,
+            onPress: onExport,
+          },
+          {
             key: 'clear',
             icon: 'trash-2',
-            label: 'Clear',
+            label: 'Clear JSON',
             tone: 'danger',
             disabled: !jsonText,
             onPress: onClear,

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View, Text, Keyboard } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import {
   Button,
   Field,
@@ -10,6 +11,7 @@ import {
   ScreenHeader,
   useTheme,
   showAlert,
+  showToast,
 } from './ui';
 import { parseMessageRef } from './api';
 
@@ -48,11 +50,11 @@ export function EditHistoryWindow({
   const confirmClearAll = () => {
     if (!history || !history.length || !onClearAll) return;
     showAlert(
-      'Clear sent history?',
+      'Clear history?',
       'This clears the local list on this device. Messages on Discord will not be deleted.',
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear All', style: 'destructive', onPress: onClearAll },
+        { text: 'Clear', style: 'destructive', onPress: onClearAll },
       ]
     );
   };
@@ -145,7 +147,7 @@ export function EditHistoryWindow({
             ? {
                 key: 'add-message',
                 icon: 'plus',
-                label: 'Add message',
+                label: 'Add by message link',
                 tone: 'accent',
                 onPress: () => {
                   setLinkDraft('');
@@ -157,7 +159,7 @@ export function EditHistoryWindow({
             ? {
                 key: 'clear-all',
                 icon: 'trash-2',
-                label: 'Clear all history',
+                label: 'Clear history',
                 tone: 'danger',
                 disabled: !history || history.length === 0,
                 onPress: confirmClearAll,
@@ -178,8 +180,21 @@ export function EditHistoryWindow({
                   ? {
                       key: 'save-draft',
                       icon: 'bookmark',
-                      label: 'Save as draft message',
+                      label: 'Save to Saved Messages',
                       onPress: () => onSaveAsDraft(selectedItem),
+                    }
+                  : null,
+                selectedItem.guildId && selectedItem.channel && selectedItem.id
+                  ? {
+                      key: 'copy-link',
+                      icon: 'link',
+                      label: 'Copy message link',
+                      onPress: async () => {
+                        await Clipboard.setStringAsync(
+                          `https://discord.com/channels/${selectedItem.guildId}/${selectedItem.channel}/${selectedItem.id}`
+                        );
+                        showToast('Copied', 'Message link copied to clipboard.', 'success');
+                      },
                     }
                   : null,
                 {
@@ -236,7 +251,7 @@ export function EditHistoryWindow({
             <View style={{ flex: 1 }}>
               <Button
                 compact
-                title="Add Message"
+                title="Add message"
                 icon="plus"
                 disabled={!linkValid || !!loadingId}
                 onPress={submitAddMessage}

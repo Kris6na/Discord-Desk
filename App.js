@@ -221,13 +221,13 @@ function AppShell({
     {
       id: 'ThreadBuilder',
       title: 'Thread Builder',
-      subtitle: 'Create threads with queued messages',
+      subtitle: 'Threads with queued messages',
       icon: 'message-square',
     },
     {
       id: 'EditHistory',
       title: 'Sent Messages',
-      subtitle: 'Manage recently sent messages',
+      subtitle: 'Recently sent messages',
       icon: 'refresh-cw',
     },
     {
@@ -565,7 +565,7 @@ export default function App() {
       webhook: primaryWebhook,
     });
     if (!silent) {
-      showAlert('Saved', 'Settings saved.');
+      showToast('Saved', 'Settings saved.', 'success');
     }
   }, []);
 
@@ -685,7 +685,7 @@ export default function App() {
           staleCount === 1
             ? 'Server data unsynced or >3d old. Tap Sync in Credentials.'
             : 'Some servers unsynced or >3d old. Sync in Credentials.';
-        showToast('Sync Reminder', msg, 'info');
+        showToast('Sync reminder', msg, 'info');
       }, 450);
     })();
 
@@ -723,7 +723,7 @@ export default function App() {
     if (hadCacheError && showError) {
       setTimeout(() => {
         showToast(
-          'Cache Error',
+          'Could not load history',
           'Could not load saved messages or sent history.',
           'error'
         );
@@ -747,6 +747,7 @@ export default function App() {
     savedItemsRef.current = next;
     setSavedItems(next);
     await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
+    showToast('Saved message deleted', '', 'success');
   };
 
   const handleRenameSaved = async (id, nextTitle) => {
@@ -798,7 +799,7 @@ export default function App() {
     setSavedItems(next);
     await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
     showToast(
-      'Backup Imported',
+      'Backup imported',
       `Imported ${normalized.length} saved ${normalized.length === 1 ? 'message' : 'messages'}.`,
       'success'
     );
@@ -808,19 +809,19 @@ export default function App() {
     const activeCfg = cfgRef.current;
     const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
     if (item.hook && !hookUrl) {
-      showAlert(
+      showToast(
         'Webhook missing',
-        'This webhook is no longer saved in Credentials, so this message cannot be loaded.'
+        'This webhook is no longer saved in Credentials, so this message cannot be loaded.', 'error'
       );
       return;
     }
     const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
-      showAlert(
-        item.botId ? 'Bot missing' : 'Bot Token Required',
+      showToast(
+        item.botId ? 'Bot missing' : 'Bot token required',
         item.botId
           ? 'The bot that sent this message is no longer saved in Credentials, so this message cannot be loaded.'
-          : 'Add a bot token in Credentials first.'
+          : 'Add a bot token in Credentials first.', 'error'
       );
       return;
     }
@@ -864,7 +865,7 @@ export default function App() {
         },
       });
     } catch (e) {
-      showAlert('Could not load message', e.message);
+      showToast('Could not load message', e.message, 'error');
     } finally {
       setLoadingHistoryId('');
     }
@@ -934,19 +935,19 @@ export default function App() {
     const activeCfg = cfgRef.current;
     const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
     if (item.hook && !hookUrl) {
-      showAlert(
+      showToast(
         'Webhook missing',
-        'This webhook is no longer saved in Credentials, so this message cannot be fetched.'
+        'This webhook is no longer saved in Credentials, so this message cannot be fetched.', 'error'
       );
       return;
     }
     const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
-      showAlert(
-        item.botId ? 'Bot missing' : 'Bot Token Required',
+      showToast(
+        item.botId ? 'Bot missing' : 'Bot token required',
         item.botId
           ? 'The bot that sent this message is no longer saved in Credentials.'
-          : 'Add a bot token in Credentials first.'
+          : 'Add a bot token in Credentials first.', 'error'
       );
       return;
     }
@@ -989,9 +990,9 @@ export default function App() {
       savedItemsRef.current = next;
       setSavedItems(next);
       await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-      showToast('Saved as Draft', `"${defaultTitle}" added to Saved Messages.`, 'success');
+      showToast('Message saved', `"${defaultTitle}" added to Saved Messages.`, 'success');
     } catch (e) {
-      showAlert('Could not save draft', e.message);
+      showToast('Could not save draft', e.message, 'error');
     } finally {
       setLoadingHistoryId('');
     }
@@ -1001,7 +1002,7 @@ export default function App() {
     const { matchedBot, botToken, resolvedGuildId, resolvedChannelName } =
       await resolveBotForLink({ guildId, channelId });
     if (!botToken) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
       return;
     }
     setLoadingHistoryId(`add:${messageId}`);
@@ -1014,7 +1015,7 @@ export default function App() {
       ]);
       if (me?.id && msg?.author?.id && msg.author.id !== me.id) {
         showToast(
-          'Not Allowed',
+          'Not allowed',
           'Only messages sent by your bot can be added to Sent Messages.',
           'error'
         );
@@ -1050,9 +1051,9 @@ export default function App() {
       sentHistoryRef.current = next;
       setSentHistory(next);
       await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
-      showToast('Message Added', 'Added to Sent Messages.', 'success');
+      showToast('Message added', 'Added to Sent Messages.', 'success');
     } catch (e) {
-      showAlert('Could not add message', e.message);
+      showToast('Could not add message', e.message, 'error');
     } finally {
       setLoadingHistoryId('');
     }
@@ -1062,7 +1063,7 @@ export default function App() {
     const { matchedBot, botToken, resolvedGuildId, resolvedChannelName } =
       await resolveBotForLink({ guildId, channelId });
     if (!botToken) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
       return;
     }
     setLoadingSavedLink(true);
@@ -1099,7 +1100,7 @@ export default function App() {
       await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
       showToast('Saved', `"${resolvedTitle}" added to Saved Messages.`, 'success');
     } catch (e) {
-      showAlert('Could not save message', e.message);
+      showToast('Could not save message', e.message, 'error');
     } finally {
       setLoadingSavedLink(false);
     }
@@ -1132,12 +1133,13 @@ export default function App() {
         );
       }
       await forget();
+      showToast('Message deleted', 'Removed from Discord.', 'success');
     } catch (e) {
       if (/unknown message/i.test(e.message)) {
         await forget();
-        showAlert('Already deleted', 'This message is no longer on Discord.');
+        showToast('Already deleted', 'This message is no longer on Discord.', 'info');
       } else {
-        showAlert('Could not delete message', e.message);
+        showToast('Could not delete message', e.message, 'error');
       }
     } finally {
       setLoadingHistoryId('');
@@ -1148,19 +1150,19 @@ export default function App() {
     const activeCfg = cfgRef.current;
     const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
     if (item.hook && !hookUrl) {
-      showAlert(
+      showToast(
         'Webhook missing',
-        'This webhook is no longer saved in Credentials, so this message cannot be deleted on Discord.'
+        'This webhook is no longer saved in Credentials, so this message cannot be deleted on Discord.', 'error'
       );
       return;
     }
     const botToken = resolveTokenForItem(activeCfg, item);
     if (!item.hook && !botToken) {
-      showAlert(
-        item.botId ? 'Bot missing' : 'Bot Token Required',
+      showToast(
+        item.botId ? 'Bot missing' : 'Bot token required',
         item.botId
           ? 'The bot that sent this message is no longer saved in Credentials, so this message cannot be deleted on Discord.'
-          : 'Add a bot token in Credentials first.'
+          : 'Add a bot token in Credentials first.', 'error'
       );
       return;
     }
@@ -1184,10 +1186,21 @@ ${item.snippet || ''}`,
   };
 
   const handleClearHistoryItem = async (item) => {
-    const next = sentHistoryRef.current.filter((x) => x.id !== item.id);
-    sentHistoryRef.current = next;
-    setSentHistory(next);
-    await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
+    const store = async (list) => {
+      sentHistoryRef.current = list;
+      setSentHistory(list);
+      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(list)).catch(() => {});
+    };
+    const index = sentHistoryRef.current.findIndex((x) => x.id === item.id);
+    await store(sentHistoryRef.current.filter((x) => x.id !== item.id));
+    showToast('Removed from history', '', 'info', {
+      label: 'Undo',
+      onPress: () => {
+        const list = sentHistoryRef.current.filter((x) => x.id !== item.id);
+        list.splice(Math.max(index, 0), 0, item);
+        store(list);
+      },
+    });
   };
 
   const handleClearAllHistory = async () => {

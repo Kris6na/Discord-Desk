@@ -61,7 +61,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                   max={25}
                   adds={[['Field', {}]]}
                   compact
-                  addButtonLabel="Add new field"
+                  addButtonLabel="Add field"
                   addButtonIcon={null}
                   renderHeaderActions={(x, put) => (
                     <HeaderInlineButton

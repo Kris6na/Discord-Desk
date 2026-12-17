@@ -467,7 +467,7 @@ export function ColorPickerModal({ visible, value, onSelect, onClose }) {
           </View>
           <View style={{ flex: 1 }}>
             <Button
-              title="Apply Color"
+              title="Apply color"
               disabled={!hasValid}
               onPress={() => done(draft)}
             />

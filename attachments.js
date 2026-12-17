@@ -12,7 +12,7 @@ import {
   easeLayout,
   RADIUS,
   BTN_MEDIUM,
-  showAlert,
+  showAlert, showToast,
 } from './ui';
 
 export const DISCORD_FILE_LIMIT_BYTES = 10 * 1024 * 1024;
@@ -94,12 +94,12 @@ export function useAttachments({
 
   const pickPhotos = async () => {
     if (files.length + existingCount >= 10) {
-      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
+      showToast('Attachment limit', 'You can attach up to 10 files per message.', 'error');
       return;
     }
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      showAlert('Permission Required', 'Allow photo library access to attach images.');
+      showToast('Permission required', 'Allow photo library access to attach images.', 'error');
       return;
     }
     const res = await ImagePicker.launchImageLibraryAsync({
@@ -133,7 +133,7 @@ export function useAttachments({
 
   const pickFiles = async () => {
     if (files.length + existingCount >= 10) {
-      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
+      showToast('Attachment limit', 'You can attach up to 10 files per message.', 'error');
       return;
     }
     const res = await DocumentPicker.getDocumentAsync({ multiple: true });
@@ -160,18 +160,18 @@ export function useAttachments({
 
   const pasteFromClipboard = async () => {
     if (files.length + existingCount >= 10) {
-      showAlert('Attachment limit', 'You can attach up to 10 files per message.');
+      showToast('Attachment limit', 'You can attach up to 10 files per message.', 'error');
       return;
     }
     try {
       const hasImage = await Clipboard.hasImageAsync();
       if (!hasImage) {
-        showAlert('No image found', 'Copy an image or screenshot to your clipboard first.');
+        showToast('No image found', 'Copy an image or screenshot to your clipboard first.', 'error');
         return;
       }
       const img = await Clipboard.getImageAsync({ format: 'png' });
       if (!img?.data) {
-        showAlert('No image found', 'Could not read an image from your clipboard.');
+        showToast('No image found', 'Could not read an image from your clipboard.', 'error');
         return;
       }
       const base64 = img.data.replace(/^data:[^;]+;base64,/, '');
@@ -200,7 +200,7 @@ export function useAttachments({
       });
       setAttachmentsOpen(true);
     } catch (e) {
-      showAlert('Paste failed', e?.message || 'Could not paste image from clipboard.');
+      showToast('Could not paste', e?.message || 'Could not paste image from clipboard.', 'error');
     }
   };
 
@@ -383,7 +383,7 @@ export function AttachmentsCard({
                 <Button
                   compact
                   quiet
-                  title="Add Images"
+                  title="Add images"
                   disabled={totalCount >= 10}
                   onPress={onPickPhotos}
                   style={{ paddingHorizontal: 8 }}
@@ -393,7 +393,7 @@ export function AttachmentsCard({
                 <Button
                   compact
                   quiet
-                  title="Paste Image"
+                  title="Paste image"
                   disabled={totalCount >= 10}
                   onPress={onPasteImage}
                   style={{ paddingHorizontal: 8 }}
@@ -403,7 +403,7 @@ export function AttachmentsCard({
                 <Button
                   compact
                   quiet
-                  title="Add Files"
+                  title="Add files"
                   disabled={totalCount >= 10}
                   onPress={onPickFiles}
                   style={{ paddingHorizontal: 8 }}

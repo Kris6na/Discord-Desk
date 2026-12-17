@@ -22,7 +22,7 @@ function openPreviewUrl(url) {
   const clean = String(url || '').trim();
   if (!/^https?:\/\/\S+$/i.test(clean)) return;
   Linking.openURL(clean).catch(() => {
-    showToast('Cannot open link', 'Could not open this URL.', 'error');
+    showToast('Could not open link', 'Could not open this URL.', 'error');
   });
 }
 

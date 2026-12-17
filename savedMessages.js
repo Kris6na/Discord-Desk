@@ -70,7 +70,7 @@ export function SavedMessagesWindow({
         showToast('Exported', `Saved ${saved}.`, 'success');
       }
     } catch (e) {
-      showAlert('Export failed', e?.message || 'Could not export saved messages.');
+      showToast('Could not export', e?.message || 'Could not export saved messages.', 'error');
     }
   };
 
@@ -87,7 +87,7 @@ export function SavedMessagesWindow({
         encoding: FileSystem.EncodingType.UTF8,
       });
       if (!raw || !raw.trim()) {
-        showAlert('Empty File', 'The selected backup file is empty.');
+        showToast('Empty file', 'The selected backup file is empty.', 'error');
         return;
       }
       const parsed = JSON.parse(raw);
@@ -97,22 +97,22 @@ export function SavedMessagesWindow({
         ? parsed.items
         : null;
       if (!list || !list.length) {
-        showAlert('Invalid Backup', 'No saved messages found in this file.');
+        showToast('Invalid backup', 'No saved messages found in this file.', 'error');
         return;
       }
       const valid = list.filter(
         (x) => x && typeof x === 'object' && (typeof x.f === 'object' || typeof x.type === 'string')
       );
       if (!valid.length) {
-        showAlert('Invalid Backup', 'No valid saved message templates found in this file.');
+        showToast('Invalid backup', 'No valid saved message templates found in this file.', 'error');
         return;
       }
       await onImport(valid);
     } catch (e) {
       if (e instanceof SyntaxError) {
-        showAlert('Invalid JSON', 'The selected file does not contain valid JSON.');
+        showToast('Invalid JSON', 'The selected file does not contain valid JSON.', 'error');
       } else {
-        showAlert('Import failed', e?.message || 'Could not read the selected backup file.');
+        showToast('Could not import', e?.message || 'Could not read the selected backup file.', 'error');
       }
     }
   };
@@ -145,11 +145,11 @@ export function SavedMessagesWindow({
   const confirmClearAll = () => {
     if (!items || !items.length || !onClearAll) return;
     showAlert(
-      'Clear all saved messages?',
+      'Delete all saved messages?',
       `This removes all ${items.length} saved drafts and templates from this device.`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Clear All', style: 'destructive', onPress: onClearAll },
+        { text: 'Delete all', style: 'destructive', onPress: onClearAll },
       ]
     );
   };
@@ -158,7 +158,7 @@ export function SavedMessagesWindow({
     if (!renameTarget || !onRename) return;
     const clean = renameDraft.trim();
     if (!clean) {
-      showAlert('Title Required', 'Enter a title for this saved message.');
+      showToast('Title required', 'Enter a title for this saved message.', 'error');
       return;
     }
     const targetId = renameTarget.id;
@@ -254,13 +254,13 @@ export function SavedMessagesWindow({
           {
             key: 'import',
             icon: 'download',
-            label: 'Import .json backup',
+            label: 'Import JSON file',
             onPress: handleImport,
           },
           {
             key: 'export-all',
             icon: 'upload',
-            label: 'Export all as .json',
+            label: 'Export all as JSON',
             disabled: !items || items.length === 0,
             onPress: () => handleExportList(items, 'discord-desk-templates'),
           },
@@ -268,7 +268,7 @@ export function SavedMessagesWindow({
             ? {
                 key: 'clear-all',
                 icon: 'trash-2',
-                label: 'Clear all saved',
+                label: 'Delete all saved messages',
                 tone: 'danger',
                 disabled: !items || items.length === 0,
                 onPress: confirmClearAll,
@@ -285,12 +285,6 @@ export function SavedMessagesWindow({
         actions={
           selectedItem
             ? [
-                {
-                  key: 'load',
-                  icon: 'edit-3',
-                  label: 'Load into Composer',
-                  onPress: () => onUse(selectedItem),
-                },
                 onRename
                   ? {
                       key: 'rename',
@@ -313,7 +307,7 @@ export function SavedMessagesWindow({
                 {
                   key: 'export-one',
                   icon: 'upload',
-                  label: 'Export as .json',
+                  label: 'Export JSON file',
                   onPress: () => {
                     const slug = (selectedItem.title || 'template')
                       .toLowerCase()

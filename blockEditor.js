@@ -67,8 +67,8 @@ export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], auto
         max={autoSplit ? 80 : 40}
         adds={nested ? inner : outer}
         compact={!!nested}
-        addMenuTitle={nested ? 'Add Inside Container' : 'Add Component Block'}
-        addButtonLabel={nested ? 'Add Inner Block' : 'Add Block'}
+        addMenuTitle={nested ? 'Add to container' : 'Add block'}
+        addButtonLabel="Add block"
         renderHeaderActions={(x, put) =>
           x.kind === 'Container' ? (
             <>

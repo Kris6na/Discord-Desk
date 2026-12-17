@@ -218,6 +218,16 @@ function inferToastTone(title = '', message = '') {
 export function showToast(title, message = '', tone = 'auto', action = null) {
   if (!toastListener) return;
   const resolvedTone = tone === 'auto' ? inferToastTone(title, message) : tone;
+  if (resolvedTone === 'error') {
+    const hint = /missing (permissions|access)/i.test(message)
+      ? 'Check the bot’s permissions for this channel.'
+      : /unknown (channel|webhook)/i.test(message)
+      ? 'Check that it still exists in Discord.'
+      : /\b401\b|unauthorized/i.test(message)
+      ? 'Check the token or webhook in Credentials.'
+      : '';
+    if (hint) message = `${message}\n${hint}`;
+  }
   const msgLen = (message || '').length;
   const extraMs = msgLen > 0 ? Math.min(2000, Math.round(msgLen * 28)) : 0;
   const duration = 2000 + extraMs;

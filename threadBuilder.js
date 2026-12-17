@@ -15,7 +15,7 @@ import {
   RADIUS,
   BTN_MEDIUM,
   BTN_SMALL,
-  showAlert,
+  showAlert, showToast,
 } from './ui';
 import {
   SearchablePickerModal,
@@ -385,7 +385,7 @@ export function ThreadBuilderWindow({
       cfg?.token ||
       '';
     if (!botToken.trim()) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
       return;
     }
 
@@ -511,7 +511,7 @@ export function ThreadBuilderWindow({
       name: b.name || b.discordName || 'Bot',
       kindBadge: 'Bot',
       badge: def?.kind === 'bot' && def.id === b.id ? 'Default' : '',
-      subtitle: b.discordName ? `@${b.discordName}` : 'Discord Bot',
+      subtitle: b.discordName ? `@${b.discordName}` : 'Discord bot',
     }));
   }, [cfg, bots]);
 
@@ -941,7 +941,7 @@ export function ThreadBuilderWindow({
             }}
           >
             <Button
-              title={sendProgress.busy ? 'Working...' : 'Create Thread'}
+              title={sendProgress.busy ? 'Working...' : 'Create thread'}
               disabled={!canSend}
               onPress={handleSendPress}
             />
@@ -952,7 +952,7 @@ export function ThreadBuilderWindow({
       {/* Bot Picker */}
       <SearchablePickerModal
         visible={pickerModal === 'from'}
-        title="Bot Sender"
+        title="Bot sender"
         items={botPickerItems}
         selectedId={activeBot?.id || ''}
         emptyText="No bots configured. Add a bot in Credentials."
@@ -1061,7 +1061,7 @@ export function ThreadBuilderWindow({
       {/* Add Thread Message Picker (Saved Messages) */}
       <SearchablePickerModal
         visible={pickerModal === 'addThreadMsg'}
-        title="Add Thread Message"
+        title="Add thread message"
         items={localSaved.map((item) => ({
           id: item.id,
           icon: 'bookmark',

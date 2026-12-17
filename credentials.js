@@ -144,7 +144,7 @@ export function Credentials({ cfg, save, navigation }) {
     };
     setD(cleaned);
     await save?.(cleaned, { silent: !successMsg });
-    if (successMsg) showAlert('Updated', successMsg);
+    if (successMsg) showToast('Updated', successMsg, 'success');
   };
 
   const persistHooksAndDefault = async (nextHooks, nextDefault) => {
@@ -165,6 +165,7 @@ export function Credentials({ cfg, save, navigation }) {
       b.id === botItem.id ? { ...b, defaultServerId: serverId } : b
     );
     await persistBotsAndDefault(nextBots, cur.defaultSender);
+    showToast('Default server updated', '', 'success');
   };
 
   const setDefaultChannelForServer = async (botId, serverId, channelId) => {
@@ -177,6 +178,7 @@ export function Credentials({ cfg, save, navigation }) {
       return { ...b, servers: nextServers };
     });
     await persistBotsAndDefault(nextBots, cur.defaultSender);
+    showToast(channelId ? 'Default channel updated' : 'Default channel cleared', '', 'success');
   };
 
   const openRenameModal = (kind, item) => {
@@ -188,7 +190,7 @@ export function Credentials({ cfg, save, navigation }) {
     if (!renameTarget) return;
     const clean = renameDraft.trim();
     if (!clean) {
-      showAlert('Name Required', 'Enter a name to continue.');
+      showToast('Name required', 'Enter a name to continue.', 'error');
       return;
     }
     const cur = dRef.current;
@@ -212,12 +214,12 @@ export function Credentials({ cfg, save, navigation }) {
   const addBot = async () => {
     const cleanToken = botTokenDraft.trim();
     if (!cleanToken) {
-      showAlert('Bot Token Required', 'Enter a Discord bot token to continue.');
+      showToast('Bot token required', 'Enter a Discord bot token to continue.', 'error');
       return;
     }
     const cur = dRef.current;
     if ((cur.bots || []).some((b) => (b.token || '').trim() === cleanToken)) {
-      showAlert('Bot Already Added', 'This bot is already in your list.');
+      showToast('Bot already added', 'This bot is already in your list.', 'error');
       return;
     }
     setAddingBot(true);
@@ -225,7 +227,7 @@ export function Credentials({ cfg, save, navigation }) {
       const info = await verifyBotToken(cleanToken);
       const discordName = info?.username || '';
       const resolvedName =
-        botNickname.trim() || info?.global_name || discordName || 'Discord Bot';
+        botNickname.trim() || info?.global_name || discordName || 'Discord bot';
       const avatarUrl = botAvatarUrl(info);
       const newId = info?.id ? `${info.id}-${Date.now()}` : `${Date.now()}`;
       const newBot = {
@@ -245,8 +247,9 @@ export function Credentials({ cfg, save, navigation }) {
       setBotTokenDraft('');
       setAddBotOpen(false);
       await persistBotsAndDefault(nextBots, nextDefault);
+      showToast('Bot added', '', 'success');
     } catch (e) {
-      showAlert('Invalid bot token', e.message);
+      showToast('Invalid bot token', e.message, 'error');
     } finally {
       setAddingBot(false);
     }
@@ -254,12 +257,12 @@ export function Credentials({ cfg, save, navigation }) {
 
   const removeBot = (botItem) => {
     showAlert(
-      'Delete bot?',
+      'Remove bot?',
       `Remove "${botItem.name}" and clear its cached servers?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Remove',
           style: 'destructive',
           onPress: async () => {
             for (const srv of botItem.servers || []) {
@@ -277,6 +280,7 @@ export function Credentials({ cfg, save, navigation }) {
                 : null;
             }
             await persistBotsAndDefault(nextBots, nextDefault);
+            showToast('Bot removed', '', 'success');
           },
         },
       ]
@@ -291,7 +295,7 @@ export function Credentials({ cfg, save, navigation }) {
       setAvailableGuilds(guilds);
       setGuildPickerBot(botItem);
     } catch (e) {
-      showAlert('Could not load servers', e.message);
+      showToast('Could not load servers', e.message, 'error');
     } finally {
       setLoadingGuildsBotId('');
     }
@@ -327,6 +331,7 @@ export function Credentials({ cfg, save, navigation }) {
       };
     });
     await persistBotsAndDefault(nextBots, cur.defaultSender);
+    showToast('Server added', '', 'success');
   };
 
   const runFetchGuildCache = async (botItem, srv, { silent = false } = {}) => {
@@ -349,14 +354,14 @@ export function Credentials({ cfg, save, navigation }) {
           res.members.length === 0
             ? '\n\n0 members synced — enable Server Members Intent in the Discord Developer Portal if you want @member autocomplete.'
             : '';
-        showAlert(
-          'Server Synced',
-          `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.members.length} members, and ${res.emojis.length} emojis for ${srv.name}.${memberHint}`
+        showToast(
+          'Server synced',
+          `Synced ${res.list.length} channels/threads, ${res.roles.length} roles, ${res.members.length} members, and ${res.emojis.length} emojis for ${srv.name}.${memberHint}`, 'success'
         );
       }
       return true;
     } catch (e) {
-      if (!silent) showAlert('Sync Failed', e.message);
+      if (!silent) showToast('Could not sync server', e.message, 'error');
       return false;
     } finally {
       setFetchingKey('');
@@ -377,14 +382,14 @@ export function Credentials({ cfg, save, navigation }) {
       }
       if (failCount === 0) {
         showToast(
-          'Servers Synced',
+          'Servers synced',
           `Synced ${okCount} ${okCount === 1 ? 'server' : 'servers'} for ${botItem.name}.`,
           'success'
         );
       } else {
-        showAlert(
-          'Sync Completed with Errors',
-          `Synced ${okCount} of ${servers.length} servers for ${botItem.name}. ${failCount} failed.`
+        showToast(
+          'Some servers did not sync',
+          `Synced ${okCount} of ${servers.length} servers for ${botItem.name}. ${failCount} failed.`, 'error'
         );
       }
     } finally {
@@ -396,25 +401,25 @@ export function Credentials({ cfg, save, navigation }) {
     const key = `${botItem.id}:${srv.id}`;
     const alreadyCached = !!guildStats[key]?.syncedAt;
     showAlert(
-      alreadyCached ? 'Resync Server Data?' : 'Sync Server Data?',
+      alreadyCached ? 'Sync server data again?' : 'Sync server data?',
       alreadyCached
-        ? `Resync channels, threads, roles, members, and emojis for "${srv.name}"?`
+        ? `Sync channels, threads, roles, members, and emojis for "${srv.name}"?`
         : `Sync channels, threads, roles, members, and emojis for "${srv.name}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
-        { text: alreadyCached ? 'Resync' : 'Sync', onPress: () => runFetchGuildCache(botItem, srv) },
+        { text: alreadyCached ? 'Sync again' : 'Sync', onPress: () => runFetchGuildCache(botItem, srv) },
       ]
     );
   };
 
   const confirmRemoveGuild = (botItem, srv) => {
     showAlert(
-      'Delete server?',
+      'Remove server?',
       `Remove "${srv.name}" from ${botItem.name} and clear its cached data?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Remove',
           style: 'destructive',
           onPress: async () => {
             await Cache.removeItem(botGuildCacheKey(botItem.id, srv.id)).catch(() => {});
@@ -442,6 +447,7 @@ export function Credentials({ cfg, save, navigation }) {
               return copy;
             });
             await persistBotsAndDefault(nextBots, cur.defaultSender);
+            showToast('Server removed', '', 'success');
           },
         },
       ]
@@ -452,11 +458,11 @@ export function Credentials({ cfg, save, navigation }) {
     const cleanUrl = hookUrl.trim();
     const label = hookName.trim();
     if (!label || !cleanUrl) {
-      showAlert('Missing fields', 'Enter both a webhook name and URL.');
+      showToast('Missing fields', 'Enter both a webhook name and URL.', 'error');
       return;
     }
     if (!isWebhook(cleanUrl)) {
-      showAlert('Invalid URL', 'Enter a valid Discord webhook URL.');
+      showToast('Invalid URL', 'Enter a valid Discord webhook URL.', 'error');
       return;
     }
     setAddingHook(true);
@@ -492,6 +498,7 @@ export function Credentials({ cfg, save, navigation }) {
       setHookUrl('');
       setAddHookOpen(false);
       await persistHooksAndDefault(nextHooks, nextDefault);
+      showToast('Webhook added', '', 'success');
     } finally {
       setAddingHook(false);
     }
@@ -499,12 +506,12 @@ export function Credentials({ cfg, save, navigation }) {
 
   const removeWebhook = (hookItem) => {
     showAlert(
-      'Delete webhook?',
+      'Remove webhook?',
       `Remove "${hookItem.name}"?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: 'Delete',
+          text: 'Remove',
           style: 'destructive',
           onPress: async () => {
             easeLayout();
@@ -519,6 +526,7 @@ export function Credentials({ cfg, save, navigation }) {
                 : null;
             }
             await persistHooksAndDefault(nextHooks, nextDefault);
+            showToast('Webhook removed', '', 'success');
           },
         },
       ]
@@ -797,7 +805,7 @@ export function Credentials({ cfg, save, navigation }) {
                           compact
                           quiet
                           icon="plus"
-                          title={isLoadingGuilds ? 'Loading servers…' : 'Add Server'}
+                          title={isLoadingGuilds ? 'Loading servers…' : 'Add server'}
                           disabled={isLoadingGuilds}
                           onPress={() => openSelectServer(b)}
                         />
@@ -850,7 +858,7 @@ export function Credentials({ cfg, save, navigation }) {
                 />
                 <Button
                   icon="check"
-                  title={addingBot ? 'Verifying…' : 'Save Bot Token'}
+                  title={addingBot ? 'Verifying…' : 'Save bot token'}
                   disabled={addingBot}
                   onPress={addBot}
                 />
@@ -859,7 +867,7 @@ export function Credentials({ cfg, save, navigation }) {
               <Button
                 quiet
                 icon="plus"
-                title="Add Bot Token"
+                title="Add bot token"
                 onPress={() => {
                   easeLayout();
                   setAddBotOpen(true);
@@ -971,7 +979,7 @@ export function Credentials({ cfg, save, navigation }) {
                 />
                 <Button
                   icon="check"
-                  title={addingHook ? 'Adding…' : 'Save Webhook URL'}
+                  title={addingHook ? 'Adding…' : 'Save webhook URL'}
                   disabled={addingHook}
                   onPress={addWebhook}
                 />
@@ -980,7 +988,7 @@ export function Credentials({ cfg, save, navigation }) {
               <Button
                 quiet
                 icon="plus"
-                title="Add Webhook URL"
+                title="Add webhook URL"
                 onPress={() => {
                   easeLayout();
                   setAddHookOpen(true);
@@ -995,7 +1003,7 @@ export function Credentials({ cfg, save, navigation }) {
       <ActionSheetMenu
         visible={!!activeBotMenu}
         title={activeBotMenu?.name || 'Bot'}
-        subtitle={activeBotMenu?.discordName ? `@${activeBotMenu.discordName}` : 'Discord Bot'}
+        subtitle={activeBotMenu?.discordName ? `@${activeBotMenu.discordName}` : 'Discord bot'}
         onClose={() => setBotMenuTarget(null)}
         actions={
           activeBotMenu
@@ -1004,17 +1012,18 @@ export function Credentials({ cfg, save, navigation }) {
                   d.defaultSender?.kind === 'bot' && d.defaultSender.id === activeBotMenu.id;
                 const hasServers = (activeBotMenu.servers || []).length > 0;
                 return [
-                  {
+                  isDef ? null : {
                     key: 'default',
                     icon: 'star',
-                    label: isDef ? 'Default sender' : 'Set as default sender',
-                    tone: isDef ? undefined : 'accent',
-                    disabled: isDef,
-                    onPress: () =>
-                      persistBotsAndDefault(dRef.current.bots || [], {
+                    label: 'Set as default sender',
+                    tone: 'accent',
+                    onPress: async () => {
+                      await persistBotsAndDefault(dRef.current.bots || [], {
                         kind: 'bot',
                         id: activeBotMenu.id,
-                      }),
+                      });
+                      showToast('Default sender updated', '', 'success');
+                    },
                   },
                   {
                     key: 'sync-all',
@@ -1022,13 +1031,6 @@ export function Credentials({ cfg, save, navigation }) {
                     label: 'Sync all servers',
                     disabled: !hasServers || !!fetchingKey || !!syncingAllBotId,
                     onPress: () => runSyncAllServers(activeBotMenu),
-                  },
-                  {
-                    key: 'add-server',
-                    icon: 'plus',
-                    label: 'Add server',
-                    disabled: loadingGuildsBotId === activeBotMenu.id,
-                    onPress: () => openSelectServer(activeBotMenu),
                   },
                   {
                     key: 'rename',
@@ -1039,7 +1041,7 @@ export function Credentials({ cfg, save, navigation }) {
                   {
                     key: 'delete',
                     icon: 'trash-2',
-                    label: 'Delete bot',
+                    label: 'Remove bot',
                     tone: 'danger',
                     onPress: () => removeBot(activeBotMenu),
                   },
@@ -1075,34 +1077,21 @@ export function Credentials({ cfg, save, navigation }) {
                   {
                     key: 'sync',
                     icon: 'download',
-                    label: isSynced ? 'Resync server' : 'Sync server',
+                    label: isSynced ? 'Sync server again' : 'Sync server',
                     tone: 'accent',
                     disabled: !!fetchingKey || !!syncingAllBotId,
                     onPress: () => confirmFetchGuild(bot, srv),
                   },
-                  {
-                    key: 'default-channel',
-                    icon: 'hash',
-                    label: 'Set default channel',
-                    disabled: !isSynced,
-                    onPress: () =>
-                      setChannelPickerTarget({
-                        botId: bot.id,
-                        serverId: srv.id,
-                        serverName: srv.name,
-                      }),
-                  },
-                  {
+                  isSrvDef ? null : {
                     key: 'default-server',
                     icon: 'star',
-                    label: isSrvDef ? 'Default server' : 'Set as default server',
-                    disabled: isSrvDef,
+                    label: 'Set as default server',
                     onPress: () => setDefaultServerForBot(bot, srv.id),
                   },
                   {
                     key: 'delete',
                     icon: 'trash-2',
-                    label: 'Delete server',
+                    label: 'Remove server',
                     tone: 'danger',
                     onPress: () => confirmRemoveGuild(bot, srv),
                   },
@@ -1131,17 +1120,18 @@ export function Credentials({ cfg, save, navigation }) {
                   d.defaultSender?.kind === 'webhook' &&
                   d.defaultSender.id === activeHookMenu.id;
                 return [
-                  {
+                  isDef ? null : {
                     key: 'default',
                     icon: 'star',
-                    label: isDef ? 'Default sender' : 'Set as default sender',
-                    tone: isDef ? undefined : 'accent',
-                    disabled: isDef,
-                    onPress: () =>
-                      persistHooksAndDefault(dRef.current.webhooks || [], {
+                    label: 'Set as default sender',
+                    tone: 'accent',
+                    onPress: async () => {
+                      await persistHooksAndDefault(dRef.current.webhooks || [], {
                         kind: 'webhook',
                         id: activeHookMenu.id,
-                      }),
+                      });
+                      showToast('Default sender updated', '', 'success');
+                    },
                   },
                   {
                     key: 'rename',
@@ -1152,7 +1142,7 @@ export function Credentials({ cfg, save, navigation }) {
                   {
                     key: 'delete',
                     icon: 'trash-2',
-                    label: 'Delete webhook',
+                    label: 'Remove webhook',
                     tone: 'danger',
                     onPress: () => removeWebhook(activeHookMenu),
                   },
@@ -1196,7 +1186,7 @@ export function Credentials({ cfg, save, navigation }) {
 
       <SearchablePickerModal
         visible={!!guildPickerBot}
-        title={guildPickerBot ? `Add Server (${guildPickerBot.name})` : 'Add Server'}
+        title={guildPickerBot ? `Add server (${guildPickerBot.name})` : 'Add server'}
         items={availableGuilds.map((g) => ({
           id: g.id,
           name: g.name,

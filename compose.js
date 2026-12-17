@@ -746,7 +746,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         setReplyOpen(false);
         setReplyAccessStatus('idle');
         setReplyAccessError('');
-        showToast('Reply Cleared', 'Replying to a message is only available for bots.', 'info');
+        showToast('Reply cleared', 'Replying to a message is only available for bots.', 'info');
       }
       setSenderKind('webhook');
       setHookId(found.id);
@@ -896,10 +896,10 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
           if (shouldLeave && leaveCb) {
             leaveCb();
           } else {
-            showAlert('Saved', `"${title}" saved to Saved Messages.`);
+            showToast('Saved', `"${title}" saved to Saved Messages.`, 'success');
           }
         } catch (e) {
-          showAlert('Save failed', e.message);
+          showToast('Could not save message', e.message, 'error');
         }
       };
 
@@ -914,7 +914,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         ]
       );
     } catch (e) {
-      showAlert('Save failed', e.message);
+      showToast('Could not save message', e.message, 'error');
     }
   };
 
@@ -982,7 +982,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
           : "This bot can't access that channel or message. Check permissions or switch bots.";
         setReplyAccessStatus('error');
         setReplyAccessError(errMsg);
-        showToast('Cannot Access Message', errMsg, 'error');
+        showToast('Could not access message', errMsg, 'error');
       }
     })();
     return () => {
@@ -1033,7 +1033,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
   const performSend = () => {
     if (!hasDestination) return;
     if (validationErr) {
-      showAlert('Check message', validationErr);
+      showToast('Check message', validationErr, 'error');
       return;
     }
 
@@ -1045,7 +1045,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         : activeBot?.token) || '';
 
     if (senderKind !== 'webhook' && !editing?.hook && !activeToken.trim()) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
       return;
     }
 
@@ -1109,7 +1109,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       null;
     const botToken = matchedBot?.token || (cfg?.token || '').trim();
     if (!botToken) {
-      showAlert('Bot Token Required', 'Add a bot token in Credentials first.');
+      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
       return;
     }
     setLoadingEditLink(true);
@@ -1146,7 +1146,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         },
       });
     } catch (e) {
-      showAlert('Could not load message', e.message);
+      showToast('Could not load message', e.message, 'error');
     } finally {
       setLoadingEditLink(false);
     }
@@ -1248,7 +1248,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       name: b.name || b.discordName || 'Bot',
       kindBadge: 'Bot',
       badge: def?.kind === 'bot' && def.id === b.id ? 'Default' : '',
-      subtitle: b.discordName ? `@${b.discordName}` : 'Discord Bot',
+      subtitle: b.discordName ? `@${b.discordName}` : 'Discord bot',
     }));
     const hookItems = hooks.map((h) => ({
       id: `webhook:${h.id}`,
@@ -1442,7 +1442,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title="Set Thread"
+                title="Set thread"
                 disabled={!threadNameDraft.trim()}
                 onPress={() => {
                   setF((old) => ({
@@ -1531,7 +1531,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title={loadingEditLink ? 'Loading...' : 'Load & Edit'}
+                title={loadingEditLink ? 'Loading...' : 'Load and edit'}
                 disabled={!editLinkValid || loadingEditLink}
                 onPress={handleEditByLinkSubmit}
               />
@@ -1723,7 +1723,7 @@ export function Compose({ navigation, route }) {
       if (!isDirty || allowLeaveRef.current) return;
       e.preventDefault();
       showAlert(
-        'Unsaved Changes',
+        'Unsaved changes',
         'Do you want to save this message before leaving, or discard your changes?',
         [
           { text: 'Cancel', style: 'cancel' },
@@ -2318,7 +2318,7 @@ export function Compose({ navigation, route }) {
                           setReplyAccessError('');
                           setReplyOpen(false);
                         }}
-                        accessibilityLabel="Exit reply mode"
+                        accessibilityLabel="Cancel reply"
                         hitSlop={8}
                         style={({ pressed }) => ({
                           padding: 4,
@@ -2669,14 +2669,14 @@ export function Compose({ navigation, route }) {
 
         <ActionSheetMenu
           visible={composeMenuOpen}
-          title="Advanced Options"
+          title="Message options"
           onClose={() => setComposeMenuOpen(false)}
           actions={[
             canReply
               ? {
                   key: 'toggle-reply',
                   icon: 'corner-up-left',
-                  label: replyOpen ? 'Exit reply mode' : 'Reply to message',
+                  label: replyOpen ? 'Cancel reply' : 'Reply to message',
                   tone: replyOpen ? 'accent' : 'default',
                   onPress: () => {
                     easeLayout();
