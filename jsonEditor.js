@@ -2,11 +2,9 @@ import { useState, useMemo } from 'react';
 import { Text, View, TextInput, Share, Keyboard, Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as Clipboard from 'expo-clipboard';
 import {
   Button,
   IconButton,
-  ActionSheetMenu,
   useTheme,
   RADIUS,
   FONT,
@@ -36,11 +34,97 @@ export async function exportJsonFile(baseName, jsonString) {
   return true;
 }
 
+const JSON_TOKEN_RE =
+  /("(?:\\.|[^"\\])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],:])/g;
+
+function highlightJson(text, isDark) {
+  if (!text) return null;
+  const palette = isDark
+    ? {
+        key: '#7DD3FC',
+        string: '#86EFAC',
+        number: '#FDBA74',
+        literal: '#C4B5FD',
+        punct: '#9AA6B8',
+      }
+    : {
+        key: '#0369A1',
+        string: '#15803D',
+        number: '#C2410C',
+        literal: '#6D28D9',
+        punct: '#64748B',
+      };
+
+  const spans = [];
+  let lastIndex = 0;
+  let match;
+  JSON_TOKEN_RE.lastIndex = 0;
+
+  while ((match = JSON_TOKEN_RE.exec(text)) !== null) {
+    const idx = match.index;
+    const token = match[0];
+    if (idx > lastIndex) {
+      spans.push(text.slice(lastIndex, idx));
+    }
+
+    if (token[0] === '"') {
+      if (token.endsWith(':')) {
+        const quoteEnd = token.lastIndexOf('"') + 1;
+        spans.push(
+          <Text key={`k-${idx}`} style={{ color: palette.key }}>
+            {token.slice(0, quoteEnd)}
+          </Text>
+        );
+        spans.push(
+          <Text key={`c-${idx}`} style={{ color: palette.punct }}>
+            {token.slice(quoteEnd)}
+          </Text>
+        );
+      } else {
+        spans.push(
+          <Text key={`s-${idx}`} style={{ color: palette.string }}>
+            {token}
+          </Text>
+        );
+      }
+    } else if (token === 'true' || token === 'false' || token === 'null') {
+      spans.push(
+        <Text key={`l-${idx}`} style={{ color: palette.literal }}>
+          {token}
+        </Text>
+      );
+    } else if (/^[{}\[\],:]$/.test(token)) {
+      spans.push(
+        <Text key={`p-${idx}`} style={{ color: palette.punct }}>
+          {token}
+        </Text>
+      );
+    } else {
+      spans.push(
+        <Text key={`n-${idx}`} style={{ color: palette.number }}>
+          {token}
+        </Text>
+      );
+    }
+
+    lastIndex = idx + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    spans.push(text.slice(lastIndex));
+  }
+
+  return <Text>{spans}</Text>;
+}
+
 export function useJsonEditor({
   editing,
+  canReply = false,
   setType,
   setF,
   setMentions,
+  setReplyOpen,
+  setThreadModeOpen,
   setMode,
   setSlideDir,
 }) {
@@ -88,15 +172,31 @@ export function useJsonEditor({
     setJsonText(next);
   };
 
-  const jsonValid = useMemo(() => {
-    if (!jsonText.trim()) return false;
+  const parsedJson = useMemo(() => {
+    if (!jsonText.trim()) return { valid: false, modeTag: '' };
     try {
-      JSON.parse(jsonText);
-      return true;
+      const obj = JSON.parse(jsonText);
+      const first = Array.isArray(obj?.messages)
+        ? obj.messages[0]?.data || obj.messages[0]
+        : Array.isArray(obj)
+        ? obj[0]
+        : obj;
+      let modeTag = '';
+      if (first && typeof first === 'object') {
+        if ('parent_message_link' in first || first.thread?.parent_message_link !== undefined) {
+          modeTag = 'Thread';
+        } else if ('message_reference' in first || 'reply_to' in first) {
+          modeTag = 'Reply';
+        }
+      }
+      return { valid: true, modeTag };
     } catch {
-      return false;
+      return { valid: false, modeTag: '' };
     }
   }, [jsonText]);
+
+  const jsonValid = parsedJson.valid;
+  const jsonModeTag = parsedJson.modeTag;
 
   const applyJson = () => {
     try {
@@ -108,25 +208,54 @@ export function useJsonEditor({
         if (wasV2 && converted.type !== 'Components') {
           showToast(
             'Could not change mode',
-            'Components V2 messages cannot be changed to Plain/Embed while editing.', 'error'
+            'Components V2 messages cannot be changed to Plain/Embed while editing.',
+            'error'
           );
           return;
         }
         if (!wasV2 && converted.type === 'Components') {
           showToast(
             'Could not change mode',
-            'Existing messages cannot be converted to Components V2 while editing.', 'error'
+            'Existing messages cannot be converted to Components V2 while editing.',
+            'error'
           );
           return;
         }
       }
+
+      const hasThreadField =
+        'parent_message_link' in first ||
+        (first.thread && typeof first.thread === 'object');
+      const hasReplyField =
+        'message_reference' in first || 'reply_to' in first;
+
       setType(converted.type);
       setF((old) => ({
         ...old,
         ...converted.f,
         embeds: converted.f.embeds || [],
         blocks: converted.f.blocks || [],
+        replyTo: canReply && !hasThreadField && hasReplyField ? converted.f.replyTo || '' : '',
+        parentLink: canReply && hasThreadField ? converted.f.parentLink || '' : '',
+        threadName:
+          hasThreadField || converted.f.threadName
+            ? converted.f.threadName || ''
+            : old.threadName || '',
       }));
+
+      if (canReply) {
+        if (hasThreadField) {
+          setThreadModeOpen?.(true);
+          setReplyOpen?.(false);
+        } else if (hasReplyField) {
+          setReplyOpen?.(true);
+          setThreadModeOpen?.(false);
+        } else {
+          setReplyOpen?.(false);
+          setThreadModeOpen?.(false);
+        }
+      }
+
       if (first.allowed_mentions && Array.isArray(first.allowed_mentions.parse)) {
         setMentions(first.allowed_mentions.parse.length > 0);
       }
@@ -204,38 +333,13 @@ export function useJsonEditor({
       if (e instanceof SyntaxError) {
         showToast('Invalid JSON', 'The selected file does not contain valid JSON.', 'error');
       } else {
-        showToast('Could not import', e?.message || 'Could not read the selected JSON file.', 'error');
+        showToast(
+          'Could not import',
+          e?.message || 'Could not read the selected JSON file.',
+          'error'
+        );
       }
     }
-  };
-
-  const handleJsonCopy = async () => {
-    if (!jsonText.trim()) return;
-    await Clipboard.setStringAsync(jsonText);
-    showToast('Copied', 'JSON copied to clipboard.', 'success');
-  };
-
-  const handleJsonPaste = async () => {
-    try {
-      const clip = await Clipboard.getStringAsync();
-      if (!clip || !clip.trim()) {
-        showToast('Clipboard empty', 'Copy JSON text first.', 'info');
-        return;
-      }
-      let next = clip;
-      try {
-        next = JSON.stringify(JSON.parse(clip), null, 2);
-      } catch {}
-      handleJsonChange(next);
-      showToast('Pasted', 'Clipboard content inserted.', 'success');
-    } catch (e) {
-      showToast('Could not paste', e?.message || 'Could not read clipboard.', 'error');
-    }
-  };
-
-  const handleJsonClear = () => {
-    if (!jsonText) return;
-    handleJsonChange('');
   };
 
   return {
@@ -243,6 +347,7 @@ export function useJsonEditor({
     jsonUndoStack,
     jsonRedoStack,
     jsonValid,
+    jsonModeTag,
     resetJson,
     enterJsonMode,
     handleJsonChange,
@@ -252,9 +357,6 @@ export function useJsonEditor({
     handleJsonCancel,
     handleJsonExport,
     handleJsonImportFile,
-    handleJsonCopy,
-    handleJsonPaste,
-    handleJsonClear,
   };
 }
 
@@ -263,6 +365,7 @@ export function JsonEditorPane({
   jsonUndoStack,
   jsonRedoStack,
   jsonValid,
+  jsonModeTag = '',
   onChange,
   onUndo,
   onRedo,
@@ -270,13 +373,10 @@ export function JsonEditorPane({
   onCancel,
   onExport,
   onImport,
-  onCopy,
-  onPaste,
-  onClear,
 }) {
-  const { colors, styles } = useTheme();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const { colors, styles, isDark } = useTheme();
   const hasText = Boolean((jsonText || '').trim());
+  const highlighted = useMemo(() => highlightJson(jsonText, isDark), [jsonText, isDark]);
 
   return (
     <View>
@@ -285,14 +385,15 @@ export function JsonEditorPane({
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: 8,
           marginBottom: 10,
         }}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={styles.medium}>JSON Payload</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+          <Text style={styles.medium}>JSON</Text>
           <View
             style={{
-              paddingHorizontal: 10,
+              paddingHorizontal: 9,
               paddingVertical: 3,
               borderRadius: RADIUS.pill,
               backgroundColor: jsonValid ? colors.accentSoft : colors.dangerBg,
@@ -309,6 +410,22 @@ export function JsonEditorPane({
               {jsonValid ? 'Valid' : 'Syntax error'}
             </Text>
           </View>
+          {jsonValid && jsonModeTag ? (
+            <View
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 3,
+                borderRadius: RADIUS.pill,
+                backgroundColor: colors.cardAlt,
+                borderWidth: 1,
+                borderColor: colors.border,
+              }}
+            >
+              <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                {jsonModeTag}
+              </Text>
+            </View>
+          ) : null}
         </View>
 
         <View style={{ flexDirection: 'row', gap: 6 }}>
@@ -328,18 +445,21 @@ export function JsonEditorPane({
           />
           <IconButton
             compact
-            icon="more-horizontal"
-            accessibilityLabel="More JSON actions"
-            onPress={() => {
-              Keyboard.dismiss();
-              setMenuOpen(true);
-            }}
+            icon="download"
+            accessibilityLabel="Import JSON file"
+            onPress={onImport}
+          />
+          <IconButton
+            compact
+            icon="upload"
+            accessibilityLabel="Export JSON file"
+            disabled={!hasText}
+            onPress={onExport}
           />
         </View>
       </View>
 
       <TextInput
-        value={jsonText}
         onChangeText={onChange}
         multiline
         autoCapitalize="none"
@@ -348,6 +468,7 @@ export function JsonEditorPane({
         style={{
           fontFamily: FONT.mono,
           fontSize: SIZE.small,
+          lineHeight: 19,
           color: colors.text,
           backgroundColor: colors.card,
           borderWidth: 1,
@@ -357,7 +478,9 @@ export function JsonEditorPane({
           minHeight: 300,
           marginBottom: 14,
         }}
-      />
+      >
+        {highlighted}
+      </TextInput>
 
       <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
         <View style={{ flex: 1 }}>
@@ -367,48 +490,6 @@ export function JsonEditorPane({
           <Button title="Apply" disabled={!jsonValid} onPress={onApply} />
         </View>
       </View>
-
-      <ActionSheetMenu
-        visible={menuOpen}
-        title="JSON options"
-        onClose={() => setMenuOpen(false)}
-        actions={[
-          {
-            key: 'copy',
-            icon: 'copy',
-            label: 'Copy JSON',
-            disabled: !hasText,
-            onPress: onCopy,
-          },
-          {
-            key: 'paste',
-            icon: 'clipboard',
-            label: 'Paste JSON',
-            onPress: onPaste,
-          },
-          {
-            key: 'import',
-            icon: 'download',
-            label: 'Import JSON file',
-            onPress: onImport,
-          },
-          {
-            key: 'export',
-            icon: 'upload',
-            label: 'Export JSON file',
-            disabled: !hasText,
-            onPress: onExport,
-          },
-          {
-            key: 'clear',
-            icon: 'trash-2',
-            label: 'Clear JSON',
-            tone: 'danger',
-            disabled: !jsonText,
-            onPress: onClear,
-          },
-        ]}
-      />
     </View>
   );
 }

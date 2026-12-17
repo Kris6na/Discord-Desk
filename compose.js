@@ -143,6 +143,9 @@ export function Compose({ navigation, route }) {
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
+    replyParsed,
+    parentParsed,
+    parentChannelName,
     attachmentsOpen,
     setAttachmentsOpen,
     suggestionsEnabled,
@@ -359,6 +362,7 @@ export function Compose({ navigation, route }) {
                 jsonUndoStack={jsonEditor.jsonUndoStack}
                 jsonRedoStack={jsonEditor.jsonRedoStack}
                 jsonValid={jsonEditor.jsonValid}
+                jsonModeTag={jsonEditor.jsonModeTag}
                 onChange={jsonEditor.handleJsonChange}
                 onUndo={jsonEditor.handleJsonUndo}
                 onRedo={jsonEditor.handleJsonRedo}
@@ -366,9 +370,6 @@ export function Compose({ navigation, route }) {
                 onCancel={jsonEditor.handleJsonCancel}
                 onExport={jsonEditor.handleJsonExport}
                 onImport={jsonEditor.handleJsonImportFile}
-                onCopy={jsonEditor.handleJsonCopy}
-                onPaste={jsonEditor.handleJsonPaste}
-                onClear={jsonEditor.handleJsonClear}
               />
             ) : null}
 
@@ -381,6 +382,28 @@ export function Compose({ navigation, route }) {
                   roles={roles}
                   members={members}
                   files={effectiveFiles}
+                  replyInfo={
+                    canReply && replyOpen
+                      ? {
+                          messageId: replyParsed?.messageId || '',
+                          channelId: replyParsed?.channelId || '',
+                        }
+                      : null
+                  }
+                  threadInfo={
+                    canReply && threadModeOpen
+                      ? {
+                          name: (f.threadName || '').trim(),
+                          parentId: parentParsed?.messageId || '',
+                          channelName: parentChannelName || '',
+                        }
+                      : (f.threadName || '').trim()
+                      ? {
+                          name: (f.threadName || '').trim(),
+                          isNewThread: true,
+                        }
+                      : null
+                  }
                   sender={
                     senderDisplayName || isWebhookSender
                       ? {

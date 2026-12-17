@@ -601,31 +601,116 @@ const Btn = ({ b }) => {
   );
 };
 
-function ReplyBanner({ messageRef }) {
-  const msgId = String(messageRef?.message_id || '').trim();
-  if (!msgId) return null;
+function ReplyBanner({ messageRef, replyInfo, channels = [] }) {
+  const msgId = String(replyInfo?.messageId || messageRef?.message_id || '').trim();
+  if (!replyInfo && !msgId) return null;
+  const chHit = replyInfo?.channelId
+    ? channels.find((x) => x.id === replyInfo.channelId)
+    : null;
+  const chLabel = chHit ? ` in ${chHit.label || chHit.name}` : '';
+  const label = msgId
+    ? `Replying to message #${msgId.slice(-6)}${chLabel}`
+    : 'Replying to message (paste link in Editor)';
+
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        marginBottom: 6,
-        paddingLeft: 12,
+        marginBottom: 8,
+        paddingLeft: 14,
       }}
     >
-      <Feather name="corner-up-left" size={13} color="#949BA4" />
+      <View
+        style={{
+          width: 14,
+          height: 10,
+          borderLeftWidth: 2,
+          borderTopWidth: 2,
+          borderTopLeftRadius: 6,
+          borderColor: '#4E5058',
+          marginTop: 4,
+        }}
+      />
+      <Feather name="corner-up-left" size={12} color="#949BA4" />
       <Text
         numberOfLines={1}
         style={{
-          fontFamily: FONT.regular,
+          fontFamily: FONT.medium,
           fontSize: 12,
-          color: '#949BA4',
+          color: '#B5BAC1',
           flex: 1,
         }}
       >
-        Replying to message #{msgId.slice(-6)}
+        {label}
       </Text>
+    </View>
+  );
+}
+
+function ThreadHeaderBanner({ threadInfo }) {
+  if (!threadInfo) return null;
+  const title = threadInfo.name || 'Untitled thread';
+  const subtitle = threadInfo.isNewThread
+    ? 'New thread'
+    : threadInfo.parentId
+    ? `Started from message #${threadInfo.parentId.slice(-6)}${
+        threadInfo.channelName ? ` in ${threadInfo.channelName}` : ''
+      }`
+    : 'Attach to parent message (paste link in Editor)';
+
+  return (
+    <View
+      style={{
+        backgroundColor: '#2B2D31',
+        borderRadius: RADIUS.field,
+        borderWidth: 1,
+        borderColor: '#3F4147',
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        marginBottom: 10,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+      }}
+    >
+      <View
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          backgroundColor: '#3C4270',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Feather name="message-square" size={15} color="#C9CDFB" />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text
+          numberOfLines={1}
+          style={{
+            fontFamily: FONT.medium,
+            fontWeight: '700',
+            fontSize: 14,
+            color: '#F2F3F5',
+          }}
+        >
+          {title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{
+            fontFamily: FONT.regular,
+            fontSize: 12,
+            color: '#949BA4',
+            marginTop: 1,
+          }}
+        >
+          {subtitle}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -727,7 +812,7 @@ function EmbedImageCollage({ urls, Picture }) {
   );
 }
 
-function MessageCard({ message, channels, roles, members, files, partFiles, sender, showHeader }) {
+function MessageCard({ message, channels, roles, members, files, partFiles, sender, replyInfo, showHeader }) {
   const availableFiles = [...(partFiles || []), ...(files || [])];
 
   const resolveUrl = (url) => {
@@ -874,7 +959,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
 
   return (
     <View style={{ backgroundColor: '#313338', borderRadius: RADIUS.field, padding: 12 }}>
-      {showHeader && <ReplyBanner messageRef={message.message_reference} />}
+      {showHeader && <ReplyBanner messageRef={message.message_reference} replyInfo={replyInfo} channels={channels} />}
       {showHeader && <SenderHeader sender={sender} />}
       {message.content ? <View style={{ marginBottom: 8 }}>{md(message.content)}</View> : null}
       {!message.components ? (
@@ -967,16 +1052,26 @@ export default function Preview({
   members = [],
   files = [],
   sender = null,
+  replyInfo = null,
+  threadInfo = null,
 }) {
   const { colors, styles } = useTheme();
   const list = parts && parts.length ? parts : [{ message, files }];
+  const previewLabel = threadInfo
+    ? list.length > 1
+      ? `Preview — Thread with ${list.length} sequential messages`
+      : 'Preview — Thread message (approximate)'
+    : replyInfo
+    ? list.length > 1
+      ? `Preview — Reply auto-splits into ${list.length} messages`
+      : 'Preview — Reply (approximate)'
+    : list.length > 1
+    ? `Preview — Auto-splits into ${list.length} sequential messages`
+    : 'Preview (approximate)';
+
   return (
     <View>
-      <Text style={styles.muted}>
-        {list.length > 1
-          ? `Preview — Auto-splits into ${list.length} sequential messages`
-          : 'Preview (approximate)'}
-      </Text>
+      <Text style={styles.muted}>{previewLabel}</Text>
       {list.length > 1 && (
         <View
           style={{
@@ -989,11 +1084,23 @@ export default function Preview({
           }}
         >
           <Text style={styles.text}>
-            Your message will be sent in {list.length} parts in exact order.
+            {threadInfo
+              ? `Your thread will be created and ${list.length} messages will post inside it in exact order.`
+              : `Your message will be sent in ${list.length} parts in exact order.`}
           </Text>
         </View>
       )}
-      <View style={{ gap: 12 }}>
+      <ThreadHeaderBanner threadInfo={threadInfo} />
+      <View
+        style={[
+          { gap: 12 },
+          threadInfo && {
+            borderLeftWidth: 3,
+            borderLeftColor: '#4E5058',
+            paddingLeft: 10,
+          },
+        ]}
+      >
         {list.map((p, idx) => (
           <View key={idx}>
             {list.length > 1 && (
@@ -1009,6 +1116,7 @@ export default function Preview({
               files={files}
               partFiles={p.files}
               sender={sender}
+              replyInfo={threadInfo ? null : replyInfo}
               showHeader={idx === 0}
             />
           </View>

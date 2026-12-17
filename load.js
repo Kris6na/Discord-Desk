@@ -80,10 +80,24 @@ function block(p, i) {
 
 export function fromMessage(m) {
   const silent = !!(m.flags & 4096);
+  const ref = m.message_reference;
+  const replyTo =
+    typeof m.reply_to === 'string' && m.reply_to.trim()
+      ? m.reply_to.trim()
+      : ref?.message_id
+      ? ref.guild_id && ref.channel_id
+        ? `https://discord.com/channels/${ref.guild_id}/${ref.channel_id}/${ref.message_id}`
+        : String(ref.message_id)
+      : '';
+  const parentLink = String(
+    m.parent_message_link || m.thread?.parent_message_link || ''
+  ).trim();
   const profile = {
     username: m.username || '',
     avatar: m.avatar_url || '',
-    threadName: m.thread_name || '',
+    threadName: m.thread_name || m.thread?.name || '',
+    ...(replyTo ? { replyTo } : {}),
+    ...(parentLink ? { parentLink } : {}),
   };
   if (m.flags & 32768) {
     return { type: 'Components', f: { silent, ...profile, blocks: (m.components || []).map(block) } };

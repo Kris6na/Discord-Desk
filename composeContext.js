@@ -177,9 +177,12 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
 
   const jsonEditor = useJsonEditor({
     editing,
+    canReply: senderKind === 'bot' && !editing,
     setType,
     setF,
     setMentions,
+    setReplyOpen,
+    setThreadModeOpen,
     setMode,
     setSlideDir,
   });
@@ -561,6 +564,25 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
 
   const currentPayloadObject = useMemo(() => {
     const whole = buildMessage(type, buildForm, mentionArg, effectiveFiles, emojis);
+    if (canReply && replyOpen) {
+      const ref = parseMessageRef(f.replyTo);
+      return {
+        ...whole,
+        message_reference: {
+          message_id: ref?.messageId || '',
+          ...(ref?.channelId ? { channel_id: ref.channelId } : {}),
+          ...(ref?.guildId ? { guild_id: ref.guildId } : {}),
+          fail_if_not_exists: false,
+        },
+      };
+    }
+    if (canReply && threadModeOpen) {
+      return {
+        ...whole,
+        parent_message_link: (f.parentLink || '').trim(),
+        thread_name: (f.threadName || '').trim(),
+      };
+    }
     if (senderKind === 'webhook' && (activeHook || editing?.hook)) {
       return {
         ...whole,
@@ -570,7 +592,20 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       };
     }
     return whole;
-  }, [type, buildForm, f, mentionArg, effectiveFiles, emojis, senderKind, activeHook, editing]);
+  }, [
+    type,
+    buildForm,
+    f,
+    mentionArg,
+    effectiveFiles,
+    emojis,
+    canReply,
+    replyOpen,
+    threadModeOpen,
+    senderKind,
+    activeHook,
+    editing,
+  ]);
 
   const handleModeChange = (tab) => {
     if (tab === mode) return;
@@ -1241,6 +1276,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     setThreadModeOpen,
     parentAccessStatus,
     parentAccessError,
+    parentParsed,
+    parentChannelName: parentCheck.data?.channelName ? `#${parentCheck.data.channelName}` : '',
     confirmParent: parentCheck.confirm,
     setEditLinkModalOpen,
     setEditLinkDraft,
