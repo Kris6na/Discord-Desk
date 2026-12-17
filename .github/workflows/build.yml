@@ -25,12 +25,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check signing secrets
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KS_PASS" ] || [ -z "$ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Missing signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, or KEY_PASSWORD)."
+            exit 1
+          fi
+
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'npm'
 
       - run: npm ci
+
+      - run: npm test
 
       - name: Set automatic build version
         id: version
@@ -145,13 +159,13 @@ jobs:
             gh release create "$TAG" "$APK_PATH" --target "$GITHUB_SHA" --title "Discord Desk v$VERSION (Build $VERSION_CODE)" --generate-notes
           fi
 
-      - name: Keep only the 2 newest releases
+      - name: Keep only the 5 newest releases
         if: ${{ github.event_name == 'push' || inputs.publish_release }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release list --exclude-drafts --limit 100 --json tagName,publishedAt \
-            --jq 'sort_by(.publishedAt) | reverse | .[2:] | .[].tagName' |
+            --jq 'sort_by(.publishedAt) | reverse | .[5:] | .[].tagName' |
           while read -r tag; do
             gh release delete "$tag" --cleanup-tag --yes
           done
