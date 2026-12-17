@@ -711,11 +711,14 @@ export function check(m, files = []) {
   );
 }
 
-export function checkParts(parts) {
+export function checkParts(parts, maxParts = MAX_SPLIT_PARTS, { isEdit = false } = {}) {
   if (!parts || !parts.length) return 'Write a message or attach a file.';
-  const maxParts = MAX_SPLIT_PARTS;
-  if (parts.length > maxParts) {
-    return `Needs ${parts.length} messages, which exceeds the ${maxParts}-message split limit. Shorten text to fit within ${maxParts} parts.`;
+  const limit = maxParts || MAX_SPLIT_PARTS;
+  if (parts.length > limit) {
+    if (isEdit) {
+      return `Too long to fit in the original ${limit} ${limit === 1 ? 'message' : 'messages'}. Shorten your text to update.`;
+    }
+    return `Needs ${parts.length} messages, which exceeds the ${limit}-message split limit. Shorten text to fit within ${limit} parts.`;
   }
   const totalChars = parts.reduce((sum, p) => {
     const m = p.message;

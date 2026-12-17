@@ -138,6 +138,8 @@ export function Compose({ navigation, route }) {
     savedTitle,
     replyOpen,
     setReplyOpen,
+    threadModeOpen,
+    setThreadModeOpen,
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
@@ -632,8 +634,28 @@ export function Compose({ navigation, route }) {
                       setF((old) => ({ ...old, replyTo: '' }));
                       setReplyOpen(false);
                     } else {
-                      setF((old) => ({ ...old, threadId: '', threadName: '' }));
+                      setThreadModeOpen(false);
+                      setF((old) => ({ ...old, threadId: '', threadName: '', parentLink: '' }));
                       setReplyOpen(true);
+                    }
+                  },
+                }
+              : null,
+            canReply
+              ? {
+                  key: 'toggle-thread-mode',
+                  icon: 'message-square',
+                  label: threadModeOpen ? 'Cancel thread mode' : 'Start thread on message',
+                  tone: threadModeOpen ? 'accent' : 'default',
+                  onPress: () => {
+                    easeLayout();
+                    if (threadModeOpen) {
+                      setF((old) => ({ ...old, parentLink: '', threadName: '' }));
+                      setThreadModeOpen(false);
+                    } else {
+                      setReplyOpen(false);
+                      setF((old) => ({ ...old, replyTo: '', threadId: '' }));
+                      setThreadModeOpen(true);
                     }
                   },
                 }

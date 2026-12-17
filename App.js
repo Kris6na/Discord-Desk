@@ -23,7 +23,6 @@ import { useMessageLists } from './useMessageLists';
 import {
   SavedMessagesWindow,
   EditHistoryWindow,
-  ThreadBuilderWindow,
   botGuildCacheKey,
   getBots,
 } from './windows';
@@ -102,12 +101,6 @@ function AppShell({
       params: () => ({ loadKey: Date.now(), initialLoad: null }),
     },
     {
-      id: 'ThreadBuilder',
-      title: 'Thread Builder',
-      subtitle: 'Threads with queued messages',
-      icon: 'message-square',
-    },
-    {
       id: 'EditHistory',
       title: 'Sent Messages',
       subtitle: 'Recently sent messages',
@@ -154,8 +147,7 @@ function AppShell({
               if (
                 current === 'Home' ||
                 current === 'Saved' ||
-                current === 'EditHistory' ||
-                current === 'ThreadBuilder'
+                current === 'EditHistory'
               ) {
                 refreshLists();
               }
@@ -290,18 +282,6 @@ function AppShell({
               </Stack.Screen>
 
               <Stack.Screen name="Compose" component={Compose} />
-
-              <Stack.Screen name="ThreadBuilder">
-                {({ navigation }) => (
-                  <ThreadBuilderWindow
-                    cfg={cfg}
-                    savedItems={savedItems}
-                    sentHistory={sentHistory}
-                    onRefreshLists={refreshLists}
-                    onBack={() => navigation.goBack()}
-                  />
-                )}
-              </Stack.Screen>
 
               <Stack.Screen name="Saved">
                 {({ navigation }) => (

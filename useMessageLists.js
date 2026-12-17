@@ -24,6 +24,74 @@ function buildSavedSnippet(parsed, rawMsg) {
   return String(text || '').trim().slice(0, 90);
 }
 
+function stitchParsedMessages(parsedList) {
+  if (!parsedList.length) return { type: 'Plain', f: {} };
+  if (parsedList.length === 1) return parsedList[0];
+  const hasComponents = parsedList.some((p) => p.type === 'Components');
+  if (hasComponents) {
+    return {
+      type: 'Components',
+      f: {
+        ...(parsedList[0].f || {}),
+        blocks: parsedList.flatMap((p) => p.f?.blocks || []),
+      },
+    };
+  }
+  const hasEmbed = parsedList.some((p) => p.type === 'Embed');
+  const combinedText = parsedList
+    .map((p) => (p.type === 'Embed' ? p.f?.above || '' : p.f?.body || ''))
+    .filter(Boolean)
+    .join('\n\n');
+  if (hasEmbed) {
+    return {
+      type: 'Embed',
+      f: {
+        ...(parsedList[0].f || {}),
+        above: combinedText,
+        embeds: parsedList.flatMap((p) => p.f?.embeds || []),
+      },
+    };
+  }
+  return {
+    type: 'Plain',
+    f: {
+      ...(parsedList[0].f || {}),
+      body: combinedText,
+    },
+  };
+}
+
+async function fetchItemMessages(item, { hookUrl, botToken }) {
+  const ids =
+    Array.isArray(item.partIds) && item.partIds.length > 0 ? item.partIds : [item.id];
+  const survivingMsgs = [];
+  const survivingIds = [];
+  const missingNums = [];
+
+  for (let i = 0; i < ids.length; i += 1) {
+    const id = ids[i];
+    try {
+      const msg = item.hook
+        ? await webhook(hookUrl, {
+            id,
+            method: 'GET',
+            threadId: item.threadId || undefined,
+          })
+        : await discord(botToken, `/channels/${item.channel}/messages/${id}`);
+      survivingMsgs.push(msg);
+      survivingIds.push(id);
+    } catch (e) {
+      if (ids.length > 1 && (/^404\b|\(404\)/.test(e.message) || /unknown message/i.test(e.message))) {
+        missingNums.push(i + 1);
+      } else {
+        throw e;
+      }
+    }
+  }
+
+  return { survivingMsgs, survivingIds, missingNums, totalCount: ids.length };
+}
+
 export function useMessageLists(cfgRef) {
   const [savedItems, setSavedItems] = useState([]);
   const savedItemsRef = useRef(savedItems);
@@ -172,21 +240,37 @@ export function useMessageLists(cfgRef) {
     }
     setLoadingHistoryId(reuse ? `reuse:${item.id}` : item.id);
     try {
-      const msg = item.hook
-        ? await webhook(hookUrl, {
-            id: item.id,
-            method: 'GET',
-            threadId: item.threadId || undefined,
-          })
-        : await discord(botToken, `/channels/${item.channel}/messages/${item.id}`);
-      const parsed = fromMessage(msg);
+      const { survivingMsgs, survivingIds, missingNums } = await fetchItemMessages(item, {
+        hookUrl,
+        botToken,
+      });
+      if (!survivingMsgs.length) {
+        showToast('Message deleted', 'This message no longer exists on Discord.', 'error');
+        return;
+      }
+      if (missingNums.length > 0) {
+        const partLabel =
+          missingNums.length === 1
+            ? `Part ${missingNums[0]} was`
+            : `Parts ${missingNums.join(', ')} were`;
+        const remLabel =
+          survivingIds.length === 1 ? '1 remaining part' : `remaining ${survivingIds.length} parts`;
+        showToast(
+          'Missing part detected',
+          `${partLabel} deleted on Discord — editing the ${remLabel}.`,
+          'info'
+        );
+      }
+      const msg = survivingMsgs[0];
+      const parsed = stitchParsedMessages(survivingMsgs.map((m) => fromMessage(m)));
       navigation.replace('Compose', {
         loadKey: Date.now(),
         initialLoad: {
           kind: reuse ? 'reuseSent' : 'editSent',
           parsed,
           meta: {
-            id: item.id,
+            id: survivingIds[0],
+            partIds: survivingIds.length > 1 ? survivingIds : undefined,
             channel: item.channel,
             attachments: (msg?.attachments || []).map((a) => ({
               id: a.id,
@@ -291,14 +375,23 @@ export function useMessageLists(cfgRef) {
     }
     setLoadingHistoryId(`save:${item.id}`);
     try {
-      const msg = item.hook
-        ? await webhook(hookUrl, {
-            id: item.id,
-            method: 'GET',
-            threadId: item.threadId || undefined,
-          })
-        : await discord(botToken, `/channels/${item.channel}/messages/${item.id}`);
-      const parsed = fromMessage(msg);
+      const { survivingMsgs, missingNums } = await fetchItemMessages(item, {
+        hookUrl,
+        botToken,
+      });
+      if (!survivingMsgs.length) {
+        showToast('Message deleted', 'This message no longer exists on Discord.', 'error');
+        return;
+      }
+      if (missingNums.length > 0) {
+        const partLabel =
+          missingNums.length === 1
+            ? `Part ${missingNums[0]} was`
+            : `Parts ${missingNums.join(', ')} were`;
+        showToast('Missing part skipped', `${partLabel} deleted on Discord and skipped.`, 'info');
+      }
+      const msg = survivingMsgs[0];
+      const parsed = stitchParsedMessages(survivingMsgs.map((m) => fromMessage(m)));
       const snippet = buildSavedSnippet(parsed, msg) || item.snippet || '';
       const defaultTitle =
         (snippet && snippet.slice(0, 40).trim()) ||
@@ -449,24 +542,44 @@ export function useMessageLists(cfgRef) {
       await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
     };
     try {
-      if (item.hook) {
-        const hookUrl = resolveWebhookUrlForItem(activeCfg, item);
-        await webhook(hookUrl, {
-          id: item.id,
-          method: 'DELETE',
-          threadId: item.threadId || undefined,
-        });
-      } else {
-        const botToken = resolveTokenForItem(activeCfg, item);
-        await discord(
-          botToken,
-          `/channels/${item.channel}/messages/${item.id}`,
-          undefined,
-          'DELETE'
-        );
+      const idsToDelete =
+        Array.isArray(item.partIds) && item.partIds.length > 0 ? item.partIds : [item.id];
+      const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
+      const botToken = item.hook ? '' : resolveTokenForItem(activeCfg, item);
+      let deletedCount = 0;
+      for (const msgId of idsToDelete) {
+        try {
+          if (item.hook) {
+            await webhook(hookUrl, {
+              id: msgId,
+              method: 'DELETE',
+              threadId: item.threadId || undefined,
+            });
+          } else {
+            await discord(
+              botToken,
+              `/channels/${item.channel}/messages/${msgId}`,
+              undefined,
+              'DELETE'
+            );
+          }
+          deletedCount += 1;
+        } catch (err) {
+          if (!/unknown message/i.test(err.message) && idsToDelete.length === 1) {
+            throw err;
+          }
+        }
       }
       await forget();
-      showToast('Message deleted', 'Removed from Discord.', 'success');
+      showToast(
+        deletedCount > 0 ? 'Message deleted' : 'Already deleted',
+        deletedCount > 0
+          ? idsToDelete.length > 1
+            ? `Removed ${deletedCount} parts from Discord.`
+            : 'Removed from Discord.'
+          : 'This message is no longer on Discord.',
+        deletedCount > 0 ? 'success' : 'info'
+      );
     } catch (e) {
       if (/unknown message/i.test(e.message)) {
         await forget();

@@ -194,9 +194,30 @@ async function cancellableSleep(ms, cancelRef) {
 async function appendSentHistory(entries) {
   if (!entries.length) return;
   try {
+    const grouped =
+      entries.length > 1
+        ? [
+            {
+              ...entries[0],
+              partIds: entries.map((e) => e.id),
+              partCount: entries.length,
+            },
+          ]
+        : entries;
     const raw = await Cache.getItem(SENT_HISTORY_KEY);
     const prev = raw ? JSON.parse(raw) : [];
-    const next = [...entries, ...prev].slice(0, MAX_SENT_HISTORY);
+    const next = [...grouped, ...prev].slice(0, MAX_SENT_HISTORY);
+    await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+async function updateSentHistoryEntry(firstId, patch) {
+  if (!firstId) return;
+  try {
+    const raw = await Cache.getItem(SENT_HISTORY_KEY);
+    const prev = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(prev) || !prev.length) return;
+    const next = prev.map((x) => (x && x.id === firstId ? { ...x, ...patch } : x));
     await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
   } catch {}
 }
@@ -760,42 +781,90 @@ export function useSendProgress({ onSuccess }) {
 
       try {
         if (editing) {
-          const editFiles = parts[0]?.files || [];
-          addLog(`Updating message${fileCountTag(editFiles)}...`);
-          const body = editBody(
-            parts[0].message,
-            keptAttachments.map((x) => x.id),
-            !!editing.attachmentsChanged
-          );
-          const reqHooks = makeRequestHooks(editFiles.length > 0);
-          if (editing.hook) {
-            await webhook(editing.hookUrl, {
-              id: editing.id,
-              body,
-              method: 'PATCH',
-              threadId: editing.threadId || undefined,
-              files: editFiles,
-              ...reqHooks,
-            });
-          } else {
-            await discord(
-              activeToken,
-              `/channels/${editing.channel}/messages/${editing.id}`,
-              body,
-              'PATCH',
-              editFiles,
-              reqHooks
+          const targetIds =
+            Array.isArray(editing.partIds) && editing.partIds.length > 0
+              ? editing.partIds
+              : [editing.id];
+          const totalUpdates = Math.min(parts.length, targetIds.length);
+          for (let i = 0; i < totalUpdates; i += 1) {
+            const partFiles = parts[i]?.files || [];
+            addLog(
+              totalUpdates > 1
+                ? `Updating part ${i + 1}/${totalUpdates}${fileCountTag(partFiles)}...`
+                : `Updating message${fileCountTag(partFiles)}...`
             );
+            const body = editBody(
+              parts[i].message,
+              i === 0 ? keptAttachments.map((x) => x.id) : [],
+              i === 0 ? !!editing.attachmentsChanged : false
+            );
+            const reqHooks = makeRequestHooks(partFiles.length > 0);
+            if (editing.hook) {
+              await webhook(editing.hookUrl, {
+                id: targetIds[i],
+                body,
+                method: 'PATCH',
+                threadId: editing.threadId || undefined,
+                files: partFiles,
+                ...reqHooks,
+              });
+            } else {
+              await discord(
+                activeToken,
+                `/channels/${editing.channel}/messages/${targetIds[i]}`,
+                body,
+                'PATCH',
+                partFiles,
+                reqHooks
+              );
+            }
+            markLastLogOk();
           }
-          markLastLogOk();
+
+          if (targetIds.length > totalUpdates) {
+            const extraIds = targetIds.slice(totalUpdates);
+            for (let k = 0; k < extraIds.length; k += 1) {
+              addLog(`Removing unused part ${totalUpdates + k + 1}...`, 'muted');
+              try {
+                if (editing.hook) {
+                  await webhook(editing.hookUrl, {
+                    id: extraIds[k],
+                    method: 'DELETE',
+                    threadId: editing.threadId || undefined,
+                    signal,
+                  });
+                } else {
+                  await discord(
+                    activeToken,
+                    `/channels/${editing.channel}/messages/${extraIds[k]}`,
+                    undefined,
+                    'DELETE',
+                    undefined,
+                    { signal }
+                  );
+                }
+                markLastLogOk();
+              } catch {}
+            }
+          }
+
+          const remainingIds = targetIds.slice(0, totalUpdates);
+          await updateSentHistoryEntry(editing.id, {
+            partIds: remainingIds.length > 1 ? remainingIds : undefined,
+            partCount: remainingIds.length > 1 ? remainingIds.length : undefined,
+            snippet: snippetFromMessagePayload(parts[0]?.message),
+          });
+
           addLog(
-            `Done: Message updated (${formatElapsed(Date.now() - runStartRef.current)}).`,
+            totalUpdates > 1
+              ? `Done: Updated ${totalUpdates} parts (${formatElapsed(Date.now() - runStartRef.current)}).`
+              : `Done: Message updated (${formatElapsed(Date.now() - runStartRef.current)}).`,
             'ok'
           );
           setStatus('done');
           setCanRetry(false);
           setCanCleanup(false);
-          onSuccess?.({ editing: true, totalParts: 1 });
+          onSuccess?.({ editing: true, totalParts: totalUpdates });
           return;
         }
 

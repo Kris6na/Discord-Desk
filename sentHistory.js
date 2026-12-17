@@ -119,6 +119,11 @@ export function EditHistoryWindow({
                   <Text numberOfLines={1} style={[styles.medium, { flex: 1 }]}>
                     {item.channelName || 'Discord Channel'}
                   </Text>
+                  {(item.partIds?.length || item.partCount || 1) > 1 ? (
+                    <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.muted }]}>
+                      {item.partIds?.length || item.partCount} parts
+                    </Text>
+                  ) : null}
                   {item.senderName ? (
                     <Text numberOfLines={1} style={[styles.smallMedium, { color: colors.accent }]}>
                       {item.senderName}

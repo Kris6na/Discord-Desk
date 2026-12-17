@@ -83,6 +83,7 @@ function hasRealMessageContent(type, f, files, cfg) {
   if (files && files.length > 0) return true;
   if ((f.threadName || '').trim()) return true;
   if ((f.replyTo || '').trim()) return true;
+  if ((f.parentLink || '').trim()) return true;
   if ((f.username || '').trim() !== (cfg?.defaultWebhookName || '').trim()) return true;
   if ((f.avatar || '').trim() !== (cfg?.defaultWebhookAvatar || '').trim()) return true;
   if (type === 'Plain') return !!(f.body || '').trim();
@@ -129,6 +130,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
+  const [threadModeOpen, setThreadModeOpen] = useState(false);
   const [editLinkModalOpen, setEditLinkModalOpen] = useState(false);
   const [editLinkDraft, setEditLinkDraft] = useState('');
   const [loadingEditLink, setLoadingEditLink] = useState(false);
@@ -271,6 +273,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
       setReplyOpen(false);
+      setThreadModeOpen(false);
       setEditLinkModalOpen(false);
       setEditLinkDraft('');
       resetAttachments();
@@ -352,7 +355,7 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
           avatar: meta.avatar || '',
         });
         setMentions(!!meta.mentions);
-        setSplitEnabled(!isEdit);
+        setSplitEnabled(!isEdit || (Array.isArray(meta.partIds) && meta.partIds.length > 1));
         setSavedTitle('');
 
         if (meta.hook || meta.senderKind === 'webhook') {
@@ -518,28 +521,35 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
   }, [contentSnapshot, isDirty, editing, savedId, savedTitle, cfg.autoSaveDraft, clearDraft]);
 
   const autoSplitSetting = cfg.split?.enabled !== false;
-  const splitting = autoSplitSetting && splitEnabled && !editing;
+  const editPartLimit =
+    editing && Array.isArray(editing.partIds) && editing.partIds.length > 1
+      ? editing.partIds.length
+      : 1;
+  const isMultiPartEdit = Boolean(editing && editPartLimit > 1);
+  const splitting = isMultiPartEdit ? true : autoSplitSetting && splitEnabled && !editing;
+  const effectiveMaxParts = isMultiPartEdit ? editPartLimit : MAX_SPLIT_PARTS;
 
   const splitOpts = useMemo(
     () => ({
       ...DEFAULT_SPLIT,
       ...(cfg.split || {}),
-      maxParts: MAX_SPLIT_PARTS,
+      maxParts: effectiveMaxParts,
       enabled: splitting,
     }),
-    [cfg.split, splitting]
+    [cfg.split, splitting, effectiveMaxParts]
   );
 
   const maxLimit = splitting
-    ? Math.min(MAX_SPLIT_PARTS * 2000, HARD_LIMITS.maxTotalChars)
+    ? Math.min(effectiveMaxParts * 2000, HARD_LIMITS.maxTotalChars)
     : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
 
   const canReply = senderKind === 'bot' && !editing;
-  const buildForm = useMemo(
-    () => (canReply && replyOpen ? { ...f, threadId: '', threadName: '' } : { ...f, replyTo: '' }),
-    [canReply, replyOpen, f]
-  );
+  const buildForm = useMemo(() => {
+    if (canReply && replyOpen) return { ...f, threadId: '', threadName: '', parentLink: '' };
+    if (canReply && threadModeOpen) return { ...f, replyTo: '', threadId: '' };
+    return { ...f, replyTo: '', parentLink: '' };
+  }, [canReply, replyOpen, threadModeOpen, f]);
 
   const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
   const parts = useMemo(
@@ -599,9 +609,13 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         setReplyOpen(false);
         showToast('Reply cleared', 'Replying to a message is only available for bots.', 'info');
       }
+      if (threadModeOpen) {
+        setThreadModeOpen(false);
+        showToast('Thread mode cleared', 'Starting a thread on a message is only available for bots.', 'info');
+      }
       setSenderKind('webhook');
       setHookId(found.id);
-      setF((old) => ({ ...old, threadId: '', threadName: '', replyTo: '' }));
+      setF((old) => ({ ...old, threadId: '', threadName: '', replyTo: '', parentLink: '' }));
       if (found.channelId) {
         setChannel(found.channelId);
         const hit = list.find((x) => x.id === found.channelId);
@@ -815,11 +829,44 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     setChannel(replyCheck.data.channelId);
   }, [replyAccessStatus]);
 
+  const parentInput = (f.parentLink || '').trim();
+  const parentParsed = canReply && threadModeOpen && parentInput ? parseMessageRef(parentInput) : null;
+  const parentLinkValid = Boolean(
+    parentParsed?.isLink && parentParsed.channelId && parentParsed.messageId
+  );
+  const parentRaw = canReply && threadModeOpen ? parentInput : '';
+  const parentCheck = useLinkCheck(
+    parentRaw ? `thread:${parentRaw} ${activeBot?.id}` : '',
+    async () => {
+      const ref = parseLink(parentRaw);
+      requireToken(activeBotTokenForReply);
+      const [msg, ch] = await Promise.all([
+        readDiscord(activeBotTokenForReply, `/channels/${ref.channelId}/messages/${ref.messageId}`),
+        readDiscord(activeBotTokenForReply, `/channels/${ref.channelId}`),
+      ]);
+      if ([10, 11, 12].includes(ch?.type)) {
+        throw linkRule('You can’t start a thread inside another thread.');
+      }
+      if (msg?.thread || msg?.flags & 32) {
+        throw linkRule('This message already has a thread.');
+      }
+      return { ...ref, channelName: ch?.name || '' };
+    },
+    { guildId: parentParsed?.guildId, bots, botId: activeBot?.id }
+  );
+  const parentAccessStatus = parentCheck.status;
+  const parentAccessError = parentCheck.error;
+  useEffect(() => {
+    if (parentAccessStatus !== 'ok' || !parentCheck.data) return;
+    if (parentCheck.data.guildId) setGuildId(parentCheck.data.guildId);
+    setChannel(parentCheck.data.channelId);
+  }, [parentAccessStatus]);
+
   const hasDestination = editing
     ? true
     : senderKind === 'webhook'
     ? !!activeHook
-    : canReply && replyOpen
+    : canReply && (replyOpen || threadModeOpen)
     ? !!activeBot
     : !!(activeBot && (channel || '').trim());
   const keptAttachments = editing?.attachments || [];
@@ -833,9 +880,22 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         ? 'Checking link…'
         : replyAccessError || 'Tap Confirm to check the reply link.'
       : '';
-  const partsErr = checkParts(parts);
+  const threadModeErr =
+    canReply && threadModeOpen
+      ? !parentInput
+        ? 'Paste a Discord message link to start a thread on.'
+        : parentAccessStatus !== 'ok'
+        ? parentAccessStatus === 'checking'
+          ? 'Checking link…'
+          : parentAccessError || 'Tap Confirm to check the parent message link.'
+        : !(f.threadName || '').trim()
+        ? 'Enter a thread name.'
+        : ''
+      : '';
+  const partsErr = checkParts(parts, effectiveMaxParts, { isEdit: !!editing });
   const validationErr =
     replyErr ||
+    threadModeErr ||
     (keptAttachments.length + effectiveFiles.length > 10
       ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
       : keptAttachments.length && partsErr === 'Write a message or attach a file.'
@@ -871,6 +931,32 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     const effectiveForm =
       canReply && replyOpen ? { ...f, threadId: '', threadName: '' } : f;
 
+    if (canReply && threadModeOpen && parentLinkValid) {
+      sendProgress.start({
+        attachThreadJob: {
+          parentKind: 'link',
+          parentMessageId: parentParsed.messageId,
+          parentChannelId: parentParsed.channelId,
+          guildId: parentParsed.guildId || activeGuildId || '',
+          channelName: parentCheck.data?.channelName ? `#${parentCheck.data.channelName}` : '',
+          threadName: (f.threadName || '').trim(),
+          threadParts: parts.map((p) => ({ ...p, _mentions: !!mentions })),
+          botId: activeBot?.id || '',
+          senderName: activeBot?.name || 'Bot',
+        },
+        activeToken,
+        senderKind: 'bot',
+        activeBot,
+        channel: parentParsed.channelId,
+        activeGuildId: parentParsed.guildId || activeGuildId || '',
+        list,
+        f: {},
+        mentions,
+        splitOpts,
+      });
+      return;
+    }
+
     sendProgress.start({
       editing,
       parts,
@@ -889,11 +975,18 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
   };
 
   const handleSendPress = () => {
-    const action = editing ? 'Update' : 'Send';
+    const isThreadMode = canReply && threadModeOpen;
+    const action = editing ? 'Update' : isThreadMode ? 'Create' : 'Send';
     showAlert(
-      `${action} message?`,
+      isThreadMode ? 'Create thread?' : `${action} message?`,
       editing
-        ? 'This replaces the message on Discord.'
+        ? editPartLimit > 1
+          ? `This updates the ${editPartLimit}-part message streak on Discord.`
+          : 'This replaces the message on Discord.'
+        : isThreadMode
+        ? parts.length > 1
+          ? `This creates thread "${(f.threadName || '').trim()}" and posts ${parts.length} messages inside it.`
+          : `This creates thread "${(f.threadName || '').trim()}" and posts your message inside it.`
         : parts.length > 1
         ? `This posts ${parts.length} messages to Discord.`
         : 'This posts the message to Discord.',
@@ -1144,6 +1237,11 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     replyAccessError,
     replyLinkValid,
     confirmReply: replyCheck.confirm,
+    threadModeOpen,
+    setThreadModeOpen,
+    parentAccessStatus,
+    parentAccessError,
+    confirmParent: parentCheck.confirm,
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,

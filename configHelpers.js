@@ -20,6 +20,7 @@ export function defaultFormFromCfg(cfg) {
     threadId: '',
     threadName: '',
     replyTo: '',
+    parentLink: '',
     silent: !!cfg?.defaultSilent,
     noPreview: !!cfg?.defaultNoPreview,
     spoilerImages: false,
