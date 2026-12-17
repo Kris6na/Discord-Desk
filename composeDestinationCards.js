@@ -1,4 +1,5 @@
 import { Text, TextInput, View, Pressable } from 'react-native';
+import { LinkConfirm } from './linkCheck';
 import { Feather } from '@expo/vector-icons';
 import {
   Field,
@@ -211,8 +212,8 @@ export function ComposeToCard() {
     replyOpen,
     setReplyOpen,
     replyAccessStatus,
-    setReplyAccessStatus,
-    setReplyAccessError,
+    replyAccessError,
+    confirmReply,
     setPickerModal,
     collapsedToLabel,
   } = useCompose();
@@ -262,8 +263,6 @@ export function ComposeToCard() {
             onPress={() => {
               easeLayout();
               setF((old) => ({ ...old, replyTo: '' }));
-              setReplyAccessStatus('idle');
-              setReplyAccessError('');
               setReplyOpen(false);
             }}
             accessibilityLabel="Cancel reply"
@@ -276,6 +275,13 @@ export function ComposeToCard() {
             <Feather name="x" size={16} color={colors.muted} />
           </Pressable>
         </View>
+        {String(f.replyTo || '').trim() ? (
+          <LinkConfirm
+            status={replyAccessStatus}
+            error={replyAccessError}
+            onConfirm={confirmReply}
+          />
+        ) : null}
       </View>
     );
   }

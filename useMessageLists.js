@@ -1,4 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { linkError, NO_TOKEN } from './errors';
+import { readDiscord } from './linkCheck';
 import Cache from '@react-native-async-storage/async-storage';
 import {
   SAVED_MESSAGES_KEY,
@@ -338,24 +340,18 @@ export function useMessageLists(cfgRef) {
     const { matchedBot, botToken, resolvedGuildId, resolvedChannelName } =
       await resolveBotForLink({ guildId, channelId });
     if (!botToken) {
-      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
-      return;
+      return NO_TOKEN;
     }
     setLoadingHistoryId(`add:${messageId}`);
     try {
       const [msg, me] = await Promise.all([
-        discord(botToken, `/channels/${channelId}/messages/${messageId}`),
+        readDiscord(botToken, `/channels/${channelId}/messages/${messageId}`),
         matchedBot?.discordId
           ? Promise.resolve({ id: matchedBot.discordId })
           : discord(botToken, '/users/@me').catch(() => null),
       ]);
       if (me?.id && msg?.author?.id && msg.author.id !== me.id) {
-        showToast(
-          'Not allowed',
-          'Only messages sent by your bot can be added to Sent Messages.',
-          'error'
-        );
-        return;
+        return 'Only messages sent by your bot can be added to Sent Messages.';
       }
       const snippet = (
         msg?.content ||
@@ -388,8 +384,9 @@ export function useMessageLists(cfgRef) {
       setSentHistory(next);
       await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
       showToast('Message added', 'Added to Sent Messages.', 'success');
+      return '';
     } catch (e) {
-      showToast('Could not add message', e.message, 'error');
+      return linkError(e, { guildId, bots: getBots(cfgRef.current), botId: matchedBot?.id });
     } finally {
       setLoadingHistoryId('');
     }
@@ -399,12 +396,11 @@ export function useMessageLists(cfgRef) {
     const { matchedBot, botToken, resolvedGuildId, resolvedChannelName } =
       await resolveBotForLink({ guildId, channelId });
     if (!botToken) {
-      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
-      return;
+      return NO_TOKEN;
     }
     setLoadingSavedLink(true);
     try {
-      const msg = await discord(botToken, `/channels/${channelId}/messages/${messageId}`);
+      const msg = await readDiscord(botToken, `/channels/${channelId}/messages/${messageId}`);
       const parsed = fromMessage(msg);
       const snippet = buildSavedSnippet(parsed, msg);
       const resolvedTitle =
@@ -435,8 +431,9 @@ export function useMessageLists(cfgRef) {
       setSavedItems(next);
       await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
       showToast('Saved', `"${resolvedTitle}" added to Saved Messages.`, 'success');
+      return '';
     } catch (e) {
-      showToast('Could not save message', e.message, 'error');
+      return linkError(e, { guildId, bots: getBots(cfgRef.current), botId: matchedBot?.id });
     } finally {
       setLoadingSavedLink(false);
     }

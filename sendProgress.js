@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
+import { errorFlags } from './errors';
 import { View, Text, ScrollView, Dimensions } from 'react-native';
 import Cache from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
@@ -46,29 +47,17 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
   const detail = stripStatusPrefix(msg);
   const shortDetail = detail.length > 90 ? `${detail.slice(0, 87)}...` : detail;
 
-  const isTimeout = lower.includes('took too long');
-  const isDeleted = lower.includes('unknown message');
-  const isOffline =
-    lower.includes('could not reach discord') ||
-    lower.includes('network') ||
-    lower.includes('internet');
-  const isRateLimit = /^429\b|\(429\)/.test(msg) || lower.includes('rate limit');
-  const isAuth = /^401\b|\(401\)/.test(msg) || lower.includes('unauthorized');
-  const isPerm =
-    /^403\b|\(403\)/.test(msg) ||
-    lower.includes('missing permission') ||
-    lower.includes('missing access');
-  const isNotFound =
-    /^404\b|\(404\)/.test(msg) ||
-    lower.includes('unknown channel') ||
-    lower.includes('unknown webhook') ||
-    isDeleted;
-  const isTooLarge =
-    /^413\b|\(413\)/.test(msg) ||
-    lower.includes('too large') ||
-    lower.includes('request entity');
-  const isBadRequest =
-    /^400\b|\(400\)/.test(msg) || lower.includes('invalid form');
+  const {
+    isTimeout,
+    isDeleted,
+    isOffline,
+    isRateLimit,
+    isAuth,
+    isPerm,
+    isNotFound,
+    isTooLarge,
+    isBadRequest,
+  } = errorFlags(err);
 
   const retryable = isOffline || isRateLimit || (!isAuth && !isPerm && !isNotFound && !isTooLarge && !isBadRequest);
 

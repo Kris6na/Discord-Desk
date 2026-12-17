@@ -120,7 +120,7 @@ async function abortableSleep(ms, signal) {
   if (signal?.aborted) throw makeAbortError();
 }
 
-async function call(url, opts, { onProgress, onRetry, signal } = {}) {
+async function call(url, opts, { onProgress, onRetry, signal, noRetry } = {}) {
   const useXhr =
     typeof onProgress === 'function' &&
     typeof XMLHttpRequest !== 'undefined' &&
@@ -180,14 +180,16 @@ async function call(url, opts, { onProgress, onRetry, signal } = {}) {
     }
 
     if (status === 429) {
-      if (attempt === 2) {
-        throw new Error('429: Discord rate limit exceeded. Try again shortly.');
-      }
       let retrySec = Number(retryHeader) || 0;
       try {
         const j = JSON.parse(text);
         if (typeof j?.retry_after === 'number') retrySec = j.retry_after;
       } catch {}
+      if (noRetry || attempt === 2) {
+        const err = new Error('429: Discord rate limit exceeded. Try again shortly.');
+        err.waitSeconds = Math.ceil(retrySec) || undefined;
+        throw err;
+      }
       const waitMs = Math.min(Math.max(Math.ceil((retrySec || 1.5) * 1000) + 150, 500), 30000);
       onRetry?.({ attempt: attempt + 1, waitMs, retrySec });
       await abortableSleep(waitMs, signal);

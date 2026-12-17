@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { LinkStatus } from './linkCheck';
+import { BAD_LINK } from './errors';
 import { View, Text, Keyboard } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import {
@@ -29,6 +31,8 @@ export function EditHistoryWindow({
   const { colors, styles } = useTheme();
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const [linkChecking, setLinkChecking] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
 
@@ -36,15 +40,25 @@ export function EditHistoryWindow({
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
 
   const submitAddMessage = async () => {
-    if (!linkValid || !onAddByLink) return;
-    const target = {
+    if (linkChecking || !onAddByLink) return;
+    if (!linkValid) {
+      setLinkError(BAD_LINK);
+      return;
+    }
+    setLinkError('');
+    setLinkChecking(true);
+    const error = await onAddByLink({
       guildId: parsedLink.guildId,
       channelId: parsedLink.channelId,
       messageId: parsedLink.messageId,
-    };
+    });
+    setLinkChecking(false);
+    if (error) {
+      setLinkError(error);
+      return;
+    }
     setAddModalOpen(false);
     setLinkDraft('');
-    await onAddByLink(target);
   };
 
   const confirmClearAll = () => {
@@ -218,7 +232,7 @@ export function EditHistoryWindow({
       {/* Add Message by Link Modal */}
       <CenterModal
         visible={addModalOpen}
-        onClose={() => setAddModalOpen(false)}
+        onClose={() => !linkChecking && setAddModalOpen(false)}
         padding={20}
       >
         <View style={styles.card}>
@@ -229,31 +243,31 @@ export function EditHistoryWindow({
           <Field
             label="Discord message link"
             value={linkDraft}
-            onChangeText={setLinkDraft}
+            onChangeText={(v) => {
+              setLinkDraft(v);
+              setLinkError('');
+            }}
+            editable={!linkChecking}
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="https://discord.com/channels/..."
           />
-          {linkDraft.trim() && !linkValid ? (
-            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 10 }]}>
-              Paste a full Discord message link (Copy Message Link in Discord).
-            </Text>
-          ) : null}
+          <LinkStatus status={linkChecking ? 'checking' : 'idle'} error={linkError} />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <View style={{ flex: 1 }}>
               <Button
                 compact
                 quiet
                 title="Cancel"
-                onPress={() => setAddModalOpen(false)}
+                onPress={() => !linkChecking && setAddModalOpen(false)}
               />
             </View>
             <View style={{ flex: 1 }}>
               <Button
                 compact
-                title="Add message"
+                title="Add"
                 icon="plus"
-                disabled={!linkValid || !!loadingId}
+                disabled={!linkDraft.trim() || linkChecking || !!loadingId}
                 onPress={submitAddMessage}
                 style={{ paddingHorizontal: 8 }}
               />

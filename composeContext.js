@@ -7,6 +7,8 @@ import {
   useContext,
   createContext,
 } from 'react';
+import { useLinkCheck, LinkStatus, readDiscord, parseLink, requireToken } from './linkCheck';
+import { linkError, linkRule, BAD_LINK, NO_TOKEN } from './errors';
 import Cache from '@react-native-async-storage/async-storage';
 import { Text, View, Keyboard } from 'react-native';
 import {
@@ -127,11 +129,10 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
 
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
-  const [replyAccessStatus, setReplyAccessStatus] = useState('idle'); // 'idle' | 'checking' | 'ok' | 'error'
-  const [replyAccessError, setReplyAccessError] = useState('');
   const [editLinkModalOpen, setEditLinkModalOpen] = useState(false);
   const [editLinkDraft, setEditLinkDraft] = useState('');
   const [loadingEditLink, setLoadingEditLink] = useState(false);
+  const [editLinkError, setEditLinkError] = useState('');
 
   const [pickerModal, setPickerModal] = useState(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
@@ -270,8 +271,6 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
       setReplyOpen(false);
-      setReplyAccessStatus('idle');
-      setReplyAccessError('');
       setEditLinkModalOpen(false);
       setEditLinkDraft('');
       resetAttachments();
@@ -598,8 +597,6 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       easeLayout();
       if (replyOpen) {
         setReplyOpen(false);
-        setReplyAccessStatus('idle');
-        setReplyAccessError('');
         showToast('Reply cleared', 'Replying to a message is only available for bots.', 'info');
       }
       setSenderKind('webhook');
@@ -793,66 +790,30 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     replyParsed?.isLink && replyParsed.channelId && replyParsed.messageId
   );
 
-  // Live bot access check whenever a valid Discord message link is entered in Reply mode
+  // The reply link is checked when Confirm is tapped
   const activeBotTokenForReply = activeBot?.token || cfg?.token || '';
+  const replyRaw = canReply && replyOpen ? String(replyInput || '').trim() : '';
+  const replyCheck = useLinkCheck(
+    replyRaw ? `${replyRaw} ${activeBot?.id}` : '',
+    async () => {
+      const ref = parseLink(replyRaw);
+      requireToken(activeBotTokenForReply);
+      await readDiscord(
+        activeBotTokenForReply,
+        `/channels/${ref.channelId}/messages/${ref.messageId}`
+      );
+      return ref;
+    },
+    { guildId: replyParsed?.guildId, bots, botId: activeBot?.id }
+  );
+  const replyAccessStatus = replyCheck.status;
+  const replyAccessError = replyCheck.error;
+  // Move the destination only for the link that is still in the field
   useEffect(() => {
-    if (!canReply || !replyOpen || !replyLinkValid) {
-      setReplyAccessStatus('idle');
-      setReplyAccessError('');
-      return;
-    }
-    if (!activeBotTokenForReply.trim()) {
-      const msg = 'Add a bot token in Credentials first.';
-      setReplyAccessStatus('error');
-      setReplyAccessError(msg);
-      return;
-    }
-    let cancelled = false;
-    setReplyAccessStatus('checking');
-    setReplyAccessError('');
-    (async () => {
-      try {
-        await discord(
-          activeBotTokenForReply,
-          `/channels/${replyParsed.channelId}/messages/${replyParsed.messageId}`
-        );
-        if (cancelled) return;
-        setReplyAccessStatus('ok');
-        setReplyAccessError('');
-        if (replyParsed.guildId) setGuildId(replyParsed.guildId);
-        if (replyParsed.channelId) setChannel(replyParsed.channelId);
-      } catch (e) {
-        if (cancelled) return;
-        const otherBot =
-          replyParsed.guildId &&
-          bots.find(
-            (b) =>
-              b.id !== activeBot?.id &&
-              Array.isArray(b.servers) &&
-              b.servers.some((s) => s.id === replyParsed.guildId)
-          );
-        const errMsg = otherBot
-          ? `This bot can't access that message. Try switching to ${otherBot.name}.`
-          : "This bot can't access that channel or message. Check permissions or switch bots.";
-        setReplyAccessStatus('error');
-        setReplyAccessError(errMsg);
-        showToast('Could not access message', errMsg, 'error');
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    canReply,
-    replyOpen,
-    replyLinkValid,
-    replyParsed?.channelId,
-    replyParsed?.messageId,
-    replyParsed?.guildId,
-    activeBotTokenForReply,
-    activeBot?.id,
-    bots,
-  ]);
+    if (replyAccessStatus !== 'ok') return;
+    if (replyCheck.data.guildId) setGuildId(replyCheck.data.guildId);
+    setChannel(replyCheck.data.channelId);
+  }, [replyAccessStatus]);
 
   const hasDestination = editing
     ? true
@@ -866,13 +827,11 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     canReply && replyOpen
       ? !replyInput
         ? 'Paste a Discord message link to reply to.'
-        : !replyLinkValid
-        ? 'Paste a full Discord message link (Copy Message Link in Discord).'
+        : replyAccessStatus === 'ok'
+        ? ''
         : replyAccessStatus === 'checking'
-        ? 'Checking message access...'
-        : replyAccessStatus === 'error'
-        ? replyAccessError || "This bot can't access that message."
-        : ''
+        ? 'Checking link…'
+        : replyAccessError || 'Tap Confirm to check the reply link.'
       : '';
   const partsErr = checkParts(parts);
   const validationErr =
@@ -950,8 +909,16 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     editLinkParsed?.isLink && editLinkParsed.channelId && editLinkParsed.messageId
   );
 
+  useEffect(() => {
+    if (!editLinkModalOpen) setEditLinkError('');
+  }, [editLinkModalOpen]);
+
   const handleEditByLinkSubmit = async () => {
-    if (!editLinkValid || loadingEditLink) return;
+    if (loadingEditLink) return;
+    if (!editLinkValid) {
+      setEditLinkError(BAD_LINK);
+      return;
+    }
     const { guildId: linkGuildId, channelId: linkChannelId, messageId: linkMessageId } =
       editLinkParsed;
     const defSender = getDefaultSender(cfg);
@@ -963,12 +930,20 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       null;
     const botToken = matchedBot?.token || (cfg?.token || '').trim();
     if (!botToken) {
-      showToast('Bot token required', 'Add a bot token in Credentials first.', 'error');
+      setEditLinkError(NO_TOKEN);
       return;
     }
+    setEditLinkError('');
     setLoadingEditLink(true);
     try {
-      const msg = await discord(botToken, `/channels/${linkChannelId}/messages/${linkMessageId}`);
+      const [msg, me] = await Promise.all([
+        readDiscord(botToken, `/channels/${linkChannelId}/messages/${linkMessageId}`),
+        readDiscord(botToken, '/users/@me'),
+      ]);
+      if (msg?.author?.id !== me?.id) {
+        setEditLinkError('You can only edit messages sent by your bot.');
+        return;
+      }
       const parsed = fromMessage(msg);
       const cachedCh = list.find((x) => x.id === linkChannelId);
       setEditLinkModalOpen(false);
@@ -1000,7 +975,9 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         },
       });
     } catch (e) {
-      showToast('Could not load message', e.message, 'error');
+      setEditLinkError(
+        linkError(e, { guildId: linkGuildId, bots, botId: matchedBot?.id })
+      );
     } finally {
       setLoadingEditLink(false);
     }
@@ -1164,8 +1141,9 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     replyOpen,
     setReplyOpen,
     replyAccessStatus,
-    setReplyAccessStatus,
-    setReplyAccessError,
+    replyAccessError,
+    replyLinkValid,
+    confirmReply: replyCheck.confirm,
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
@@ -1357,23 +1335,23 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         padding={20}
       >
         <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 4 }]}>Edit Message by Link</Text>
+          <Text style={[styles.title, { marginBottom: 4 }]}>Edit message by link</Text>
           <Text style={[styles.muted, { marginBottom: 10 }]}>
             Paste a Discord message link to load and edit it directly in the Editor.
           </Text>
           <Field
             label="Discord message link"
             value={editLinkDraft}
-            onChangeText={setEditLinkDraft}
+            onChangeText={(v) => {
+              setEditLinkDraft(v);
+              setEditLinkError('');
+            }}
+            editable={!loadingEditLink}
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="https://discord.com/channels/..."
           />
-          {editLinkDraft.trim() && !editLinkValid ? (
-            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 10 }]}>
-              Paste a full Discord message link (Copy Message Link in Discord).
-            </Text>
-          ) : null}
+          <LinkStatus status={loadingEditLink ? 'checking' : 'idle'} error={editLinkError} />
           <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
             <View style={{ flex: 1 }}>
               <Button
@@ -1385,8 +1363,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
             </View>
             <View style={{ flex: 1 }}>
               <Button
-                title={loadingEditLink ? 'Loading...' : 'Load and edit'}
-                disabled={!editLinkValid || loadingEditLink}
+                title={loadingEditLink ? 'Checking…' : 'Edit'}
+                disabled={!editLinkDraft.trim() || loadingEditLink}
                 onPress={handleEditByLinkSubmit}
               />
             </View>

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { errorHint } from './errors';
 import { View, Text, Pressable, Animated, Easing, Modal } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -219,13 +220,7 @@ export function showToast(title, message = '', tone = 'auto', action = null) {
   if (!toastListener) return;
   const resolvedTone = tone === 'auto' ? inferToastTone(title, message) : tone;
   if (resolvedTone === 'error') {
-    const hint = /missing (permissions|access)/i.test(message)
-      ? 'Check the bot’s permissions for this channel.'
-      : /unknown (channel|webhook)/i.test(message)
-      ? 'Check that it still exists in Discord.'
-      : /\b401\b|unauthorized/i.test(message)
-      ? 'Check the token or webhook in Credentials.'
-      : '';
+    const hint = errorHint(message);
     if (hint) message = `${message}\n${hint}`;
   }
   const msgLen = (message || '').length;

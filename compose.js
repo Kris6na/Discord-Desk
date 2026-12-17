@@ -138,8 +138,6 @@ export function Compose({ navigation, route }) {
     savedTitle,
     replyOpen,
     setReplyOpen,
-    setReplyAccessStatus,
-    setReplyAccessError,
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
@@ -632,8 +630,6 @@ export function Compose({ navigation, route }) {
                     easeLayout();
                     if (replyOpen) {
                       setF((old) => ({ ...old, replyTo: '' }));
-                      setReplyAccessStatus('idle');
-                      setReplyAccessError('');
                       setReplyOpen(false);
                     } else {
                       setF((old) => ({ ...old, threadId: '', threadName: '' }));

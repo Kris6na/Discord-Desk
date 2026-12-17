@@ -38,7 +38,10 @@ import {
   DEFAULT_MENTION_TYPES,
   DEFAULT_SPLIT,
   MAX_SPLIT_PARTS,
+  discord,
 } from './api';
+import { useLinkCheck, LinkStatus, LinkConfirm, readDiscord, parseLink, requireToken } from './linkCheck';
+import { linkRule } from './errors';
 import { useSendProgress, SendProgressModal } from './sendProgress';
 
 const MAX_THREAD_MESSAGES = 10;
@@ -175,6 +178,42 @@ export function ThreadBuilderWindow({
 
   const isParentExisting = Boolean(selectedParentSent || parentLinkValid);
 
+  // Check the parent message before it can be sent
+  const parentRaw = selectedParentSent ? '' : parentLink.trim();
+  const parentRef = selectedParentSent
+    ? { channelId: selectedParentSent.channel, messageId: selectedParentSent.id }
+    : parentLinkValid
+    ? parentLinkParsed
+    : null;
+  const parentGuild = selectedParentSent?.guildId || parentLinkParsed?.guildId || '';
+  const parentToken =
+    bots.find((b) => b.id === selectedParentSent?.botId)?.token ||
+    activeBot?.token ||
+    cfg?.token ||
+    '';
+  const parentKey = selectedParentSent
+    ? `sent:${selectedParentSent.id} ${activeBot?.id}`
+    : parentRaw
+    ? `${parentRaw} ${activeBot?.id}`
+    : '';
+  const parentCheck = useLinkCheck(
+    parentKey,
+    async () => {
+      const ref = selectedParentSent ? parentRef : parseLink(parentRaw);
+      requireToken(parentToken);
+      const [msg, ch] = await Promise.all([
+        readDiscord(parentToken, `/channels/${ref.channelId}/messages/${ref.messageId}`),
+        readDiscord(parentToken, `/channels/${ref.channelId}`),
+      ]);
+      if ([10, 11, 12].includes(ch?.type)) {
+        throw linkRule('You can’t start a thread inside another thread.');
+      }
+      if (msg?.thread || msg?.flags & 32) throw linkRule('This message already has a thread.');
+      return { channelId: ref.channelId, channelName: ch?.name || '' };
+    },
+    { guildId: parentGuild, bots, botId: activeBot?.id }
+  );
+
   const autoSplitSetting = cfg?.split?.enabled !== false;
   const splitOpts = useMemo(
     () => ({
@@ -261,6 +300,18 @@ export function ThreadBuilderWindow({
     [bots, list]
   );
 
+  useEffect(() => {
+    if (parentCheck.status !== 'ok' || selectedParentSent || !parentLinkValid) return;
+    syncTargetFromChannel({
+      channelId: parentLinkParsed.channelId,
+      guildId: parentLinkParsed.guildId || '',
+    });
+  }, [parentCheck.status, parentCheck.data?.channelId]);
+
+  useEffect(() => {
+    if (selectedParentSent) parentCheck.confirm();
+  }, [parentKey.startsWith('sent:') ? parentKey : '']);
+
   const sendProgress = useSendProgress({
     onSuccess: () => {
       onRefreshLists?.();
@@ -278,12 +329,12 @@ export function ThreadBuilderWindow({
 
   const parentErr = selectedParentSaved
     ? checkParts(parentParts)
-    : selectedParentSent
-    ? ''
-    : parentLink.trim()
-    ? parentLinkValid
+    : parentKey
+    ? parentCheck.status === 'ok'
       ? ''
-      : 'Paste a full Discord message link, or select from Sent / Saved Messages.'
+      : parentCheck.status === 'checking'
+      ? 'Checking link…'
+      : parentCheck.error || 'Tap Confirm to check the parent link.'
     : 'Select a parent message or paste a Discord message link.';
 
   const queuedErr = resolvedQueued.find((q) => q.err)?.err || '';
@@ -416,11 +467,13 @@ export function ThreadBuilderWindow({
     if (channel) {
       const hit = list.find((x) => x.id === channel);
       if (hit) return hit.label || hit.name;
+      const checked = parentCheck.data;
+      if (checked?.channelId === channel && checked.channelName) return `#${checked.channelName}`;
       return `Channel (${channel})`;
     }
     if (!servers.length) return 'Add a server in Credentials first';
     return filteredChannels.length ? 'Select channel...' : 'Sync server in Credentials';
-  }, [selectedParentSent, channel, list, servers.length, filteredChannels.length]);
+  }, [selectedParentSent, channel, list, servers.length, filteredChannels.length, parentCheck.data]);
 
   const botPickerItems = useMemo(() => {
     const def = getDefaultSender(cfg);
@@ -655,22 +708,19 @@ export function ThreadBuilderWindow({
                 value={parentLink}
                 onChangeText={(v) => {
                   setParentLink(v);
-                  const parsed = parseMessageRef(v);
-                  if (parsed?.isLink && parsed.channelId && parsed.messageId) {
-                    syncTargetFromChannel({
-                      channelId: parsed.channelId,
-                      guildId: parsed.guildId || '',
-                    });
-                  }
                 }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 placeholder="Paste Discord message link..."
               />
-              {parentLink.trim() && !parentLinkValid ? (
-                <Text style={[styles.small, { color: colors.dangerText, marginBottom: 8 }]}>
-                  Paste a full Discord message link (Copy Message Link in Discord).
-                </Text>
+              {selectedParentSent ? (
+                <LinkStatus status={parentCheck.status} error={parentCheck.error} />
+              ) : parentRaw ? (
+                <LinkConfirm
+                  status={parentCheck.status}
+                  error={parentCheck.error}
+                  onConfirm={parentCheck.confirm}
+                />
               ) : null}
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <View style={{ flex: 1 }}>

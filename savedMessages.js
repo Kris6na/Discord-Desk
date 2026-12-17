@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { LinkStatus } from './linkCheck';
+import { BAD_LINK } from './errors';
 import { View, Text, TextInput, Keyboard } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -38,6 +40,8 @@ export function SavedMessagesWindow({
   const [renameDraft, setRenameDraft] = useState('');
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState('');
+  const [linkError, setLinkError] = useState('');
+  const [linkChecking, setLinkChecking] = useState(false);
   const [linkTitleDraft, setLinkTitleDraft] = useState('');
 
   const parsedLink = parseMessageRef(linkDraft);
@@ -118,17 +122,27 @@ export function SavedMessagesWindow({
   };
 
   const submitSaveByLink = async () => {
-    if (!linkValid || !onSaveByLink) return;
-    const target = {
+    if (linkChecking || !onSaveByLink) return;
+    if (!linkValid) {
+      setLinkError(BAD_LINK);
+      return;
+    }
+    setLinkError('');
+    setLinkChecking(true);
+    const error = await onSaveByLink({
       guildId: parsedLink.guildId,
       channelId: parsedLink.channelId,
       messageId: parsedLink.messageId,
       title: linkTitleDraft.trim(),
-    };
+    });
+    setLinkChecking(false);
+    if (error) {
+      setLinkError(error);
+      return;
+    }
     setLinkModalOpen(false);
     setLinkDraft('');
     setLinkTitleDraft('');
-    await onSaveByLink(target);
   };
 
   const confirmDeleteItem = (item) => {
@@ -332,7 +346,7 @@ export function SavedMessagesWindow({
       {/* Save by Message Link Modal */}
       <CenterModal
         visible={linkModalOpen}
-        onClose={() => setLinkModalOpen(false)}
+        onClose={() => !linkChecking && setLinkModalOpen(false)}
         padding={20}
       >
         <View style={styles.card}>
@@ -343,16 +357,16 @@ export function SavedMessagesWindow({
           <Field
             label="Discord message link"
             value={linkDraft}
-            onChangeText={setLinkDraft}
+            onChangeText={(v) => {
+              setLinkDraft(v);
+              setLinkError('');
+            }}
+            editable={!linkChecking}
             autoCapitalize="none"
             autoCorrect={false}
             placeholder="https://discord.com/channels/..."
           />
-          {linkDraft.trim() && !linkValid ? (
-            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 10 }]}>
-              Paste a full Discord message link (Copy Message Link in Discord).
-            </Text>
-          ) : null}
+          <LinkStatus status={linkChecking ? 'checking' : 'idle'} error={linkError} />
           <Field
             label="Title (optional)"
             value={linkTitleDraft}
@@ -361,14 +375,14 @@ export function SavedMessagesWindow({
           />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
             <View style={{ flex: 1 }}>
-              <Button compact quiet title="Cancel" onPress={() => setLinkModalOpen(false)} />
+              <Button compact quiet title="Cancel" onPress={() => !linkChecking && setLinkModalOpen(false)} />
             </View>
             <View style={{ flex: 1 }}>
               <Button
                 compact
-                title="Save"
-                icon="bookmark"
-                disabled={!linkValid || !!loadingLink}
+                title="Add"
+                icon="plus"
+                disabled={!linkDraft.trim() || linkChecking || !!loadingLink}
                 onPress={submitSaveByLink}
               />
             </View>
