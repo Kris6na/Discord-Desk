@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Text, View, Switch, Pressable, Keyboard } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -124,25 +124,27 @@ const TOOLBAR_DELIVERY_OPTIONS = [
 export function Settings({ cfg, save, navigation, onBackHome }) {
   const { colors, styles } = useTheme();
   const [d, setD] = useState(() => buildSettingsState(cfg));
+  const dRef = useRef(d);
+  dRef.current = d;
 
   const persistUpdate = (updater, animate = false) => {
     if (animate) easeLayout();
-    setD((prev) => {
-      const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
-      const cleaned = {
-        ...rawNext,
-        themeMode:
-          rawNext.themeMode === 'light' || rawNext.themeMode === 'dark'
-            ? rawNext.themeMode
-            : 'system',
-        split: { ...DEFAULT_SPLIT, ...(rawNext.split || {}), maxParts: MAX_SPLIT_PARTS },
-        suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES, ...(rawNext.suggestionTypes || {}) },
-        toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(rawNext.toolbarButtons || {}) },
-        deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS, ...(rawNext.deliveryOptions || {}) },
-      };
-      save?.(cleaned, { silent: true });
-      return cleaned;
-    });
+    const prev = dRef.current;
+    const rawNext = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+    const cleaned = {
+      ...rawNext,
+      themeMode:
+        rawNext.themeMode === 'light' || rawNext.themeMode === 'dark'
+          ? rawNext.themeMode
+          : 'system',
+      split: { ...DEFAULT_SPLIT, ...(rawNext.split || {}), maxParts: MAX_SPLIT_PARTS },
+      suggestionTypes: { ...DEFAULT_SUGGESTION_TYPES, ...(rawNext.suggestionTypes || {}) },
+      toolbarButtons: { ...DEFAULT_TOOLBAR_BUTTONS, ...(rawNext.toolbarButtons || {}) },
+      deliveryOptions: { ...DEFAULT_DELIVERY_OPTIONS, ...(rawNext.deliveryOptions || {}) },
+    };
+    dRef.current = cleaned;
+    setD(cleaned);
+    save?.(cleaned, { silent: true });
   };
 
   const handleBack = () => {

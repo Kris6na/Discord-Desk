@@ -19,7 +19,7 @@ import {
   showAlert,
   showToast,
 } from './ui';
-import { SearchablePickerModal, buildSettingsState } from './windows';
+import { SearchablePickerModal, buildSettingsState, botGuildCacheKey } from './windows';
 import {
   fetchGuildsList,
   fetchSingleGuildData,
@@ -29,8 +29,6 @@ import {
   botAvatarUrl,
   webhookAvatarUrl,
 } from './api';
-
-const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
 function formatSyncedAgo(ts) {
   if (!ts) return 'Not synced';
@@ -232,6 +230,7 @@ export function Credentials({ cfg, save, navigation }) {
       const newId = info?.id ? `${info.id}-${Date.now()}` : `${Date.now()}`;
       const newBot = {
         id: newId,
+        discordId: info?.id || '',
         name: resolvedName,
         discordName,
         avatarUrl,

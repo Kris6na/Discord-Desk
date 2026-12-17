@@ -16,10 +16,12 @@ import {
   StyleSheet,
   Image,
   ScrollView,
+  Dimensions,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   useTheme,
+  useKeyboardHeight,
   RADIUS,
   BTN_HEIGHT,
   BTN_SMALL,
@@ -27,6 +29,7 @@ import {
   CenterModal,
   FocusScrollContext,
   registerSuggestHook,
+  subscribeFocusScroll,
 } from './ui';
 
 import {
@@ -723,6 +726,7 @@ const MAX_ROWS = 4;
 
 export function SuggestionsPopup({ onTouch }) {
   const { colors, styles } = useTheme();
+  const { keyboardHeight } = useKeyboardHeight();
   const ctx = useContext(SuggestionsContext);
   const rootRef = useRef(null);
   const [box, setBox] = useState(null);
@@ -733,6 +737,7 @@ export function SuggestionsPopup({ onTouch }) {
 
   useEffect(() => {
     if (!visible || !node) return undefined;
+    let rafId = null;
     const measure = () =>
       rootRef.current?.measureInWindow((rx, ry, rw, rh) =>
         node.measureInWindow?.((x, y, w) => {
@@ -742,10 +747,24 @@ export function SuggestionsPopup({ onTouch }) {
           );
         })
       );
+    const scheduleMeasure = () => {
+      if (rafId != null) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        measure();
+      });
+    };
     measure();
-    const timer = setInterval(measure, 200);
-    return () => clearInterval(timer);
-  }, [visible, node, active?.cursor]);
+    const settleTimer = setTimeout(measure, 150);
+    const unsubScroll = subscribeFocusScroll(scheduleMeasure);
+    const dimSub = Dimensions.addEventListener('change', scheduleMeasure);
+    return () => {
+      clearTimeout(settleTimer);
+      if (rafId != null) cancelAnimationFrame(rafId);
+      unsubScroll();
+      dimSub?.remove?.();
+    };
+  }, [visible, node, active?.cursor, active?.value, keyboardHeight]);
 
   const flat = StyleSheet.flatten(active?.style) || {};
   const before = visible ? (active.value || '').slice(0, active.cursor) + '|' : '';

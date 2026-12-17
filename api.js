@@ -45,7 +45,10 @@ function makeAbortError() {
   return err;
 }
 
-function sendWithProgress(url, opts, onProgress, signal) {
+const FETCH_TIMEOUT_MS = 30000;
+const UPLOAD_TIMEOUT_MS = 90000;
+
+function sendWithProgress(url, opts, onProgress, signal, timeoutMs = UPLOAD_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(makeAbortError());
@@ -61,6 +64,7 @@ function sendWithProgress(url, opts, onProgress, signal) {
     signal?.addEventListener?.('abort', onAbort);
 
     xhr.open(opts.method || 'GET', url);
+    xhr.timeout = timeoutMs;
     const headers = opts.headers || {};
     Object.entries(headers).forEach(([k, v]) => {
       if (v !== undefined && v !== null) {
@@ -131,18 +135,39 @@ async function call(url, opts, { onProgress, onRetry, signal } = {}) {
     let retryHeader;
     try {
       if (useXhr) {
-        const res = await sendWithProgress(url, opts, onProgress, signal);
+        const res = await sendWithProgress(url, opts, onProgress, signal, UPLOAD_TIMEOUT_MS);
         status = res.status;
         ok = res.ok;
         text = res.text;
         retryHeader = res.retryAfter;
       } else {
-        const fetchOpts = signal ? { ...opts, signal } : opts;
-        const res = await fetch(url, fetchOpts);
-        status = res.status;
-        ok = res.ok;
-        text = await res.text();
-        retryHeader = res.headers?.get?.('retry-after');
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        let timedOut = false;
+        const onExternalAbort = () => controller?.abort();
+        signal?.addEventListener?.('abort', onExternalAbort);
+        const timerId = controller
+          ? setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+            }, FETCH_TIMEOUT_MS)
+          : null;
+        try {
+          const effectiveSignal = controller ? controller.signal : signal;
+          const fetchOpts = effectiveSignal ? { ...opts, signal: effectiveSignal } : opts;
+          const res = await fetch(url, fetchOpts);
+          status = res.status;
+          ok = res.ok;
+          text = await res.text();
+          retryHeader = res.headers?.get?.('retry-after');
+        } catch (fetchErr) {
+          if (timedOut) {
+            throw new Error('Network timeout');
+          }
+          throw fetchErr;
+        } finally {
+          if (timerId) clearTimeout(timerId);
+          signal?.removeEventListener?.('abort', onExternalAbort);
+        }
       }
     } catch (e) {
       if (signal?.aborted || e?.name === 'AbortError') {

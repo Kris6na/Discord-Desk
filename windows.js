@@ -1,4 +1,9 @@
 export {
+  SAVED_MESSAGES_KEY,
+  SENT_HISTORY_KEY,
+  botGuildCacheKey,
+  defaultFormFromCfg,
+  defaultTargetFor,
   getBots,
   getWebhooks,
   getDefaultSender,

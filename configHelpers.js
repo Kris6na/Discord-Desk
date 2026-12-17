@@ -7,6 +7,37 @@ import {
   MAX_SPLIT_PARTS,
 } from './api';
 
+export const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
+export const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
+export const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
+
+export function defaultFormFromCfg(cfg) {
+  return {
+    body: '',
+    above: '',
+    embeds: [],
+    blocks: [],
+    threadId: '',
+    threadName: '',
+    replyTo: '',
+    silent: !!cfg?.defaultSilent,
+    noPreview: !!cfg?.defaultNoPreview,
+    spoilerImages: false,
+    username: cfg?.defaultWebhookName || '',
+    avatar: cfg?.defaultWebhookAvatar || '',
+  };
+}
+
+// The server a bot opens on, and that server's saved default channel
+export function defaultTargetFor(bot, serverId) {
+  const list = Array.isArray(bot?.servers) ? bot.servers : [];
+  const srv =
+    list.find((x) => x.id === serverId) ||
+    list.find((x) => x.id === bot?.defaultServerId) ||
+    list[0];
+  return { guildId: srv?.id || '', channel: srv?.defaultChannelId || '' };
+}
+
 export function getBots(cfg) {
   if (!cfg) return [];
   if (Array.isArray(cfg.bots) && cfg.bots.length) {

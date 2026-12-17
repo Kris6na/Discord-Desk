@@ -13,11 +13,9 @@ import {
   showToast,
 } from './ui';
 import { discord, createThread, createMessageThread, webhook, editBody, sleep } from './api';
-import { channelDisplay } from './windows';
+import { SENT_HISTORY_KEY, botGuildCacheKey, channelDisplay } from './windows';
 
-const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
 const MAX_SENT_HISTORY = 25;
-const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
 
 function shortLabel(text, max = 24) {
   const clean = String(text || '').trim();

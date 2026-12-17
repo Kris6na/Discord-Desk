@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
 import * as Application from 'expo-application';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as IntentLauncher from 'expo-intent-launcher';
@@ -42,6 +43,7 @@ async function cleanupUpdates() {
 
 // The newer release if there is one, otherwise null
 export async function findUpdate() {
+  if (Platform.OS !== 'android') return null;
   const res = await fetch(LATEST, { headers: { Accept: 'application/vnd.github+json' } });
   if (!res.ok) throw new Error(`GitHub answered ${res.status}. Try again later.`);
   const data = await res.json();
@@ -53,6 +55,7 @@ export async function findUpdate() {
 
 // State and actions for the Updates row on the main menu
 export function useUpdater() {
+  const isAndroid = Platform.OS === 'android';
   const current = Application.nativeApplicationVersion || '0';
   const [release, setRelease] = useState(null);
   const [status, setStatus] = useState('');
@@ -60,9 +63,10 @@ export function useUpdater() {
 
   // Quiet check on launch: says nothing if offline or GitHub is unavailable
   useEffect(() => {
+    if (!isAndroid) return;
     cleanupUpdates();
     findUpdate().then(setRelease).catch(() => {});
-  }, []);
+  }, [isAndroid]);
 
   const run = async (task) => {
     setBusy(true);
@@ -119,9 +123,11 @@ export function useUpdater() {
     });
 
   return {
-    subtitle: status || (release ? `Tap to install ${release.tag}` : `v${current} · Tap to check`),
-    dot: !!release,
-    busy: !!busy,
-    press: busy ? () => {} : release ? install : check,
+    subtitle: !isAndroid
+      ? `v${current}`
+      : status || (release ? `Tap to install ${release.tag}` : `v${current} · Tap to check`),
+    dot: isAndroid && !!release,
+    busy: !isAndroid || !!busy,
+    press: !isAndroid || busy ? () => {} : release ? install : check,
   };
 }

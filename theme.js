@@ -249,12 +249,12 @@ export function ThemeProvider({ themeMode = 'system', children }) {
   const isDark = resolvedTheme === 'dark';
   const colors = isDark ? DARK_COLORS : LIGHT_COLORS;
 
-  applyPalette(colors);
-  const styles = useMemo(() => {
-    const created = createStyles(colors);
-    Object.assign(s, created);
-    return created;
-  }, [colors]);
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
+  useEffect(() => {
+    applyPalette(colors);
+    Object.assign(s, styles);
+  }, [colors, styles]);
 
   const value = useMemo(
     () => ({

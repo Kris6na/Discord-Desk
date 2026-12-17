@@ -140,6 +140,16 @@ export function ModalHeader({ title, onClose }) {
 
 export const FocusScrollContext = createContext(null);
 
+const focusScrollListeners = new Set();
+export function subscribeFocusScroll(fn) {
+  focusScrollListeners.add(fn);
+  return () => focusScrollListeners.delete(fn);
+}
+function notifyFocusScroll() {
+  if (!focusScrollListeners.size) return;
+  focusScrollListeners.forEach((fn) => fn());
+}
+
 export function FocusScrollView({
   children,
   contentContainerStyle,
@@ -255,7 +265,12 @@ export function FocusScrollView({
         scrollEventThrottle={16}
         onScroll={(e) => {
           scrollYRef.current = e.nativeEvent.contentOffset.y;
+          notifyFocusScroll();
           rest.onScroll?.(e);
+        }}
+        onContentSizeChange={(w, h) => {
+          notifyFocusScroll();
+          rest.onContentSizeChange?.(w, h);
         }}
         contentContainerStyle={[
           contentContainerStyle,

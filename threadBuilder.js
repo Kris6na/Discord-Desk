@@ -22,10 +22,15 @@ import {
   DestinationThreePanelModal,
 } from './pickers';
 import {
+  SAVED_MESSAGES_KEY,
+  SENT_HISTORY_KEY,
+  defaultFormFromCfg,
+  defaultTargetFor,
   getBots,
   getDefaultSender,
   channelDisplay,
 } from './configHelpers';
+import { useGuildCache } from './useGuildCache';
 import {
   buildMessages,
   checkParts,
@@ -37,35 +42,6 @@ import {
 import { useSendProgress, SendProgressModal } from './sendProgress';
 
 const MAX_THREAD_MESSAGES = 10;
-const SAVED_MESSAGES_KEY = 'discord_desk_saved_messages_v1';
-const SENT_HISTORY_KEY = 'discord_desk_sent_history_v1';
-const botGuildCacheKey = (botId, guildId) => `guild_cache_${botId}_${guildId}`;
-
-function defaultFormFromCfg(cfg) {
-  return {
-    body: '',
-    above: '',
-    embeds: [],
-    blocks: [],
-    threadId: '',
-    threadName: '',
-    replyTo: '',
-    silent: !!cfg?.defaultSilent,
-    noPreview: !!cfg?.defaultNoPreview,
-    spoilerImages: false,
-    username: cfg?.defaultWebhookName || '',
-    avatar: cfg?.defaultWebhookAvatar || '',
-  };
-}
-
-function defaultTargetFor(bot, serverId) {
-  const list = Array.isArray(bot?.servers) ? bot.servers : [];
-  const srv =
-    list.find((x) => x.id === serverId) ||
-    list.find((x) => x.id === bot?.defaultServerId) ||
-    list[0];
-  return { guildId: srv?.id || '', channel: srv?.defaultChannelId || '' };
-}
 
 export function ThreadBuilderWindow({
   cfg,
@@ -90,9 +66,6 @@ export function ThreadBuilderWindow({
   const [botId, setBotId] = useState(() => initialBot?.id || '');
   const [guildId, setGuildId] = useState(() => defaultTargetFor(initialBot).guildId);
   const [channel, setChannel] = useState(() => defaultTargetFor(initialBot).channel);
-
-  const [list, setList] = useState([]);
-  const [emojis, setEmojis] = useState([]);
 
   const [localSaved, setLocalSaved] = useState(() =>
     Array.isArray(savedItems) ? savedItems : []
@@ -143,60 +116,7 @@ export function ThreadBuilderWindow({
     [bots, botId]
   );
 
-  const activeBotId = activeBot?.id || '';
-  const activeBotServersKey = useMemo(
-    () => JSON.stringify(activeBot?.servers || []),
-    [activeBot?.servers]
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (!activeBotId) {
-        setList([]);
-        setEmojis([]);
-        return;
-      }
-      const addedServers = JSON.parse(activeBotServersKey);
-      if (!addedServers.length) {
-        setList([]);
-        setEmojis([]);
-        return;
-      }
-      const allowedIds = new Set(addedServers.map((s) => s.id));
-      const mergedList = [];
-      const mergedEmojis = [];
-      for (const srv of addedServers) {
-        try {
-          const raw = await Cache.getItem(botGuildCacheKey(activeBotId, srv.id));
-          const parsed = raw ? JSON.parse(raw) : null;
-          if (parsed) {
-            const gName = srv.name || `Server (${srv.id})`;
-            (parsed.list || []).forEach((x) => {
-              if (x.guildId && x.guildId !== srv.id) return;
-              mergedList.push({
-                ...x,
-                guild: x.guild || gName,
-                guildId: srv.id,
-                name: `${x.label || x.name} in ${gName}`,
-              });
-            });
-            (parsed.emojis || []).forEach((e) => {
-              if (e.guildId && e.guildId !== srv.id) return;
-              mergedEmojis.push({ ...e, guild: e.guild || gName, guildId: srv.id });
-            });
-          }
-        } catch {}
-      }
-      if (!cancelled) {
-        setList(mergedList.filter((x) => allowedIds.has(x.guildId)));
-        setEmojis(mergedEmojis.filter((x) => allowedIds.has(x.guildId)));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeBotId, activeBotServersKey]);
+  const { list, emojis } = useGuildCache(activeBot);
 
   const servers = useMemo(() => {
     const added = Array.isArray(activeBot?.servers) ? activeBot.servers : [];
