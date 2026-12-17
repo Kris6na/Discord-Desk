@@ -148,6 +148,9 @@ async function call(url, opts, { onProgress, onRetry, signal } = {}) {
       if (signal?.aborted || e?.name === 'AbortError') {
         throw makeAbortError();
       }
+      if (e?.message === 'Network timeout') {
+        throw new Error('Discord took too long to respond. Check the channel before retrying.');
+      }
       throw new Error('Could not reach Discord. Check your internet connection.');
     }
 

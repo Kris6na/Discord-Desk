@@ -48,6 +48,8 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
   const detail = stripStatusPrefix(msg);
   const shortDetail = detail.length > 90 ? `${detail.slice(0, 87)}...` : detail;
 
+  const isTimeout = lower.includes('took too long');
+  const isDeleted = lower.includes('unknown message');
   const isOffline =
     lower.includes('could not reach discord') ||
     lower.includes('network') ||
@@ -62,7 +64,7 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
     /^404\b|\(404\)/.test(msg) ||
     lower.includes('unknown channel') ||
     lower.includes('unknown webhook') ||
-    lower.includes('unknown message');
+    isDeleted;
   const isTooLarge =
     /^413\b|\(413\)/.test(msg) ||
     lower.includes('too large') ||
@@ -73,18 +75,22 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
   const retryable = isOffline || isRateLimit || (!isAuth && !isPerm && !isNotFound && !isTooLarge && !isBadRequest);
 
   if (totalParts > 1 && sentCount > 0) {
-    const reason = isOffline
+    const reason = isTimeout
+      ? 'timed out, check the channel before retrying'
+      : isDeleted
+      ? 'message was deleted'
+      : isOffline
       ? 'no internet'
       : isRateLimit
       ? 'rate limited'
       : isTooLarge
       ? 'file too large'
       : isPerm
-      ? 'no permission'
+      ? 'no permission, check channel or webhook access'
       : isNotFound
-      ? 'not found'
+      ? 'channel, thread, or webhook not found'
       : isAuth
-      ? 'auth failed'
+      ? 'sign-in failed, check Credentials'
       : isBadRequest
       ? shortDetail || 'rejected'
       : shortDetail || 'Discord error';
@@ -99,6 +105,18 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
     };
   }
 
+  if (isTimeout) {
+    return {
+      message: 'Failed: Timed out. The message may have been sent, so check the channel before you tap Retry.',
+      retryable: true,
+    };
+  }
+  if (isDeleted) {
+    return {
+      message: 'Failed: This message no longer exists on Discord. Tap Close.',
+      retryable: false,
+    };
+  }
   if (isOffline) {
     return {
       message: 'Failed: No internet. Reconnect and tap Retry.',
@@ -281,6 +299,15 @@ export function useSendProgress({ onSuccess }) {
       },
     ]);
   }, []);
+
+  // Keeps Discord's full reply in the log, so "Copy send log" has the details
+  const addDiscordResponse = useCallback(
+    (err) => {
+      const raw = String(err?.message || '');
+      if (/^\d{3}\b/.test(raw)) addLog(`Discord said: ${raw}`, 'muted');
+    },
+    [addLog]
+  );
 
   const updateLastLogSuffix = useCallback((suffix) => {
     setLogs((prev) => {
@@ -701,6 +728,7 @@ export function useSendProgress({ onSuccess }) {
             sentCount: inThreadPhase ? nextIndex : parentNextIndex,
           });
           addLog(failLine, 'error');
+          addDiscordResponse(e);
           setStatus('failed');
           setCanRetry(retryable);
           syncCleanupFlag();
@@ -980,6 +1008,7 @@ export function useSendProgress({ onSuccess }) {
           sentCount: nextIndex,
         });
         addLog(failLine, 'error');
+        addDiscordResponse(e);
         setStatus('failed');
         setCanRetry(retryable);
         syncCleanupFlag();
@@ -1041,6 +1070,7 @@ export function useSendProgress({ onSuccess }) {
         addLog(message, 'muted');
       } else {
         addLog(message, 'error');
+        addDiscordResponse(e);
       }
     } finally {
       setCleaning(false);

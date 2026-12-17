@@ -219,7 +219,7 @@ export function SavedMessagesWindow({
               </Text>
               <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                 <View style={{ flex: 1 }}>
-                  <Button compact title="Load" icon="edit-3" onPress={() => onUse(item)} />
+                  <Button compact title="Use" icon="edit-3" onPress={() => onUse(item)} />
                 </View>
                 <IconButton
                   compact
@@ -242,7 +242,7 @@ export function SavedMessagesWindow({
             ? {
                 key: 'save-by-link',
                 icon: 'link',
-                label: 'Save by message link',
+                label: 'Add by message link',
                 tone: 'accent',
                 onPress: () => {
                   setLinkDraft('');
@@ -336,7 +336,7 @@ export function SavedMessagesWindow({
         padding={20}
       >
         <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 4 }]}>Save by Message Link</Text>
+          <Text style={[styles.title, { marginBottom: 4 }]}>Add by message link</Text>
           <Text style={[styles.muted, { marginBottom: 10 }]}>
             Paste a Discord message link to fetch it and save it as a reusable template.
           </Text>

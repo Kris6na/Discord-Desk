@@ -39,6 +39,12 @@ export const DEFAULT_TOOLBAR_BUTTONS = {
   heading: true,
   link: true,
   timestamp: true,
+  emoji: true,
+  channel: true,
+  mention: true,
+  copy: true,
+  paste: true,
+  clear: true,
 };
 
 export const DEFAULT_MENTION_TYPES = {

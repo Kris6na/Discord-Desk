@@ -1807,7 +1807,7 @@ export function Compose({ navigation, route }) {
     msgInputRef.current?.focus();
   };
 
-  const headerTitle = editing ? 'Editing Message' : savedTitle || 'New Message';
+  const headerTitle = editing ? 'Editing message' : savedTitle || 'New Message';
 
   const isWebhookSender = senderKind === 'webhook' || !!editing?.hook;
   const senderDisplayName = isWebhookSender
@@ -1905,19 +1905,19 @@ export function Compose({ navigation, route }) {
   const quickSuggestGroup =
     toolbarEnabled && suggestionsEnabled
       ? [
-          suggestionTypes.emojis !== false && {
+          toolbarButtons.emoji !== false && {
             key: 'emoji',
             name: 'Emoji',
             icon: 'smile',
             onPress: () => insertSuggestionTrigger(':'),
           },
-          suggestionTypes.channels !== false && {
+          toolbarButtons.channel !== false && {
             key: 'channel',
             name: 'Channel',
             icon: 'hash',
             onPress: () => insertSuggestionTrigger('#'),
           },
-          suggestionTypes.mentions !== false && {
+          toolbarButtons.mention !== false && {
             key: 'mention',
             name: 'Mention',
             icon: 'at-sign',
@@ -1930,7 +1930,7 @@ export function Compose({ navigation, route }) {
     ? [
         deliveryOptions.mentions !== false && {
           key: 'allow-mentions',
-          name: mentions ? 'Mentions On' : 'Mentions Off',
+          name: mentions ? 'Mentions on' : 'Mentions off',
           icon: 'bell',
           isToggle: true,
           active: !!mentions,
@@ -1938,7 +1938,7 @@ export function Compose({ navigation, route }) {
         },
         deliveryOptions.silent !== false && {
           key: 'silent',
-          name: f.silent ? 'Silent On' : 'Silent',
+          name: f.silent ? 'Silent on' : 'Silent',
           icon: 'bell-off',
           isToggle: true,
           active: !!f.silent,
@@ -1947,7 +1947,7 @@ export function Compose({ navigation, route }) {
         },
         deliveryOptions.suppressEmbeds !== false && {
           key: 'no-preview',
-          name: noPreviewActive ? 'Suppress Embeds On' : 'Suppress Embeds',
+          name: noPreviewActive ? 'Suppress embeds on' : 'Suppress embeds',
           icon: 'eye-off',
           isToggle: true,
           active: noPreviewActive,
@@ -1957,8 +1957,9 @@ export function Compose({ navigation, route }) {
       ].filter(Boolean)
     : [];
 
-  const textActionGroup = [
-    {
+  const textActionGroup = toolbarEnabled
+    ? [
+    toolbarButtons.copy !== false && {
       key: 'copy',
       name: 'Copy',
       icon: 'copy',
@@ -1969,7 +1970,7 @@ export function Compose({ navigation, route }) {
         showToast('Copied', 'Message text copied to clipboard.', 'success');
       },
     },
-    {
+    toolbarButtons.paste !== false && {
       key: 'paste',
       name: 'Paste',
       icon: 'clipboard',
@@ -1982,14 +1983,15 @@ export function Compose({ navigation, route }) {
         setMainText(mainText ? `${mainText}${clip}` : clip);
       },
     },
-    {
+    toolbarButtons.clear !== false && {
       key: 'clear',
       name: 'Clear',
       icon: 'trash-2',
       disabled: !mainText.trim(),
       onPress: () => setMainText(''),
     },
-  ];
+  ].filter(Boolean)
+    : [];
 
   const toolbarItems = [
     ...formatGroup,

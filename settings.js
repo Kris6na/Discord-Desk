@@ -103,10 +103,22 @@ const TOOLBAR_FORMAT_OPTIONS = [
   { key: 'timestamp', label: 'Timestamp' },
 ];
 
+const TOOLBAR_INSERT_OPTIONS = [
+  { key: 'emoji', label: 'Emoji' },
+  { key: 'channel', label: 'Channel' },
+  { key: 'mention', label: 'Mention' },
+];
+
+const TOOLBAR_TEXT_OPTIONS = [
+  { key: 'copy', label: 'Copy' },
+  { key: 'paste', label: 'Paste' },
+  { key: 'clear', label: 'Clear' },
+];
+
 const TOOLBAR_DELIVERY_OPTIONS = [
   { key: 'mentions', label: 'Mentions' },
   { key: 'silent', label: 'Silent' },
-  { key: 'suppressEmbeds', label: 'Suppress Embeds' },
+  { key: 'suppressEmbeds', label: 'Suppress embeds' },
 ];
 
 export function Settings({ cfg, save, navigation, onBackHome }) {
@@ -236,7 +248,7 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
         {/* 2. Toolbar Options */}
         <View style={cardStyle}>
           <View style={rowStyle}>
-            <Text style={styles.medium}>Toolbar Options</Text>
+            <Text style={styles.medium}>Toolbar</Text>
             <Switch
               value={toolbarOptionsEnabled}
               onValueChange={(v) =>
@@ -259,6 +271,61 @@ export function Settings({ cfg, save, navigation, onBackHome }) {
                   <Text style={[styles.muted, { marginBottom: 8 }]}>Formatting</Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     {TOOLBAR_FORMAT_OPTIONS.map((opt) => {
+                      const active = d.toolbarButtons?.[opt.key] !== false;
+                      return (
+                        <SettingChip
+                          key={opt.key}
+                          label={opt.label}
+                          active={active}
+                          onPress={() =>
+                            persistUpdate((prev) => ({
+                              ...prev,
+                              toolbarButtons: {
+                                ...prev.toolbarButtons,
+                                [opt.key]: !active,
+                              },
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View>
+                  <Text style={[styles.muted, { marginBottom: 8 }]}>Insert</Text>
+                  {d.suggestionsEnabled === false ? (
+                    <Text style={[styles.muted, { marginBottom: 8 }]}>
+                      Hidden while Autocomplete is off
+                    </Text>
+                  ) : null}
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {TOOLBAR_INSERT_OPTIONS.map((opt) => {
+                      const active = d.toolbarButtons?.[opt.key] !== false;
+                      return (
+                        <SettingChip
+                          key={opt.key}
+                          label={opt.label}
+                          active={active}
+                          onPress={() =>
+                            persistUpdate((prev) => ({
+                              ...prev,
+                              toolbarButtons: {
+                                ...prev.toolbarButtons,
+                                [opt.key]: !active,
+                              },
+                            }))
+                          }
+                        />
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View>
+                  <Text style={[styles.muted, { marginBottom: 8 }]}>Text actions</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {TOOLBAR_TEXT_OPTIONS.map((opt) => {
                       const active = d.toolbarButtons?.[opt.key] !== false;
                       return (
                         <SettingChip
