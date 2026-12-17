@@ -14,6 +14,7 @@ export {
 export {
   SearchablePickerModal,
   DestinationThreePanelModal,
+  ParentMessagePickerModal,
 } from './pickers';
 
 export { SavedMessagesWindow } from './savedMessages';

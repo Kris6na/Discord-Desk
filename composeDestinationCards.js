@@ -1,5 +1,5 @@
-import { Text, TextInput, View, Pressable } from 'react-native';
-import { LinkConfirm } from './linkCheck';
+import { Text, TextInput, View, Pressable, Keyboard } from 'react-native';
+import { LinkStatus } from './linkCheck';
 import { Feather } from '@expo/vector-icons';
 import {
   Field,
@@ -10,6 +10,45 @@ import {
   BTN_MEDIUM,
 } from './ui';
 import { useCompose } from './composeContext';
+
+function InlineRowButton({ icon, label, tone = 'neutral', disabled = false, onPress }) {
+  const { colors } = useTheme();
+  const bg =
+    tone === 'accent'
+      ? colors.accentSoft
+      : colors.cardAlt;
+  const border =
+    tone === 'accent'
+      ? colors.accentBorder
+      : colors.border;
+  const iconColor =
+    tone === 'accent'
+      ? colors.accent
+      : colors.muted;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => ({
+        width: 30,
+        height: 30,
+        borderRadius: RADIUS.pill,
+        backgroundColor: bg,
+        borderWidth: 1,
+        borderColor: border,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
+      })}
+    >
+      <Feather name={icon} size={14} color={iconColor} />
+    </Pressable>
+  );
+}
 
 export function ComposeFromCard({
   isWebhookSender,
@@ -47,7 +86,7 @@ export function ComposeFromCard({
           gap: 10,
         }}
       >
-        <Text style={[styles.smallMedium, { color: colors.muted, width: 38 }]}>
+        <Text style={[styles.smallMedium, { color: colors.muted, width: 46 }]}>
           From
         </Text>
         <AvatarBadge
@@ -216,6 +255,11 @@ export function ComposeToCard() {
     confirmReply,
     threadModeOpen,
     setThreadModeOpen,
+    selectedParentSent,
+    selectedParentSaved,
+    setParentSentId,
+    setParentSavedId,
+    parentParts,
     parentAccessStatus,
     parentAccessError,
     confirmParent,
@@ -223,37 +267,97 @@ export function ComposeToCard() {
     collapsedToLabel,
   } = useCompose();
 
-  if (canReply && threadModeOpen) {
-    return (
-      <View style={{ marginBottom: 12 }}>
-        <View
+  const replyText = String(f.replyTo || '').trim();
+  const replyLocked = replyAccessStatus === 'ok';
+
+  const parentText = String(f.parentLink || '').trim();
+  const hasSelectedParent = Boolean(selectedParentSent || selectedParentSaved);
+  const parentLocked = hasSelectedParent || parentAccessStatus === 'ok';
+
+  const toLocked =
+    !!editing ||
+    (canReply && replyOpen && replyLocked) ||
+    (canReply && threadModeOpen && (Boolean(selectedParentSent) || parentAccessStatus === 'ok'));
+
+  const selectedParentHeader = selectedParentSent
+    ? selectedParentSent.channelName || selectedParentSent.snippet || 'Sent Message'
+    : selectedParentSaved
+    ? selectedParentSaved.title || 'Untitled Message'
+    : '';
+
+  return (
+    <View>
+      {/* Always show the To bar */}
+      <View style={{ marginBottom: 12, opacity: toLocked ? 0.55 : 1 }}>
+        <Pressable
+          disabled={toLocked}
+          onPress={() => setPickerModal('to')}
           style={{
+            minHeight: 54,
             borderRadius: RADIUS.card,
             backgroundColor: colors.card,
             borderWidth: 1,
-            borderColor:
-              parentAccessStatus === 'error'
-                ? colors.dangerBorder
-                : colors.accentBorder,
-            overflow: 'hidden',
+            borderColor: colors.border,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
           }}
         >
+          <Text style={[styles.smallMedium, { color: colors.muted, width: 46 }]}>
+            To
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.medium,
+              {
+                flex: 1,
+                color:
+                  channel || f.threadId || (f.threadName || '').trim()
+                    ? colors.text
+                    : colors.muted,
+              },
+            ]}
+          >
+            {collapsedToLabel}
+          </Text>
+          <Feather
+            name={toLocked ? 'lock' : 'chevron-down'}
+            size={16}
+            color={colors.muted}
+          />
+        </Pressable>
+      </View>
+
+      {/* Reply Mode Card */}
+      {canReply && replyOpen ? (
+        <View style={{ marginBottom: 12 }}>
           <View
             style={{
-              minHeight: 50,
+              minHeight: 54,
+              borderRadius: RADIUS.card,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor:
+                replyAccessStatus === 'error'
+                  ? colors.dangerBorder
+                  : colors.accentBorder,
               paddingHorizontal: 14,
               paddingVertical: 10,
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 10,
+              gap: 8,
             }}
           >
-            <Text style={[styles.smallMedium, { color: colors.accent, width: 48 }]}>
-              Parent
+            <Text style={[styles.smallMedium, { color: colors.accent, width: 46 }]}>
+              Reply
             </Text>
             <TextInput
-              value={f.parentLink || ''}
-              onChangeText={(v) => setF((old) => ({ ...old, parentLink: v }))}
+              value={f.replyTo || ''}
+              onChangeText={(v) => setF((old) => ({ ...old, replyTo: v }))}
+              editable={!replyLocked}
               autoCapitalize="none"
               autoCorrect={false}
               placeholder="Paste Discord message link..."
@@ -262,39 +366,151 @@ export function ComposeToCard() {
                 styles.medium,
                 {
                   flex: 1,
-                  color: colors.text,
+                  color: replyLocked ? colors.muted : colors.text,
                   paddingVertical: 0,
                 },
               ]}
             />
-            <Pressable
+            {replyText && !replyLocked ? (
+              <InlineRowButton
+                icon="check"
+                label="Confirm reply link"
+                tone="accent"
+                disabled={replyAccessStatus === 'checking'}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  confirmReply();
+                }}
+              />
+            ) : null}
+            <InlineRowButton
+              icon="x"
+              label={replyText ? 'Clear reply link' : 'Close reply mode'}
               onPress={() => {
                 easeLayout();
-                setF((old) => ({ ...old, parentLink: '', threadName: '' }));
-                setThreadModeOpen(false);
+                if (replyText) {
+                  setF((old) => ({ ...old, replyTo: '' }));
+                } else {
+                  setReplyOpen(false);
+                }
               }}
-              accessibilityLabel="Cancel thread mode"
-              hitSlop={8}
-              style={({ pressed }) => ({
-                padding: 4,
-                opacity: pressed ? 0.6 : 1,
-              })}
-            >
-              <Feather name="x" size={16} color={colors.muted} />
-            </Pressable>
+            />
           </View>
-          <View style={styles.divider} />
+          {replyAccessStatus === 'checking' || replyAccessError ? (
+            <View style={{ marginTop: 6, paddingHorizontal: 4 }}>
+              <LinkStatus status={replyAccessStatus} error={replyAccessError} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
+      {/* Thread Mode Card (Separate Parent & Thread Sections) */}
+      {canReply && threadModeOpen ? (
+        <View style={{ marginBottom: 12, gap: 10 }}>
           <View
             style={{
-              minHeight: 48,
+              minHeight: 54,
+              borderRadius: RADIUS.card,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor:
+                parentAccessStatus === 'error'
+                  ? colors.dangerBorder
+                  : colors.accentBorder,
               paddingHorizontal: 14,
               paddingVertical: 10,
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 10,
+              gap: 8,
             }}
           >
-            <Text style={[styles.smallMedium, { color: colors.muted, width: 48 }]}>
+            <Text style={[styles.smallMedium, { color: colors.accent, width: 46 }]}>
+              Parent
+            </Text>
+
+            {hasSelectedParent ? (
+              <Text
+                numberOfLines={1}
+                style={[styles.medium, { flex: 1, color: colors.text }]}
+              >
+                {selectedParentHeader}
+              </Text>
+            ) : (
+              <TextInput
+                value={f.parentLink || ''}
+                onChangeText={(v) => setF((old) => ({ ...old, parentLink: v }))}
+                editable={!parentLocked}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Paste link or select..."
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.medium,
+                  {
+                    flex: 1,
+                    color: parentLocked ? colors.muted : colors.text,
+                    paddingVertical: 0,
+                  },
+                ]}
+              />
+            )}
+
+            {!parentText && !hasSelectedParent ? (
+              <InlineRowButton
+                icon="list"
+                label="Select sent or saved message"
+                onPress={() => {
+                  Keyboard.dismiss();
+                  setPickerModal('parentSelect');
+                }}
+              />
+            ) : null}
+
+            {parentText && !hasSelectedParent && !parentLocked ? (
+              <InlineRowButton
+                icon="check"
+                label="Confirm parent link"
+                tone="accent"
+                disabled={parentAccessStatus === 'checking'}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  confirmParent();
+                }}
+              />
+            ) : null}
+
+            <InlineRowButton
+              icon="x"
+              label={parentText || hasSelectedParent ? 'Clear parent' : 'Close thread mode'}
+              onPress={() => {
+                easeLayout();
+                if (parentText || hasSelectedParent) {
+                  setF((old) => ({ ...old, parentLink: '' }));
+                  setParentSentId('');
+                  setParentSavedId('');
+                } else {
+                  setF((old) => ({ ...old, parentLink: '', threadName: '' }));
+                  setThreadModeOpen(false);
+                }
+              }}
+            />
+          </View>
+
+          <View
+            style={{
+              minHeight: 54,
+              borderRadius: RADIUS.card,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              paddingHorizontal: 14,
+              paddingVertical: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Text style={[styles.smallMedium, { color: colors.muted, width: 46 }]}>
               Thread
             </Text>
             <TextInput
@@ -313,128 +529,22 @@ export function ComposeToCard() {
               ]}
             />
           </View>
-        </View>
-        {String(f.parentLink || '').trim() ? (
-          <LinkConfirm
-            status={parentAccessStatus}
-            error={parentAccessError}
-            onConfirm={confirmParent}
-          />
-        ) : null}
-      </View>
-    );
-  }
 
-  if (canReply && replyOpen) {
-    return (
-      <View style={{ marginBottom: 12 }}>
-        <View
-          style={{
-            minHeight: 54,
-            borderRadius: RADIUS.card,
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor:
-              replyAccessStatus === 'error'
-                ? colors.dangerBorder
-                : colors.accentBorder,
-            paddingHorizontal: 14,
-            paddingVertical: 10,
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 10,
-          }}
-        >
-          <Text style={[styles.smallMedium, { color: colors.accent, width: 38 }]}>
-            Reply
-          </Text>
-          <TextInput
-            value={f.replyTo || ''}
-            onChangeText={(v) => {
-              setF((old) => ({ ...old, replyTo: v }));
-            }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="Paste Discord message link..."
-            placeholderTextColor={colors.muted}
-            style={[
-              styles.medium,
-              {
-                flex: 1,
-                color: colors.text,
-                paddingVertical: 0,
-              },
-            ]}
-          />
-          <Pressable
-            onPress={() => {
-              easeLayout();
-              setF((old) => ({ ...old, replyTo: '' }));
-              setReplyOpen(false);
-            }}
-            accessibilityLabel="Cancel reply"
-            hitSlop={8}
-            style={({ pressed }) => ({
-              padding: 4,
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <Feather name="x" size={16} color={colors.muted} />
-          </Pressable>
-        </View>
-        {String(f.replyTo || '').trim() ? (
-          <LinkConfirm
-            status={replyAccessStatus}
-            error={replyAccessError}
-            onConfirm={confirmReply}
-          />
-        ) : null}
-      </View>
-    );
-  }
+          {parentAccessStatus === 'checking' || parentAccessError ? (
+            <View style={{ marginTop: 6, paddingHorizontal: 4 }}>
+              <LinkStatus status={parentAccessStatus} error={parentAccessError} />
+            </View>
+          ) : null}
 
-  return (
-    <View style={{ marginBottom: 12, opacity: editing ? 0.55 : 1 }}>
-      <Pressable
-        disabled={!!editing}
-        onPress={() => setPickerModal('to')}
-        style={{
-          minHeight: 54,
-          borderRadius: RADIUS.card,
-          backgroundColor: colors.card,
-          borderWidth: 1,
-          borderColor: colors.border,
-          paddingHorizontal: 14,
-          paddingVertical: 10,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
-        <Text style={[styles.smallMedium, { color: colors.muted, width: 38 }]}>
-          To
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.medium,
-            {
-              flex: 1,
-              color:
-                channel || f.threadId || (f.threadName || '').trim()
-                  ? colors.text
-                  : colors.muted,
-            },
-          ]}
-        >
-          {collapsedToLabel}
-        </Text>
-        <Feather
-          name={editing ? 'lock' : 'chevron-down'}
-          size={16}
-          color={colors.muted}
-        />
-      </Pressable>
+          {selectedParentSaved ? (
+            <Text style={[styles.muted, { marginTop: 6, marginBottom: 0, paddingHorizontal: 4 }]}>
+              {parentParts.length > 1
+                ? `Will post ${parentParts.length} parts first, then attach the thread to the last part.`
+                : 'Will post this saved message to the selected channel, then attach the thread.'}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

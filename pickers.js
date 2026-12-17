@@ -5,6 +5,7 @@ import {
   Button,
   AvatarBadge,
   CenterModal,
+  SegmentedTabs,
   ModalHeader,
   useTheme,
   RADIUS,
@@ -503,6 +504,100 @@ export function DestinationThreePanelModal({
 
         <View style={{ marginTop: 14 }}>
           <Button title="Done" onPress={onClose} />
+        </View>
+      </View>
+    </CenterModal>
+  );
+}
+
+export function ParentMessagePickerModal({
+  visible,
+  sentItems = [],
+  savedItems = [],
+  selectedSentId = '',
+  selectedSavedId = '',
+  onSelectSent,
+  onSelectSaved,
+  onClose,
+}) {
+  const { colors } = useTheme();
+  const [tab, setTab] = useState('sent');
+
+  const eligibleSent = (sentItems || [])
+    .filter((item) => item && !item.threadId)
+    .map((item) => ({
+      id: item.id,
+      icon: 'message-circle',
+      name: item.channelName || 'Discord Channel',
+      badge: item.senderName || '',
+      subtitle: item.snippet || '(Attachment / Embed / Components)',
+    }));
+
+  const savedList = (savedItems || []).map((item) => ({
+    id: item.id,
+    icon: 'bookmark',
+    name: item.title || 'Untitled Message',
+    badge: item.type || 'Plain',
+    subtitle: item.snippet || '(No text content)',
+  }));
+
+  return (
+    <CenterModal visible={visible} onClose={onClose} padding={16}>
+      <View
+        style={{
+          backgroundColor: colors.card,
+          borderRadius: RADIUS.card,
+          borderWidth: 1,
+          borderColor: colors.border,
+          padding: 16,
+          maxHeight: Math.round(Dimensions.get('window').height * 0.84),
+        }}
+      >
+        <ModalHeader title="Select Parent Message" onClose={onClose} />
+
+        <SegmentedTabs
+          options={[
+            { value: 'sent', label: 'Sent Messages' },
+            { value: 'saved', label: 'Saved Messages' },
+          ]}
+          value={tab}
+          onChange={(v) => {
+            easeLayout();
+            setTab(v);
+          }}
+          height={38}
+          fontSize={SIZE.body}
+          style={{ marginBottom: 12 }}
+        />
+
+        <View
+          style={{
+            backgroundColor: colors.bg,
+            borderRadius: RADIUS.field,
+            borderWidth: 1,
+            borderColor: colors.border,
+            overflow: 'hidden',
+          }}
+        >
+          {tab === 'sent' ? (
+            <PickerOptionList
+              items={eligibleSent}
+              selectedId={selectedSentId}
+              emptyText="No eligible sent messages on this device yet."
+              onSelect={(id) => onSelectSent?.(id)}
+              onCloseAfterSelect
+              onClose={onClose}
+            />
+          ) : (
+            <PickerOptionList
+              items={savedList}
+              selectedId={selectedSavedId}
+              emptyText="No saved messages on this device yet."
+              onSelect={(id) => onSelectSaved?.(id)}
+              onCloseAfterSelect
+              onClose={onClose}
+            />
+          )}
         </View>
       </View>
     </CenterModal>

@@ -24,6 +24,7 @@ import {
 import {
   SearchablePickerModal,
   DestinationThreePanelModal,
+  ParentMessagePickerModal,
   SAVED_MESSAGES_KEY,
   defaultFormFromCfg,
   defaultTargetFor,
@@ -102,7 +103,7 @@ export function useCompose() {
   return ctx;
 }
 
-export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, children }) {
+export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefreshLists, children }) {
   const { colors, styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
@@ -131,6 +132,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
   const [hookOverridesOpen, setHookOverridesOpen] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
   const [threadModeOpen, setThreadModeOpen] = useState(false);
+  const [parentSentId, setParentSentId] = useState('');
+  const [parentSavedId, setParentSavedId] = useState('');
   const [editLinkModalOpen, setEditLinkModalOpen] = useState(false);
   const [editLinkDraft, setEditLinkDraft] = useState('');
   const [loadingEditLink, setLoadingEditLink] = useState(false);
@@ -277,6 +280,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       setHookOverridesOpen(false);
       setReplyOpen(false);
       setThreadModeOpen(false);
+      setParentSentId('');
+      setParentSavedId('');
       setEditLinkModalOpen(false);
       setEditLinkDraft('');
       resetAttachments();
@@ -646,6 +651,8 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       }
       if (threadModeOpen) {
         setThreadModeOpen(false);
+        setParentSentId('');
+        setParentSavedId('');
         showToast('Thread mode cleared', 'Starting a thread on a message is only available for bots.', 'info');
       }
       setSenderKind('webhook');
@@ -864,20 +871,82 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     setChannel(replyCheck.data.channelId);
   }, [replyAccessStatus]);
 
+  const selectedParentSent = useMemo(
+    () =>
+      canReply && threadModeOpen && parentSentId
+        ? sentHistory.find((x) => x.id === parentSentId) || null
+        : null,
+    [canReply, threadModeOpen, parentSentId, sentHistory]
+  );
+
+  const selectedParentSaved = useMemo(
+    () =>
+      canReply && threadModeOpen && parentSavedId
+        ? savedItems.find((x) => x.id === parentSavedId) || null
+        : null,
+    [canReply, threadModeOpen, parentSavedId, savedItems]
+  );
+
+  const parentParts = useMemo(() => {
+    if (!selectedParentSaved) return [];
+    const savedForm = {
+      ...defaultFormFromCfg(cfg),
+      ...(selectedParentSaved.f || {}),
+      replyTo: '',
+      parentLink: '',
+    };
+    const savedMentionArg = selectedParentSaved.mentions
+      ? cfg?.mentionTypes || DEFAULT_MENTION_TYPES
+      : false;
+    const itemSplitOpts = {
+      ...DEFAULT_SPLIT,
+      ...(cfg?.split || {}),
+      maxParts: MAX_SPLIT_PARTS,
+      enabled: autoSplitSetting && selectedParentSaved.splitEnabled !== false,
+    };
+    return buildMessages(
+      selectedParentSaved.type || 'Plain',
+      savedForm,
+      savedMentionArg,
+      [],
+      itemSplitOpts,
+      emojis
+    );
+  }, [selectedParentSaved, cfg, autoSplitSetting, emojis]);
+
   const parentInput = (f.parentLink || '').trim();
-  const parentParsed = canReply && threadModeOpen && parentInput ? parseMessageRef(parentInput) : null;
+  const parentParsed =
+    canReply && threadModeOpen && !selectedParentSent && !selectedParentSaved && parentInput
+      ? parseMessageRef(parentInput)
+      : null;
   const parentLinkValid = Boolean(
     parentParsed?.isLink && parentParsed.channelId && parentParsed.messageId
   );
-  const parentRaw = canReply && threadModeOpen ? parentInput : '';
+  const parentRaw =
+    canReply && threadModeOpen && !selectedParentSent && !selectedParentSaved ? parentInput : '';
+  const parentToken =
+    (selectedParentSent?.botId &&
+      bots.find((b) => b.id === selectedParentSent.botId)?.token) ||
+    activeBotTokenForReply;
+  const parentCheckKey = selectedParentSent
+    ? `thread:sent:${selectedParentSent.id} ${activeBot?.id}`
+    : parentRaw
+    ? `thread:${parentRaw} ${activeBot?.id}`
+    : '';
   const parentCheck = useLinkCheck(
-    parentRaw ? `thread:${parentRaw} ${activeBot?.id}` : '',
+    parentCheckKey,
     async () => {
-      const ref = parseLink(parentRaw);
-      requireToken(activeBotTokenForReply);
+      const ref = selectedParentSent
+        ? {
+            guildId: selectedParentSent.guildId || '',
+            channelId: selectedParentSent.channel,
+            messageId: selectedParentSent.id,
+          }
+        : parseLink(parentRaw);
+      requireToken(parentToken);
       const [msg, ch] = await Promise.all([
-        readDiscord(activeBotTokenForReply, `/channels/${ref.channelId}/messages/${ref.messageId}`),
-        readDiscord(activeBotTokenForReply, `/channels/${ref.channelId}`),
+        readDiscord(parentToken, `/channels/${ref.channelId}/messages/${ref.messageId}`),
+        readDiscord(parentToken, `/channels/${ref.channelId}`),
       ]);
       if ([10, 11, 12].includes(ch?.type)) {
         throw linkRule('You can’t start a thread inside another thread.');
@@ -887,22 +956,42 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
       }
       return { ...ref, channelName: ch?.name || '' };
     },
-    { guildId: parentParsed?.guildId, bots, botId: activeBot?.id }
+    {
+      guildId: selectedParentSent?.guildId || parentParsed?.guildId,
+      bots,
+      botId: activeBot?.id,
+    }
   );
   const parentAccessStatus = parentCheck.status;
   const parentAccessError = parentCheck.error;
+
+  useEffect(() => {
+    if (selectedParentSent) {
+      parentCheck.confirm();
+    }
+  }, [parentCheckKey.startsWith('thread:sent:') ? parentCheckKey : '']);
+
   useEffect(() => {
     if (parentAccessStatus !== 'ok' || !parentCheck.data) return;
     if (parentCheck.data.guildId) setGuildId(parentCheck.data.guildId);
     setChannel(parentCheck.data.channelId);
   }, [parentAccessStatus]);
 
+  const selectedChObj = useMemo(
+    () => (channel ? list.find((x) => x.id === channel) || null : null),
+    [channel, list]
+  );
+
   const hasDestination = editing
     ? true
     : senderKind === 'webhook'
     ? !!activeHook
-    : canReply && (replyOpen || threadModeOpen)
+    : canReply && replyOpen
     ? !!activeBot
+    : canReply && threadModeOpen
+    ? selectedParentSaved
+      ? !!(activeBot && (channel || '').trim())
+      : !!activeBot
     : !!(activeBot && (channel || '').trim());
   const keptAttachments = editing?.attachments || [];
   const replyErr =
@@ -913,16 +1002,28 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         ? ''
         : replyAccessStatus === 'checking'
         ? 'Checking link…'
-        : replyAccessError || 'Tap Confirm to check the reply link.'
+        : replyAccessError || 'Tap ✓ to confirm the reply link.'
       : '';
   const threadModeErr =
     canReply && threadModeOpen
-      ? !parentInput
-        ? 'Paste a Discord message link to start a thread on.'
+      ? selectedParentSaved
+        ? selectedChObj?.type === 15
+          ? 'Select a text or announcement channel (not a forum channel) for a saved parent.'
+          : checkParts(parentParts) || (!(f.threadName || '').trim() ? 'Enter a thread name.' : '')
+        : selectedParentSent
+        ? parentAccessStatus === 'ok'
+          ? !(f.threadName || '').trim()
+            ? 'Enter a thread name.'
+            : ''
+          : parentAccessStatus === 'checking'
+          ? 'Checking selected message…'
+          : parentAccessError || 'Could not verify the selected message.'
+        : !parentInput
+        ? 'Paste a Discord message link or select a parent message.'
         : parentAccessStatus !== 'ok'
         ? parentAccessStatus === 'checking'
           ? 'Checking link…'
-          : parentAccessError || 'Tap Confirm to check the parent message link.'
+          : parentAccessError || 'Tap ✓ to confirm the parent link.'
         : !(f.threadName || '').trim()
         ? 'Enter a thread name.'
         : ''
@@ -966,24 +1067,60 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     const effectiveForm =
       canReply && replyOpen ? { ...f, threadId: '', threadName: '' } : f;
 
-    if (canReply && threadModeOpen && parentLinkValid) {
+    if (canReply && threadModeOpen && (selectedParentSaved || selectedParentSent || parentLinkValid)) {
+      const parentKind = selectedParentSaved
+        ? 'saved'
+        : selectedParentSent
+        ? 'sent'
+        : 'link';
+      const parentChannelId =
+        parentKind === 'sent'
+          ? selectedParentSent.channel
+          : parentKind === 'link'
+          ? parentParsed.channelId
+          : channel;
+      const parentMessageId =
+        parentKind === 'sent'
+          ? selectedParentSent.id
+          : parentKind === 'link'
+          ? parentParsed.messageId
+          : '';
+      const parentGuildId =
+        parentKind === 'sent'
+          ? selectedParentSent.guildId || activeGuildId || ''
+          : parentKind === 'link'
+          ? parentParsed.guildId || activeGuildId || ''
+          : activeGuildId || '';
+      const parentChannelName =
+        parentKind === 'sent'
+          ? selectedParentSent.channelName || ''
+          : parentCheck.data?.channelName
+          ? `#${parentCheck.data.channelName}`
+          : '';
+      const resolvedToken =
+        parentKind === 'sent' && selectedParentSent?.botId
+          ? bots.find((b) => b.id === selectedParentSent.botId)?.token || activeToken
+          : activeToken;
+
       sendProgress.start({
         attachThreadJob: {
-          parentKind: 'link',
-          parentMessageId: parentParsed.messageId,
-          parentChannelId: parentParsed.channelId,
-          guildId: parentParsed.guildId || activeGuildId || '',
-          channelName: parentCheck.data?.channelName ? `#${parentCheck.data.channelName}` : '',
+          parentKind,
+          parentMessageId,
+          parentChannelId,
+          parentParts: parentKind === 'saved' ? parentParts : [],
+          parentMentions: parentKind === 'saved' ? !!selectedParentSaved?.mentions : false,
+          guildId: parentGuildId,
+          channelName: parentChannelName,
           threadName: (f.threadName || '').trim(),
           threadParts: parts.map((p) => ({ ...p, _mentions: !!mentions })),
-          botId: activeBot?.id || '',
-          senderName: activeBot?.name || 'Bot',
+          botId: activeBot?.id || selectedParentSent?.botId || '',
+          senderName: activeBot?.name || selectedParentSent?.senderName || 'Bot',
         },
-        activeToken,
+        activeToken: resolvedToken,
         senderKind: 'bot',
         activeBot,
-        channel: parentParsed.channelId,
-        activeGuildId: parentParsed.guildId || activeGuildId || '',
+        channel: parentChannelId,
+        activeGuildId: parentGuildId,
         list,
         f: {},
         mentions,
@@ -1019,7 +1156,9 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
           ? `This updates the ${editPartLimit}-part message streak on Discord.`
           : 'This replaces the message on Discord.'
         : isThreadMode
-        ? parts.length > 1
+        ? selectedParentSaved
+          ? `This posts "${selectedParentSaved.title || 'Saved Message'}", creates thread "${(f.threadName || '').trim()}", and posts ${parts.length > 1 ? `${parts.length} messages` : 'your message'} inside it.`
+          : parts.length > 1
           ? `This creates thread "${(f.threadName || '').trim()}" and posts ${parts.length} messages inside it.`
           : `This creates thread "${(f.threadName || '').trim()}" and posts your message inside it.`
         : parts.length > 1
@@ -1274,6 +1413,13 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
     confirmReply: replyCheck.confirm,
     threadModeOpen,
     setThreadModeOpen,
+    parentSentId,
+    setParentSentId,
+    parentSavedId,
+    setParentSavedId,
+    selectedParentSent,
+    selectedParentSaved,
+    parentParts,
     parentAccessStatus,
     parentAccessError,
     parentParsed,
@@ -1333,6 +1479,35 @@ export function ComposeProvider({ cfg, sentHistory = [], onRefreshLists, childre
         selectedId={activeFromCompositeId}
         emptyText="No bots or webhooks configured. Add one in Credentials."
         onSelect={handleSelectSender}
+        onClose={() => setPickerModal(null)}
+      />
+
+      <ParentMessagePickerModal
+        visible={pickerModal === 'parentSelect'}
+        sentItems={sentHistory}
+        savedItems={savedItems}
+        selectedSentId={parentSentId}
+        selectedSavedId={parentSavedId}
+        onSelectSent={(id) => {
+          const hit = sentHistory.find((x) => x.id === id) || null;
+          if (!hit) return;
+          easeLayout();
+          setParentSentId(hit.id);
+          setParentSavedId('');
+          setF((old) => ({ ...old, parentLink: '' }));
+          if (hit.botId && bots.some((b) => b.id === hit.botId)) {
+            setBotId(hit.botId);
+          }
+          if (hit.guildId) setGuildId(hit.guildId);
+          if (hit.channel) setChannel(hit.channel);
+        }}
+        onSelectSaved={(id) => {
+          if (!id) return;
+          easeLayout();
+          setParentSavedId(id);
+          setParentSentId('');
+          setF((old) => ({ ...old, parentLink: '' }));
+        }}
         onClose={() => setPickerModal(null)}
       />
 

@@ -146,6 +146,10 @@ export function Compose({ navigation, route }) {
     replyParsed,
     parentParsed,
     parentChannelName,
+    selectedParentSent,
+    selectedParentSaved,
+    setParentSentId,
+    setParentSavedId,
     attachmentsOpen,
     setAttachmentsOpen,
     suggestionsEnabled,
@@ -394,8 +398,11 @@ export function Compose({ navigation, route }) {
                     canReply && threadModeOpen
                       ? {
                           name: (f.threadName || '').trim(),
-                          parentId: parentParsed?.messageId || '',
-                          channelName: parentChannelName || '',
+                          parentId: selectedParentSent?.id || parentParsed?.messageId || '',
+                          parentTitle: selectedParentSaved
+                            ? selectedParentSaved.title || 'Untitled Message'
+                            : '',
+                          channelName: selectedParentSent?.channelName || parentChannelName || '',
                         }
                       : (f.threadName || '').trim()
                       ? {
@@ -658,6 +665,8 @@ export function Compose({ navigation, route }) {
                       setReplyOpen(false);
                     } else {
                       setThreadModeOpen(false);
+                      setParentSentId('');
+                      setParentSavedId('');
                       setF((old) => ({ ...old, threadId: '', threadName: '', parentLink: '' }));
                       setReplyOpen(true);
                     }
@@ -674,6 +683,8 @@ export function Compose({ navigation, route }) {
                     easeLayout();
                     if (threadModeOpen) {
                       setF((old) => ({ ...old, parentLink: '', threadName: '' }));
+                      setParentSentId('');
+                      setParentSavedId('');
                       setThreadModeOpen(false);
                     } else {
                       setReplyOpen(false);

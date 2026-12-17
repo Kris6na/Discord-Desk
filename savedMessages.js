@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LinkStatus } from './linkCheck';
 import { BAD_LINK } from './errors';
-import { View, Text, TextInput, Keyboard } from 'react-native';
+import { View, Text, Keyboard } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
@@ -13,7 +13,6 @@ import {
   FocusScrollView,
   ScreenHeader,
   useTheme,
-  BTN_HEIGHT,
   showAlert,
   showToast,
 } from './ui';
@@ -33,7 +32,6 @@ export function SavedMessagesWindow({
   onBack,
 }) {
   const { colors, styles } = useTheme();
-  const [search, setSearch] = useState('');
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
@@ -47,14 +45,7 @@ export function SavedMessagesWindow({
   const parsedLink = parseMessageRef(linkDraft);
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
 
-  const q = search.trim().toLowerCase();
-  const filtered = q
-    ? (items || []).filter(
-        (x) =>
-          (x.title || '').toLowerCase().includes(q) ||
-          (x.snippet || '').toLowerCase().includes(q)
-      )
-    : items || [];
+  const list = items || [];
 
   const handleExportList = async (listToExport, fileName = 'discord-desk-templates') => {
     if (!listToExport || !listToExport.length) return;
@@ -202,23 +193,14 @@ export function SavedMessagesWindow({
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Search saved messages..."
-          placeholderTextColor={colors.muted}
-          style={[styles.input, { height: BTN_HEIGHT, paddingVertical: 0 }]}
-        />
-
-        {filtered.length === 0 ? (
+        {list.length === 0 ? (
           <View style={styles.card}>
             <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 16, marginBottom: 0 }]}>
-              No saved messages yet. Tap Save inside New Message to store reusable drafts or
-              templates.
+              No saved messages on this device yet.
             </Text>
           </View>
         ) : (
-          filtered.map((item) => (
+          list.map((item) => (
             <View key={item.id} style={styles.card}>
               <View
                 style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}

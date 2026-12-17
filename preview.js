@@ -654,11 +654,13 @@ function ThreadHeaderBanner({ threadInfo }) {
   const title = threadInfo.name || 'Untitled thread';
   const subtitle = threadInfo.isNewThread
     ? 'New thread'
+    : threadInfo.parentTitle
+    ? `Started from "${threadInfo.parentTitle}"`
     : threadInfo.parentId
     ? `Started from message #${threadInfo.parentId.slice(-6)}${
         threadInfo.channelName ? ` in ${threadInfo.channelName}` : ''
       }`
-    : 'Attach to parent message (paste link in Editor)';
+    : 'Attach to parent message (paste link or select in Editor)';
 
   return (
     <View
