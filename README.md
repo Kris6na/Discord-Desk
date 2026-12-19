@@ -60,7 +60,7 @@ Discord Desk lets you build rich Discord messages from your phone, check exactly
 
 ## Getting started
 
-1. Download the latest APK from the [**Releases**](../../releases) page and install it. Android may ask you to allow installs from your browser or file manager.
+1. Download the latest APK from the [**Releases**](../../releases) page and install it (built for 64-bit `arm64-v8a` Android devices). Android may ask you to allow installs from your browser or file manager.
 2. Open **Credentials**, tap **+ Add** under **Bots** or **Webhooks**, and save a Discord bot token or webhook URL.
 3. If you added a bot, tap **Add Server** on its card, optionally set it as **Default**, and tap **Sync**.
 4. Open **New Message**, choose a sender and destination, build your message, check **Preview**, and tap **Send**.
@@ -113,7 +113,7 @@ The app is plain JavaScript with all source files at the repository root.
 | --- | --- |
 | Entry and navigation | `index.js`, `App.js`, `screens.js`, `windows.js` |
 | Composer | `compose.js`, `composeContext.js`, `composeToolbar.js`, `composeDestinationCards.js`, `sendProgress.js` |
-| Editors | `embedEditor.js`, `blockEditor.js`, `jsonEditor.js`, `editorControls.js`, `preview.js` |
+| Editors | `editors.js`, `embedEditor.js`, `blockEditor.js`, `jsonEditor.js`, `editorControls.js`, `buttonline.js`, `preview.js` |
 | Message logic | `messageBuilder.js`, `threadBuilder.js`, `load.js`, `mentions.js`, `suggestions.js`, `attachments.js`, `errors.js`, `linkCheck.js` |
 | Discord API | `api.js`, `useGuildCache.js` |
 | Storage and state | `useConfigStorage.js`, `useMessageLists.js`, `configHelpers.js`, `defaults.js` |

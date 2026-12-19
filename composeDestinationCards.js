@@ -251,7 +251,6 @@ export function ComposeToCard() {
     replyOpen,
     setReplyOpen,
     replyAccessStatus,
-    replyAccessError,
     confirmReply,
     threadModeOpen,
     setThreadModeOpen,
@@ -261,7 +260,6 @@ export function ComposeToCard() {
     setParentSavedId,
     parentParts,
     parentAccessStatus,
-    parentAccessError,
     confirmParent,
     setPickerModal,
     collapsedToLabel,
@@ -396,9 +394,9 @@ export function ComposeToCard() {
               }}
             />
           </View>
-          {replyAccessStatus === 'checking' || replyAccessError ? (
+          {replyAccessStatus === 'checking' ? (
             <View style={{ marginTop: 6, paddingHorizontal: 4 }}>
-              <LinkStatus status={replyAccessStatus} error={replyAccessError} />
+              <LinkStatus status={replyAccessStatus} error="" />
             </View>
           ) : null}
         </View>
@@ -496,9 +494,9 @@ export function ComposeToCard() {
             />
           </View>
 
-          {parentAccessStatus === 'checking' || parentAccessError ? (
+          {parentAccessStatus === 'checking' ? (
             <View style={{ marginTop: -4, paddingHorizontal: 4 }}>
-              <LinkStatus status={parentAccessStatus} error={parentAccessError} />
+              <LinkStatus status={parentAccessStatus} error="" />
             </View>
           ) : null}
 

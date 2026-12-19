@@ -699,7 +699,7 @@ export function check(m, files = []) {
   const used = collectUsedAttachmentNames(m);
   const loose = files.find((x) => !used.has(x.name));
   if (!bad && loose) {
-    bad = `"${loose.name}" isn't used by any block, so Discord won't show it. Add it to a gallery or thumbnail, or remove it.`;
+    bad = `"${loose.name}" isn’t used by any block, so Discord won’t show it. Add it to a gallery or thumbnail, or remove it.`;
   }
   return (
     bad ||

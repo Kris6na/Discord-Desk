@@ -28,7 +28,6 @@ import {
   defaultTargetFor,
   getBots,
   getDefaultSender,
-  channelDisplay,
 } from './configHelpers';
 import { useGuildCache } from './useGuildCache';
 import {
@@ -38,10 +37,9 @@ import {
   DEFAULT_MENTION_TYPES,
   DEFAULT_SPLIT,
   MAX_SPLIT_PARTS,
-  discord,
 } from './api';
 import { useLinkCheck, LinkStatus, LinkConfirm, readDiscord, parseLink, requireToken } from './linkCheck';
-import { linkRule } from './errors';
+import { linkRule, collectFormErrors } from './errors';
 import { useSendProgress, SendProgressModal } from './sendProgress';
 
 const MAX_THREAD_MESSAGES = 10;
@@ -339,13 +337,20 @@ export function ThreadBuilderWindow({
 
   const queuedErr = resolvedQueued.find((q) => q.err)?.err || '';
 
-  const validationErr = !hasDestination
-    ? !activeBot
-      ? 'Add a bot in Credentials first.'
-      : 'Select a destination channel.'
-    : parentErr || (!threadName.trim() ? 'Enter a thread name.' : queuedErr);
-
-  const canSend = !sendProgress.busy && hasDestination && !validationErr;
+  const missingDestinationText = !activeBot
+    ? 'Add a bot in Credentials first.'
+    : 'Select a destination channel.';
+  const formErrors = useMemo(
+    () =>
+      collectFormErrors({
+        hasDestination,
+        missingDestinationText,
+        validationErr: parentErr || (!threadName.trim() ? 'Enter a thread name.' : queuedErr),
+      }),
+    [hasDestination, missingDestinationText, parentErr, threadName, queuedErr]
+  );
+  const firstError = formErrors[0] || '';
+  const canSend = !sendProgress.busy && hasDestination && !firstError;
 
   const performSend = () => {
     if (!canSend) return;
@@ -714,11 +719,11 @@ export function ThreadBuilderWindow({
                 placeholder="Paste Discord message link..."
               />
               {selectedParentSent ? (
-                <LinkStatus status={parentCheck.status} error={parentCheck.error} />
+                <LinkStatus status={parentCheck.status} error="" />
               ) : parentRaw ? (
                 <LinkConfirm
                   status={parentCheck.status}
-                  error={parentCheck.error}
+                  error=""
                   onConfirm={parentCheck.confirm}
                 />
               ) : null}
@@ -898,9 +903,9 @@ export function ThreadBuilderWindow({
       {/* Bottom Action Bar */}
       {!keyboardVisible ? (
         <View style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
-          {validationErr ? (
+          {firstError ? (
             <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
-              {validationErr}
+              {firstError}
             </Text>
           ) : null}
           <View

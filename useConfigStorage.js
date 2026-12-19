@@ -125,6 +125,8 @@ export function useConfigStorage() {
   const [cfg, setCfg] = useState(null);
   const cfgRef = useRef(null);
   cfgRef.current = cfg;
+  const unreadableBotsRef = useRef([]);
+  const unreadableHooksRef = useRef([]);
 
   const saveCfg = useCallback(async (nextCfg, { silent = false } = {}) => {
     const {
@@ -171,26 +173,31 @@ export function useConfigStorage() {
       (legacyHook || '').trim() ||
       '';
 
+    const nextBotIds = new Set(cleanBots.map((b) => b.id));
+    const nextHookIds = new Set(cleanHooks.map((h) => h.id));
+    const preservedBots = unreadableBotsRef.current.filter((b) => b?.id && !nextBotIds.has(b.id));
+    const preservedHooks = unreadableHooksRef.current.filter((h) => h?.id && !nextHookIds.has(h.id));
+    const preservedBotIds = new Set(preservedBots.map((b) => b.id));
+    const preservedHookIds = new Set(preservedHooks.map((h) => h.id));
+
     const prefsToStore = {
       ...restPrefs,
-      bots: sanitizedBots,
-      webhooks: sanitizedHooks,
+      bots: [...sanitizedBots, ...preservedBots],
+      webhooks: [...sanitizedHooks, ...preservedHooks],
       webhook: '',
     };
 
     const prevBots = Array.isArray(cfgRef.current?.bots) ? cfgRef.current.bots : [];
     const prevHooks = Array.isArray(cfgRef.current?.webhooks) ? cfgRef.current.webhooks : [];
-    const nextBotIds = new Set(cleanBots.map((b) => b.id));
-    const nextHookIds = new Set(cleanHooks.map((h) => h.id));
 
     const secretOps = [
       ...cleanBots.map((b) => Store.setItemAsync(botSecretKey(b.id), b.token.trim())),
       ...cleanHooks.map((h) => Store.setItemAsync(hookSecretKey(h.id), h.url.trim())),
       ...prevBots
-        .filter((b) => b?.id && !nextBotIds.has(b.id))
+        .filter((b) => b?.id && !nextBotIds.has(b.id) && !preservedBotIds.has(b.id))
         .map((b) => Store.deleteItemAsync(botSecretKey(b.id)).catch(() => {})),
       ...prevHooks
-        .filter((h) => h?.id && !nextHookIds.has(h.id))
+        .filter((h) => h?.id && !nextHookIds.has(h.id) && !preservedHookIds.has(h.id))
         .map((h) => Store.deleteItemAsync(hookSecretKey(h.id)).catch(() => {})),
       Store.deleteItemAsync(LEGACY_SECRETS_KEY).catch(() => {}),
     ];
@@ -244,24 +251,40 @@ export function useConfigStorage() {
         const prefBots = Array.isArray(pref.bots) ? pref.bots : [];
         const prefHooks = Array.isArray(pref.webhooks) ? pref.webhooks : [];
 
+        const failedBots = [];
+        const failedHooks = [];
         await Promise.all([
           ...prefBots.map(async (b) => {
             if (!b?.id) return;
+            let readFailed = false;
             const tok = await Store.getItemAsync(botSecretKey(b.id)).catch(() => {
               hadCredError = true;
+              readFailed = true;
               return null;
             });
             if (tok) botTokens[b.id] = tok;
+            else if (readFailed) {
+              const { token: _t, ...meta } = b;
+              failedBots.push(meta);
+            }
           }),
           ...prefHooks.map(async (h) => {
             if (!h?.id) return;
+            let readFailed = false;
             const url = await Store.getItemAsync(hookSecretKey(h.id)).catch(() => {
               hadCredError = true;
+              readFailed = true;
               return null;
             });
             if (url) webhookUrls[h.id] = url;
+            else if (readFailed) {
+              const { url: _u, ...meta } = h;
+              failedHooks.push(meta);
+            }
           }),
         ]);
+        unreadableBotsRef.current = failedBots;
+        unreadableHooksRef.current = failedHooks;
 
         const merged = mergeCfg({ ...legacySec, botTokens, webhookUrls }, pref);
         const hadPlaintextHooks =

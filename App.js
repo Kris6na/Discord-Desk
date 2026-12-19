@@ -351,7 +351,6 @@ export default function App() {
   // Local 3-day / never-synced server reminder on app launch (at most one toast)
   useEffect(() => {
     if (!fontsLoaded || !cfg || launchSyncCheckedRef.current) return;
-    launchSyncCheckedRef.current = true;
     let cancelled = false;
     let timerId = null;
 
@@ -372,9 +371,14 @@ export default function App() {
           }
         }
       }
-      if (cancelled || staleCount === 0) return;
+      if (cancelled) return;
+      if (staleCount === 0) {
+        launchSyncCheckedRef.current = true;
+        return;
+      }
       timerId = setTimeout(() => {
         if (cancelled) return;
+        launchSyncCheckedRef.current = true;
         const msg =
           staleCount === 1
             ? 'Server data unsynced or >3d old. Tap Sync in Credentials.'

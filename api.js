@@ -250,7 +250,7 @@ export async function discord(token, path, body, method, files, hooks = {}) {
       method: method || (body || (files && files.length) ? 'POST' : 'GET'),
       headers: {
         Authorization: `Bot ${token}`,
-        'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
+        'User-Agent': 'DiscordBot (https://github.com/Kris6na/Discord-Desk, 1.0)',
         ...req.headers,
       },
       body: req.body,
@@ -311,7 +311,7 @@ export async function createThread(
         method: 'POST',
         headers: {
           Authorization: `Bot ${token}`,
-          'User-Agent': 'DiscordBot (https://github.com/discord-desk, 1.0)',
+          'User-Agent': 'DiscordBot (https://github.com/Kris6na/Discord-Desk, 1.0)',
         },
         body: form,
       },
@@ -354,7 +354,7 @@ export async function createMessageThread(
   );
 }
 
-export function botAvatarUrl(info) {
+function discordAvatarUrl(info) {
   if (!info || !info.avatar) return '';
   const av = String(info.avatar).trim();
   if (!av) return '';
@@ -363,6 +363,8 @@ export function botAvatarUrl(info) {
   const ext = av.startsWith('a_') ? 'gif' : 'png';
   return `https://cdn.discordapp.com/avatars/${info.id}/${av}.${ext}?size=128`;
 }
+
+export const botAvatarUrl = discordAvatarUrl;
 
 export async function verifyBotToken(token) {
   const clean = (token || '').trim();
@@ -489,15 +491,7 @@ export const isWebhook = (u) =>
     u || ''
   );
 
-export function webhookAvatarUrl(info) {
-  if (!info || !info.avatar) return '';
-  const av = String(info.avatar).trim();
-  if (!av) return '';
-  if (/^https?:\/\//i.test(av)) return av;
-  if (!info.id) return '';
-  const ext = av.startsWith('a_') ? 'gif' : 'png';
-  return `https://cdn.discordapp.com/avatars/${info.id}/${av}.${ext}?size=128`;
-}
+export const webhookAvatarUrl = discordAvatarUrl;
 
 export async function verifyWebhookUrl(url) {
   const clean = (url || '').trim();

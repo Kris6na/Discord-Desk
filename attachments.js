@@ -12,7 +12,7 @@ import {
   easeLayout,
   RADIUS,
   BTN_MEDIUM,
-  showAlert, showToast,
+  showToast,
 } from './ui';
 
 export const DISCORD_FILE_LIMIT_BYTES = 10 * 1024 * 1024;
@@ -245,7 +245,8 @@ export function AttachmentsCard({
   onRemoveFile,
   onRemoveDiscordAttachment,
 }) {
-  const { colors, styles } = useTheme();
+  const { colors, styles, isDark } = useTheme();
+  const warnColor = isDark ? '#F5B82E' : '#B45309';
   const totalCount = files.length + onDiscord.length;
   return (
     <View
@@ -343,7 +344,7 @@ export function AttachmentsCard({
                               styles.muted,
                               {
                                 marginBottom: 0,
-                                color: isLarge ? colors.dangerText : colors.muted,
+                                color: isLarge ? warnColor : colors.muted,
                               },
                             ]}
                           >
@@ -369,7 +370,7 @@ export function AttachmentsCard({
                   <Text
                     style={[
                       styles.muted,
-                      { color: colors.dangerText, marginTop: 6, marginBottom: 0 },
+                      { color: warnColor, marginTop: 6, marginBottom: 0 },
                     ]}
                   >
                     Files over 10 MB may be rejected on unboosted servers.

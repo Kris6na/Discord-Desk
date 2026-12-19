@@ -53,10 +53,7 @@ function ComposeBottomBar() {
   const { colors, styles } = useTheme();
   const {
     keyboardVisible,
-    mode,
-    senderKind,
-    hasDestination,
-    validationErr,
+    firstError,
     openSaveModal,
     canSave,
     busy,
@@ -67,25 +64,12 @@ function ComposeBottomBar() {
 
   if (keyboardVisible) return null;
 
-  const missingText =
-    senderKind === 'webhook'
-      ? 'Select a webhook sender to continue.'
-      : 'Select a sender and destination channel.';
-
   return (
     <View style={{ paddingHorizontal: 18, paddingBottom: 14 }}>
-      {mode === 'Normal' ? (
-        <View>
-          {!hasDestination ? (
-            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
-              {missingText}
-            </Text>
-          ) : validationErr ? (
-            <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
-              {validationErr}
-            </Text>
-          ) : null}
-        </View>
+      {firstError ? (
+        <Text style={[styles.muted, { color: colors.dangerText, marginBottom: 8 }]}>
+          {firstError}
+        </Text>
       ) : null}
       <View
         style={{
@@ -100,7 +84,7 @@ function ComposeBottomBar() {
           <Button
             quiet
             title="Save"
-            disabled={!canSave || busy}
+            disabled={!canSave || busy || !!firstError}
             onPress={() => openSaveModal(null)}
           />
         </View>

@@ -24,7 +24,7 @@ export function errorFlags(err) {
     isNotFound: status(404) || /unknown (channel|webhook)/.test(lower) || isDeleted,
     isTooLarge: status(413) || /too large|request entity/.test(lower),
     isBadRequest: status(400) || lower.includes('invalid form'),
-    isServer: /^5\d\d\b/.test(msg),
+    isServer: /^5\d\d\b|\(5\d\d\)/.test(msg),
   };
 }
 
@@ -57,4 +57,29 @@ export function errorHint(message) {
   if (e.isNotFound) return 'Check that it still exists in Discord.';
   if (e.isAuth) return 'Check the token or webhook in Credentials.';
   return '';
+}
+
+// Single source of truth for blocking red form errors shown above the bottom bar
+export function collectFormErrors({
+  hasDestination = true,
+  missingDestinationText = '',
+  mode = 'Normal',
+  jsonValid = true,
+  validationErr = '',
+} = {}) {
+  const out = [];
+  const push = (msg) => {
+    const clean = String(msg || '').trim();
+    if (clean && !out.includes(clean)) out.push(clean);
+  };
+  if (mode === 'JSON' && !jsonValid) {
+    push('Fix the JSON syntax error before continuing.');
+  }
+  if (!hasDestination) {
+    push(missingDestinationText || 'Select a destination to continue.');
+  }
+  if (validationErr) {
+    push(validationErr);
+  }
+  return out;
 }

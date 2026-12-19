@@ -91,6 +91,7 @@ export function Credentials({ cfg, save, navigation }) {
   const [addHookOpen, setAddHookOpen] = useState(false);
   const [hookName, setHookName] = useState('');
   const [hookUrl, setHookUrl] = useState('');
+  const [showHookUrl, setShowHookUrl] = useState(false);
   const [addingHook, setAddingHook] = useState(false);
 
   const [botMenuTarget, setBotMenuTarget] = useState(null);
@@ -495,6 +496,7 @@ export function Credentials({ cfg, save, navigation }) {
       const nextDefault = cur.defaultSender || { kind: 'webhook', id: newId };
       setHookName('');
       setHookUrl('');
+      setShowHookUrl(false);
       setAddHookOpen(false);
       await persistHooksAndDefault(nextHooks, nextDefault);
       showToast('Webhook added', '', 'success');
@@ -951,6 +953,7 @@ export function Credentials({ cfg, save, navigation }) {
                   <Pressable
                     onPress={() => {
                       easeLayout();
+                      setShowHookUrl(false);
                       setAddHookOpen(false);
                     }}
                     style={{
@@ -970,12 +973,26 @@ export function Credentials({ cfg, save, navigation }) {
                   onChangeText={setHookName}
                   placeholder="e.g. Announcements"
                 />
-                <Field
-                  label="Webhook URL"
-                  value={hookUrl}
-                  onChangeText={setHookUrl}
-                  placeholder="https://discord.com/api/webhooks/..."
-                />
+                <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Field
+                      label="Webhook URL"
+                      value={hookUrl}
+                      onChangeText={setHookUrl}
+                      secureTextEntry={!showHookUrl}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder="https://discord.com/api/webhooks/..."
+                    />
+                  </View>
+                  <View style={{ marginBottom: 10 }}>
+                    <IconButton
+                      icon={showHookUrl ? 'eye-off' : 'eye'}
+                      accessibilityLabel={showHookUrl ? 'Hide webhook URL' : 'Show webhook URL'}
+                      onPress={() => setShowHookUrl((v) => !v)}
+                    />
+                  </View>
+                </View>
                 <Button
                   icon="check"
                   title={addingHook ? 'Adding…' : 'Save webhook URL'}

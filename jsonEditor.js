@@ -319,6 +319,11 @@ export function useJsonEditor({
       });
       if (res.canceled || !res.assets?.length) return;
       const asset = res.assets[0];
+      const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+      if (typeof asset.size === 'number' && asset.size > MAX_IMPORT_BYTES) {
+        showToast('File too large', 'Select a JSON file under 5 MB.', 'error');
+        return;
+      }
       const raw = await FileSystem.readAsStringAsync(asset.uri, {
         encoding: FileSystem.EncodingType.UTF8,
       });

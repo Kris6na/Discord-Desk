@@ -571,11 +571,7 @@ export function LinkButtonsEditor({ label, value, onChange, emojis = [], max = 5
                 color: colors.text,
               }}
             />
-            {urlInvalid ? (
-              <Text style={[styles.muted, { color: colors.dangerText, marginTop: 4, marginBottom: 0 }]}>
-                Link must start with https:// or http://
-              </Text>
-            ) : null}
+
           </View>
         );
       })}

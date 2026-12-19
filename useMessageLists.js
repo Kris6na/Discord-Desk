@@ -104,6 +104,36 @@ export function useMessageLists(cfgRef) {
   const [loadingHistoryId, setLoadingHistoryId] = useState('');
   const [loadingSavedLink, setLoadingSavedLink] = useState(false);
 
+  const persistSavedList = useCallback(async (next) => {
+    const prev = savedItemsRef.current;
+    savedItemsRef.current = next;
+    setSavedItems(next);
+    try {
+      await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next));
+      return true;
+    } catch {
+      savedItemsRef.current = prev;
+      setSavedItems(prev);
+      showToast('Storage error', 'Could not save changes on this device.', 'error');
+      return false;
+    }
+  }, []);
+
+  const persistSentList = useCallback(async (next) => {
+    const prev = sentHistoryRef.current;
+    sentHistoryRef.current = next;
+    setSentHistory(next);
+    try {
+      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
+      return true;
+    } catch {
+      sentHistoryRef.current = prev;
+      setSentHistory(prev);
+      showToast('Storage error', 'Could not update sent history on this device.', 'error');
+      return false;
+    }
+  }, []);
+
   const refreshLists = useCallback(async ({ showError = false } = {}) => {
     let hadCacheError = false;
     try {
@@ -153,10 +183,9 @@ export function useMessageLists(cfgRef) {
 
   const handleDeleteSaved = async (id) => {
     const next = savedItemsRef.current.filter((x) => x.id !== id);
-    savedItemsRef.current = next;
-    setSavedItems(next);
-    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-    showToast('Saved message deleted', '', 'success');
+    if (await persistSavedList(next)) {
+      showToast('Saved message deleted', '', 'success');
+    }
   };
 
   const handleRenameSaved = async (id, nextTitle) => {
@@ -165,10 +194,9 @@ export function useMessageLists(cfgRef) {
     const next = savedItemsRef.current.map((x) =>
       x.id === id ? { ...x, title: clean, updatedAt: Date.now() } : x
     );
-    savedItemsRef.current = next;
-    setSavedItems(next);
-    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-    showToast('Renamed', `Renamed to "${clean}".`, 'success');
+    if (await persistSavedList(next)) {
+      showToast('Renamed', `Renamed to "${clean}".`, 'success');
+    }
   };
 
   const handleDuplicateSaved = async (item) => {
@@ -180,11 +208,13 @@ export function useMessageLists(cfgRef) {
       title: copyTitle,
       updatedAt: Date.now(),
     };
-    const next = [dup, ...savedItemsRef.current].slice(0, 50);
-    savedItemsRef.current = next;
-    setSavedItems(next);
-    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-    showToast('Duplicated', `Created "${copyTitle}".`, 'success');
+    const combined = [dup, ...savedItemsRef.current];
+    const trimmed = Math.max(0, combined.length - 50);
+    const next = combined.slice(0, 50);
+    if (await persistSavedList(next)) {
+      const capNote = trimmed > 0 ? ' (oldest saved message removed at 50-item limit)' : '';
+      showToast('Duplicated', `Created "${copyTitle}"${capNote}.`, 'success');
+    }
   };
 
   const handleImportSaved = async (imported) => {
@@ -205,15 +235,17 @@ export function useMessageLists(cfgRef) {
         updatedAt: item.updatedAt || Date.now(),
       };
     });
-    const next = [...normalized, ...existing].slice(0, 50);
-    savedItemsRef.current = next;
-    setSavedItems(next);
-    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-    showToast(
-      'Backup imported',
-      `Imported ${normalized.length} saved ${normalized.length === 1 ? 'message' : 'messages'}.`,
-      'success'
-    );
+    const combined = [...normalized, ...existing];
+    const trimmed = Math.max(0, combined.length - 50);
+    const next = combined.slice(0, 50);
+    if (await persistSavedList(next)) {
+      const baseMsg = `Imported ${normalized.length} saved ${normalized.length === 1 ? 'message' : 'messages'}.`;
+      const capNote =
+        trimmed > 0
+          ? ` Kept 50 newest (${trimmed} oldest dropped).`
+          : '';
+      showToast('Backup imported', `${baseMsg}${capNote}`, 'success');
+    }
   };
 
   const loadSentItem = async (item, navigation, { reuse = false } = {}) => {
@@ -417,11 +449,13 @@ export function useMessageLists(cfgRef) {
         },
         updatedAt: Date.now(),
       };
-      const next = [savedEntry, ...savedItemsRef.current].slice(0, 50);
-      savedItemsRef.current = next;
-      setSavedItems(next);
-      await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-      showToast('Message saved', `"${defaultTitle}" added to Saved Messages.`, 'success');
+      const combined = [savedEntry, ...savedItemsRef.current];
+      const trimmed = Math.max(0, combined.length - 50);
+      const next = combined.slice(0, 50);
+      if (await persistSavedList(next)) {
+        const capNote = trimmed > 0 ? ' (oldest saved message removed at 50-item limit)' : '';
+        showToast('Message saved', `"${defaultTitle}" added to Saved Messages${capNote}.`, 'success');
+      }
     } catch (e) {
       showToast('Could not save draft', e.message, 'error');
     } finally {
@@ -473,10 +507,9 @@ export function useMessageLists(cfgRef) {
       };
       const others = sentHistoryRef.current.filter((x) => x.id !== entry.id);
       const next = [entry, ...others].slice(0, 25);
-      sentHistoryRef.current = next;
-      setSentHistory(next);
-      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
-      showToast('Message added', 'Added to Sent Messages.', 'success');
+      if (await persistSentList(next)) {
+        showToast('Message added', 'Added to Sent Messages.', 'success');
+      }
       return '';
     } catch (e) {
       return linkError(e, { guildId, bots: getBots(cfgRef.current), botId: matchedBot?.id });
@@ -519,11 +552,13 @@ export function useMessageLists(cfgRef) {
         },
         updatedAt: Date.now(),
       };
-      const next = [savedEntry, ...savedItemsRef.current].slice(0, 50);
-      savedItemsRef.current = next;
-      setSavedItems(next);
-      await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify(next)).catch(() => {});
-      showToast('Saved', `"${resolvedTitle}" added to Saved Messages.`, 'success');
+      const combined = [savedEntry, ...savedItemsRef.current];
+      const trimmed = Math.max(0, combined.length - 50);
+      const next = combined.slice(0, 50);
+      if (await persistSavedList(next)) {
+        const capNote = trimmed > 0 ? ' (oldest saved message removed at 50-item limit)' : '';
+        showToast('Saved', `"${resolvedTitle}" added to Saved Messages${capNote}.`, 'success');
+      }
       return '';
     } catch (e) {
       return linkError(e, { guildId, bots: getBots(cfgRef.current), botId: matchedBot?.id });
@@ -537,9 +572,7 @@ export function useMessageLists(cfgRef) {
     setLoadingHistoryId(item.id);
     const forget = async () => {
       const next = sentHistoryRef.current.filter((x) => x.id !== item.id);
-      sentHistoryRef.current = next;
-      setSentHistory(next);
-      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next)).catch(() => {});
+      await persistSentList(next);
     };
     try {
       const idsToDelete =
@@ -627,35 +660,28 @@ ${item.snippet || ''}`,
   };
 
   const handleClearAllSaved = async () => {
-    savedItemsRef.current = [];
-    setSavedItems([]);
-    await Cache.setItem(SAVED_MESSAGES_KEY, JSON.stringify([])).catch(() => {});
-    showToast('Cleared', 'All saved messages removed.', 'info');
+    if (await persistSavedList([])) {
+      showToast('Cleared', 'All saved messages removed.', 'info');
+    }
   };
 
   const handleClearHistoryItem = async (item) => {
-    const store = async (list) => {
-      sentHistoryRef.current = list;
-      setSentHistory(list);
-      await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(list)).catch(() => {});
-    };
     const index = sentHistoryRef.current.findIndex((x) => x.id === item.id);
-    await store(sentHistoryRef.current.filter((x) => x.id !== item.id));
+    if (!(await persistSentList(sentHistoryRef.current.filter((x) => x.id !== item.id)))) return;
     showToast('Removed from history', '', 'info', {
       label: 'Undo',
       onPress: () => {
         const list = sentHistoryRef.current.filter((x) => x.id !== item.id);
         list.splice(Math.max(index, 0), 0, item);
-        store(list);
+        persistSentList(list);
       },
     });
   };
 
   const handleClearAllHistory = async () => {
-    sentHistoryRef.current = [];
-    setSentHistory([]);
-    await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify([])).catch(() => {});
-    showToast('Cleared', 'Sent history cleared.', 'info');
+    if (await persistSentList([])) {
+      showToast('Cleared', 'Sent history cleared.', 'info');
+    }
   };
 
   return {

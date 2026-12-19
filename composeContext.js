@@ -8,7 +8,7 @@ import {
   createContext,
 } from 'react';
 import { useLinkCheck, LinkStatus, readDiscord, parseLink, requireToken } from './linkCheck';
-import { linkError, linkRule, BAD_LINK, NO_TOKEN } from './errors';
+import { linkError, linkRule, collectFormErrors, BAD_LINK, NO_TOKEN } from './errors';
 import Cache from '@react-native-async-storage/async-storage';
 import { Text, View, Keyboard } from 'react-native';
 import {
@@ -36,7 +36,6 @@ import {
 import { useGuildCache } from './useGuildCache';
 import { fromMessage } from './load';
 import {
-  discord,
   buildMessage,
   DEFAULT_MENTION_TYPES,
   buildMessages,
@@ -104,7 +103,7 @@ export function useCompose() {
 }
 
 export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefreshLists, children }) {
-  const { colors, styles } = useTheme();
+  const { styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
 
@@ -526,7 +525,21 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       ).catch(() => {});
     }, 800);
     return () => clearTimeout(draftTimerRef.current);
-  }, [contentSnapshot, isDirty, editing, savedId, savedTitle, cfg.autoSaveDraft, clearDraft]);
+  }, [
+    contentSnapshot,
+    isDirty,
+    editing,
+    savedId,
+    savedTitle,
+    senderKind,
+    botId,
+    hookId,
+    guildId,
+    channel,
+    splitEnabled,
+    cfg.autoSaveDraft,
+    clearDraft,
+  ]);
 
   const autoSplitSetting = cfg.split?.enabled !== false;
   const editPartLimit =
@@ -1037,14 +1050,26 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       : keptAttachments.length && partsErr === 'Write a message or attach a file.'
       ? ''
       : partsErr);
-  const canSend = !sendProgress.busy && hasDestination && !validationErr;
+  const missingDestinationText =
+    senderKind === 'webhook'
+      ? 'Select a webhook sender to continue.'
+      : 'Select a sender and destination channel.';
+  const formErrors = useMemo(
+    () =>
+      collectFormErrors({
+        hasDestination,
+        missingDestinationText,
+        mode,
+        jsonValid: jsonEditor.jsonValid,
+        validationErr,
+      }),
+    [hasDestination, missingDestinationText, mode, jsonEditor.jsonValid, validationErr]
+  );
+  const firstError = formErrors[0] || '';
+  const canSend = !sendProgress.busy && hasDestination && !firstError;
 
   const performSend = () => {
-    if (!hasDestination) return;
-    if (validationErr) {
-      showToast('Check message', validationErr, 'error');
-      return;
-    }
+    if (!canSend) return;
 
     const activeToken =
       (editing && !editing.hook
@@ -1460,6 +1485,9 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     openSaveModal,
     hasDestination,
     validationErr,
+    formErrors,
+    firstError,
+    jsonValid: jsonEditor.jsonValid,
     canSend,
     handleSendPress,
     selectedServerLabel,
@@ -1611,7 +1639,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         <View style={styles.card}>
           <Text style={[styles.title, { marginBottom: 10 }]}>Save Message</Text>
           {files.length > 0 ? (
-            <Text style={[styles.muted, { marginBottom: 10 }]}>Attachments aren't saved.</Text>
+            <Text style={[styles.muted, { marginBottom: 10 }]}>Attachments aren’t saved.</Text>
           ) : null}
           <Field
             label="Title"

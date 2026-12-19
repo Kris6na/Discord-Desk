@@ -43,7 +43,6 @@ function stripStatusPrefix(msg) {
 
 function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } = {}) {
   const msg = String(err?.message || '');
-  const lower = msg.toLowerCase();
   const detail = stripStatusPrefix(msg);
   const shortDetail = detail.length > 90 ? `${detail.slice(0, 87)}...` : detail;
 
