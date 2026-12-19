@@ -1,146 +1,135 @@
-<p align="center">
-  <img src="./assets/icon.png" alt="Discord Desk icon" width="96" />
-</p>
-
-<h1 align="center">Discord Desk</h1>
-
-<p align="center">
-  A mobile studio for composing, previewing, and sending Discord messages through bots or webhooks.
-</p>
-
-<p align="center">
-  Android · React Native · Expo · MIT licensed
-</p>
+<div align="center">
+  <img src="./assets/icon.png" alt="Discord Desk icon" width="88" />
+  <h1>Discord Desk</h1>
+  <p><strong>A local-first mobile studio for composing, previewing, and sending Discord messages through bots and webhooks.</strong></p>
+  <p>
+    Android (arm64-v8a) &middot; React Native &middot; Expo &middot; MIT License
+  </p>
+  <p>
+    <a href="../../releases">Download Latest APK</a> &middot;
+    <a href="#features">Features</a> &middot;
+    <a href="#getting-started">Getting Started</a> &middot;
+    <a href="#privacy--security">Privacy</a> &middot;
+    <a href="#development">Development</a>
+  </p>
+</div>
 
 ---
 
-## Overview
+Discord Desk brings a full Discord message builder to your phone. Craft plain text, multi-embed posts, or **Components V2** layouts, preview how they will render, and publish directly through your own bots or webhooks.
 
-Discord Desk lets you build rich Discord messages from your phone, check exactly how they will look, and send them through a bot or a webhook. It talks straight to Discord's API. There is no backend and no account to create.
+It communicates straight with Discord&rsquo;s API (`discord.com/api/v10`). No backend, no accounts, and no telemetry.
 
 ## Features
 
-### Three message modes
+### Message Modes
 
-| Mode | What you can build |
-| --- | --- |
-| **Plain Text** | Standard messages with Discord markdown. |
-| **Embeds** | Multiple embeds with author headers, preset or HSL colors, inline fields, up to 4 grouped images, thumbnails, footers, and timestamps. |
-| **Components V2** | Accented containers (optionally spoilered), text blocks with a thumbnail or link-button accessory, image galleries, link-button rows with URL and emoji controls, and separators. |
+| Mode | Capabilities |
+| :--- | :--- |
+| **Plain Text** | Full Discord markdown, relative/formatted timestamps, mentions, and link-preview suppression. |
+| **Embeds** | Multiple rich embeds with author/footer sections, preset or custom HSL accent colors, inline fields, thumbnails, timestamps, and up to 4 grouped images. |
+| **Components V2** | Accented containers (with optional spoilers), text blocks with thumbnail or link-button accessories, image galleries, link-button rows with Unicode or server emojis, and separators. |
 
-### Editing and preview
+### Compose, Inspect & Preview
 
-- Switch between **Editor**, **JSON**, and **Preview** tabs.
-- Undo and redo, JSON validation, and export or share.
-- Import existing messages as Discord or Discohook JSON.
-- Autocomplete for mentions (`@`), channels (`#`), emojis (`:`), and timestamps (`time:`).
+- **Editor, JSON & Preview tabs** &mdash; Switch seamlessly between the visual builder, a syntax-highlighted JSON editor (with undo/redo, live validation, and Discohook/Discord JSON import & export), and an approximate Discord preview.
+- **Smart autocomplete** &mdash; Inline suggestions for `@mentions`, `#channels`, `:emojis:`, and `time:` timestamps, plus a custom date & time picker.
+- **Customizable toolbar** &mdash; Quick formatting, insert triggers, clipboard actions, and delivery toggles (mentions, silent delivery, suppress embeds), all configurable in **Settings**.
+- **Auto-Split** &mdash; Automatically breaks long text, embeds, or Components V2 layouts into sequential messages while keeping fenced code blocks intact.
 
-### Attachments and delivery
+### Attachments, Bots & Threads
 
-- Attach up to 10 photos or files, with optional photo compression, clipboard image paste, spoiler toggles, and one-tap `attachment://` insertion.
-- Composer toolbar controls for allowed mentions (users, roles, `@everyone` and `@here`), silent delivery, and embed suppression. Choose which toolbar buttons appear under **Settings → Toolbar Options**.
-- **Auto-Split** breaks long text, embeds, or Components V2 layouts into sequential messages. It keeps code blocks intact and splits by paragraph, line, or word.
+- **Rich attachments** &mdash; Attach up to 10 photos or files, paste images from the clipboard, toggle spoilers, compress photos, and insert `attachment://` references with one tap.
+- **Multi-bot & webhook credentials** &mdash; Save multiple bots and webhooks, pick a default sender, rotate bot tokens without losing synced servers, and customize webhook usernames and avatars.
+- **Server sync** &mdash; Sync channels, active threads, roles, emojis, and members per server, with per-server default channels and searchable pickers.
+- **Replies & threads** &mdash; Reply by message link, post to active threads, create forum posts, or attach a new thread to an existing or saved message.
 
-### Bots, webhooks, and threads
+### Saved Drafts & History
 
-- Save multiple bots and webhooks under **Credentials**, and mark one as the default sender.
-- For each bot, add servers, pick a default server, and tap **Sync** to load channels, active threads, roles, emojis, and members.
-- Send through webhooks with auto-filled channels and custom username and avatar overrides.
-- Reply in existing threads or create new forum posts.
+- **Saved Messages** &mdash; Searchable library of reusable templates on your device, with rename, duplicate, JSON backup import/export, and fetch-by-link.
+- **Sent Messages** &mdash; Edit live messages on Discord, reuse them as new drafts, copy message links, or delete them directly.
+- **Automatic draft recovery** &mdash; Unsent drafts are saved locally as you type so nothing is lost if the app restarts.
 
-### Saved and sent messages
+### Design & Updates
 
-- **Saved Messages** keeps reusable drafts on your device. You can rename, duplicate, import, and delete them, or load one by link.
-- **Sent Messages** lists what you recently sent, so you can reload a message into the editor or delete it on Discord.
+- **System, Light & Dark themes** with Inter and JetBrains Mono typography.
+- **Built-in update checker** that fetches the latest GitHub Release and hands the APK to Android&rsquo;s installer.
 
-### Appearance
+---
 
-- System, light, and dark themes.
-- Inter and JetBrains Mono typography.
+## Getting Started
 
-## Getting started
+1. **Install** &mdash; Download the latest APK from [**Releases**](../../releases) *(built for 64-bit `arm64-v8a` Android devices)* and allow installs from your browser or file manager if prompted.
+2. **Add a credential** &mdash; Open **Credentials**, switch to **Bots** or **Webhooks**, and save a Discord bot token or webhook URL.
+3. **Sync a server** *(bots only)* &mdash; Tap **Add server** on your bot card, optionally set a default server/channel, and tap **Sync**.
+4. **Compose & send** &mdash; Open **New Message**, pick your sender and destination, check **Preview**, and tap **Send**.
 
-1. Download the latest APK from the [**Releases**](../../releases) page and install it (built for 64-bit `arm64-v8a` Android devices). Android may ask you to allow installs from your browser or file manager.
-2. Open **Credentials**, tap **+ Add** under **Bots** or **Webhooks**, and save a Discord bot token or webhook URL.
-3. If you added a bot, tap **Add Server** on its card, optionally set it as **Default**, and tap **Sync**.
-4. Open **New Message**, choose a sender and destination, build your message, check **Preview**, and tap **Send**.
+> **Bot permissions:** Create your bot in the [Discord Developer Portal](https://discord.com/developers/applications) and grant it permission to view channels and send messages (plus attach files or create threads/forum posts as needed). Enable **Server Members Intent** if you want `@member` autocomplete.
 
-### Bot requirements
+---
 
-Create a bot in the [Discord Developer Portal](https://discord.com/developers/applications), invite it to your server, and give it permission to view the target channels and send messages. Posting to forum channels, creating threads, and attaching files each need the matching permission. If Discord rejects a send, Discord Desk shows the underlying reason, such as missing permissions, an unknown channel, a revoked token, or a rate limit.
+## Privacy & Security
 
-## Privacy and security
+- **Encrypted credentials** &mdash; Bot tokens and webhook URLs are stored on-device using `expo-secure-store` and masked in the UI.
+- **Local-only data** &mdash; Preferences, drafts, templates, and synced server caches stay on your device in `AsyncStorage`.
+- **No third-party servers** &mdash; Network traffic goes only to `discord.com/api/v10` and GitHub Releases (for update checks).
+- **Backup protection** &mdash; Android cloud backup is disabled (`allowBackup: false`) so credentials are never copied into device backups.
 
-- Bot tokens and webhook URLs are stored on your device in encrypted storage (`expo-secure-store`).
-- Preferences and cached server data (channels, roles, emojis, members) are stored locally with AsyncStorage.
-- The app contacts only Discord (`discord.com/api/v10`) and GitHub Releases (to check for updates). No third-party servers are involved.
-- Android backup is disabled (`allowBackup: false`), so credentials are not copied into device backups.
-
-## Updates
-
-Discord Desk checks this repository's latest GitHub Release. When a newer version exists, it can download the APK and hand it to Android's installer. The app requests the `REQUEST_INSTALL_PACKAGES` permission for this.
+---
 
 ## Development
 
 ### Prerequisites
 
-- Node.js 20
-- npm
-- Android Studio or a device with Expo Go for local testing, plus JDK 17 if you build the APK locally
+- Node.js 20 & npm
+- Expo Go or Android Studio for local testing *(plus JDK 17 for local APK builds)*
 
-### Run locally
+### Run & Test Locally
 
 ```bash
 npm install
-npm start
+npm start        # Launch Expo dev server (press 'a' for Android emulator)
+npm test         # Run Jest unit tests
 ```
 
-Open the project in Expo Go, or press `a` to launch an Android emulator.
+<details>
+<summary><strong>Project Layout</strong></summary>
 
-### Tests
-
-```bash
-npm test
-```
-
-Unit tests live in `__tests__/` and cover message building, mention handling, Discohook import, and error classification. They run on Jest with the `jest-expo` preset, and the build workflow runs them before every release.
-
-### Project layout
-
-The app is plain JavaScript with all source files at the repository root.
+The app is plain JavaScript with source files at the repository root and Jest tests in `__tests__/`.
 
 | Area | Files |
-| --- | --- |
-| Entry and navigation | `index.js`, `App.js`, `windows.js` |
-| Composer | `compose.js`, `composeContext.js`, `composeToolbar.js`, `composeDestinationCards.js`, `sendProgress.js` |
-| Editors | `editors.js`, `embedEditor.js`, `blockEditor.js`, `jsonEditor.js`, `editorControls.js`, `buttonline.js`, `preview.js` |
-| Message logic | `messageBuilder.js`, `load.js`, `mentions.js`, `suggestions.js`, `attachments.js`, `errors.js`, `linkCheck.js` |
-| Discord API | `api.js`, `useGuildCache.js` |
-| Storage and state | `useConfigStorage.js`, `useMessageLists.js`, `configHelpers.js`, `defaults.js` |
-| Screens and lists | `credentials.js`, `settings.js`, `savedMessages.js`, `sentHistory.js`, `pickers.js`, `dialogs.js`, `list.js` |
-| UI and theming | `ui.js`, `theme.js`, `color.js` |
-| Updates | `updates.js` |
+| :--- | :--- |
+| **Entry & Navigation** | `index.js`, `App.js`, `windows.js` |
+| **Composer** | `compose.js`, `composeContext.js`, `composeToolbar.js`, `composeDestinationCards.js`, `sendProgress.js` |
+| **Editors & Preview** | `editors.js`, `embedEditor.js`, `blockEditor.js`, `jsonEditor.js`, `editorControls.js`, `buttonline.js`, `preview.js` |
+| **Message Logic** | `messageBuilder.js`, `load.js`, `mentions.js`, `suggestions.js`, `attachments.js`, `errors.js`, `linkCheck.js` |
+| **Discord API** | `api.js`, `useGuildCache.js` |
+| **Storage & State** | `useConfigStorage.js`, `useMessageLists.js`, `configHelpers.js`, `defaults.js` |
+| **Screens & Pickers** | `credentials.js`, `settings.js`, `savedMessages.js`, `sentHistory.js`, `pickers.js`, `dialogs.js`, `list.js` |
+| **UI & Theming** | `ui.js`, `theme.js`, `color.js` |
+| **Updates** | `updates.js` |
+| **Tests** | `__tests__/errors.test.js`, `__tests__/load.test.js`, `__tests__/mentions.test.js`, `__tests__/messageBuilder.test.js` |
 
-## Building a release APK
+</details>
 
-Pushes to `main` trigger the **Build APK** workflow in `.github/workflows/build.yml`. You can also run it manually with **Run workflow**. It:
+<details>
+<summary><strong>Release APK Workflow (GitHub Actions)</strong></summary>
 
-1. Checks the signing secrets, then runs the tests.
-2. Sets the version to `<major>.<minor>.<run number>`, taking major and minor from the `VERSION` file.
-3. Generates the native Android project with `expo prebuild` and builds a release APK for `arm64-v8a`.
-4. Signs and verifies the APK.
-5. Publishes it as a GitHub Release and keeps only the five newest releases.
+Pushes to `main` *(excluding Markdown, `LICENSE`, `.gitignore`, and the workflow file itself)* or manual **Run workflow** triggers run `.github/workflows/build.yml`:
 
-Pushes that only change Markdown files, `LICENSE`, `.gitignore`, or the workflow itself do not trigger a build.
+1. Verifies signing secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and runs `npm test`.
+2. Computes the version as `<major>.<minor>.<run_number>` from `VERSION` *(overwriting `app.json` and `package.json` during CI)*.
+3. Runs `expo prebuild` and builds a signed `arm64-v8a` release APK.
+4. Publishes the APK to GitHub Releases and retains the 5 newest releases.
 
-Signing needs these repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. The build fails immediately if any of them is missing.
+</details>
 
-The `version` fields in `app.json` and `package.json` are overwritten during CI. Change the version by editing `VERSION`.
+### Tech Stack
 
-## Tech stack
+Expo SDK 54 &middot; React Native 0.81 &middot; React 19 &middot; React Navigation &middot; `expo-secure-store` &middot; `AsyncStorage` &middot; `expo-image-picker` &middot; `expo-document-picker` &middot; `expo-clipboard` &middot; `expo-file-system`
 
-Expo SDK 54 · React Native 0.81 · React 19 · React Navigation (native stack) · `expo-secure-store` · AsyncStorage · `expo-image-picker` · `expo-document-picker` · `expo-clipboard` · `expo-file-system`
+---
 
-## License
-
-Released under the [MIT License](./LICENSE).
+<p align="center">
+  Released under the <a href="./LICENSE">MIT License</a>.
+</p>
