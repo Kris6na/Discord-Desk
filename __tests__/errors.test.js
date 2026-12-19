@@ -56,6 +56,18 @@ describe('collectFormErrors', () => {
     ).toEqual(['Fix the JSON syntax error before continuing.']);
   });
 
+  test('flags unapplied valid JSON edits while in JSON mode', () => {
+    expect(
+      collectFormErrors({
+        hasDestination: true,
+        mode: 'JSON',
+        jsonValid: true,
+        jsonDirty: true,
+        validationErr: '',
+      })
+    ).toEqual(['Tap Apply to save your JSON changes, or Cancel to discard.']);
+  });
+
   test('orders destination and validation errors without duplicates', () => {
     expect(
       collectFormErrors({
