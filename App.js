@@ -1,4 +1,4 @@
-import { useEffect, useRef, useMemo } from 'react';
+import { Component, useEffect, useRef, useMemo, useState } from 'react';
 import {
   ScrollView,
   View,
@@ -33,6 +33,7 @@ import {
   RADIUS,
   BTN_SMALL,
   PressScale,
+  Button,
   showToast,
   AppDialogHost,
 } from './ui';
@@ -58,7 +59,7 @@ function AppShell({
   handleSaveByLink,
   handleClearAllSaved,
   handlePickSentHistory,
-  handleSaveSentAsDraft,
+  handleReuseSentHistory,
   handleAddSentByLink,
   handleDeleteSent,
   handleClearHistoryItem,
@@ -306,7 +307,7 @@ function AppShell({
                     history={sentHistory}
                     loadingId={loadingHistoryId}
                     onPick={(item) => handlePickSentHistory(item, navigation)}
-                    onSaveAsDraft={handleSaveSentAsDraft}
+                    onReuse={(item) => handleReuseSentHistory(item, navigation)}
                     onAddByLink={handleAddSentByLink}
                     onDelete={handleDeleteSent}
                     onClear={handleClearHistoryItem}
@@ -336,7 +337,79 @@ function AppShell({
   );
 }
 
+class AppErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { error: error || new Error('Unexpected error') };
+  }
+
+  handleRestart = () => {
+    this.setState({ error: null });
+    this.props.onRestart?.();
+  };
+
+  render() {
+    if (!this.state.error) return this.props.children;
+    const message = String(this.state.error?.message || '').trim();
+    return (
+      <SafeAreaView
+        style={{
+          flex: 1,
+          backgroundColor: '#0C1014',
+          justifyContent: 'center',
+          padding: 24,
+        }}
+      >
+        <View
+          style={{
+            backgroundColor: '#151B22',
+            borderRadius: RADIUS.card,
+            borderWidth: 1,
+            borderColor: '#27313D',
+            padding: 20,
+            gap: 12,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Feather name="alert-triangle" size={20} color="#FF9E9E" />
+            <Text style={{ fontSize: 18, fontWeight: '600', color: '#F0F4F8' }}>
+              Something went wrong
+            </Text>
+          </View>
+          <Text style={{ fontSize: 14, lineHeight: 20, color: '#9AA6B8' }}>
+            Discord Desk ran into an unexpected error. Your draft is saved automatically. Tap Restart to reload the app.
+          </Text>
+          {message ? (
+            <View
+              style={{
+                backgroundColor: '#0C1014',
+                borderRadius: RADIUS.field,
+                borderWidth: 1,
+                borderColor: '#27313D',
+                padding: 10,
+              }}
+            >
+              <Text
+                numberOfLines={4}
+                style={{ fontSize: 12, color: '#9AA6B8' }}
+              >
+                {message}
+              </Text>
+            </View>
+          ) : null}
+          <Button icon="refresh-cw" title="Restart" onPress={this.handleRestart} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+}
+
 export default function App() {
+  const [restartKey, setRestartKey] = useState(0);
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
     Inter_500Medium,
@@ -396,13 +469,16 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <ThemeProvider themeMode={cfg?.themeMode || 'system'}>
-        <AppShell
-          fontsLoaded={fontsLoaded}
-          cfg={cfg}
-          saveCfg={saveCfg}
-          updater={updater}
-          {...lists}
-        />
+        <AppErrorBoundary onRestart={() => setRestartKey((k) => k + 1)}>
+          <AppShell
+            key={restartKey}
+            fontsLoaded={fontsLoaded}
+            cfg={cfg}
+            saveCfg={saveCfg}
+            updater={updater}
+            {...lists}
+          />
+        </AppErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>
   );

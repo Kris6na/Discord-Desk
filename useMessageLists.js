@@ -335,6 +335,9 @@ export function useMessageLists(cfgRef) {
   const handlePickSentHistory = (item, navigation) =>
     loadSentItem(item, navigation, { reuse: false });
 
+  const handleReuseSentHistory = (item, navigation) =>
+    loadSentItem(item, navigation, { reuse: true });
+
   const resolveBotForLink = async ({ guildId = '', channelId = '', botId = '' }) => {
     const activeCfg = cfgRef.current;
     const bots = getBots(activeCfg);
@@ -380,87 +383,6 @@ export function useMessageLists(cfgRef) {
 
     const botToken = matchedBot?.token || (activeCfg?.token || '').trim();
     return { matchedBot, botToken, resolvedGuildId, resolvedChannelName };
-  };
-
-  const handleSaveSentAsDraft = async (item) => {
-    if (!item) return;
-    const activeCfg = cfgRef.current;
-    const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
-    if (item.hook && !hookUrl) {
-      showToast(
-        'Webhook missing',
-        'This webhook is no longer saved in Credentials, so this message cannot be fetched.',
-        'error'
-      );
-      return;
-    }
-    const botToken = resolveTokenForItem(activeCfg, item);
-    if (!item.hook && !botToken) {
-      showToast(
-        item.botId ? 'Bot missing' : 'Bot token required',
-        item.botId
-          ? 'The bot that sent this message is no longer saved in Credentials.'
-          : 'Add a bot token in Credentials first.',
-        'error'
-      );
-      return;
-    }
-    setLoadingHistoryId(`save:${item.id}`);
-    try {
-      const { survivingMsgs, missingNums } = await fetchItemMessages(item, {
-        hookUrl,
-        botToken,
-      });
-      if (!survivingMsgs.length) {
-        showToast('Message deleted', 'This message no longer exists on Discord.', 'error');
-        return;
-      }
-      if (missingNums.length > 0) {
-        const partLabel =
-          missingNums.length === 1
-            ? `Part ${missingNums[0]} was`
-            : `Parts ${missingNums.join(', ')} were`;
-        showToast('Missing part skipped', `${partLabel} deleted on Discord and skipped.`, 'info');
-      }
-      const msg = survivingMsgs[0];
-      const parsed = stitchParsedMessages(survivingMsgs.map((m) => fromMessage(m)));
-      const snippet = buildSavedSnippet(parsed, msg) || item.snippet || '';
-      const defaultTitle =
-        (snippet && snippet.slice(0, 40).trim()) ||
-        (item.channelName ? `${item.channelName} Draft` : 'Saved Draft');
-      const savedEntry = {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        title: defaultTitle,
-        type: parsed.type || 'Plain',
-        snippet,
-        senderKind: item.hook ? 'webhook' : 'bot',
-        botId: item.botId || '',
-        hookId: item.hookId || '',
-        guildId: item.guildId || '',
-        channel: item.channel || '',
-        mentions: !!item.mentions,
-        splitEnabled: true,
-        f: {
-          ...(parsed.f || {}),
-          silent: !!(msg?.flags & 4096),
-          noPreview: !!(msg?.flags & 4),
-          username: item.username || parsed.f?.username || '',
-          avatar: item.avatar || parsed.f?.avatar || '',
-        },
-        updatedAt: Date.now(),
-      };
-      const combined = [savedEntry, ...savedItemsRef.current];
-      const trimmed = Math.max(0, combined.length - 50);
-      const next = combined.slice(0, 50);
-      if (await persistSavedList(next)) {
-        const capNote = trimmed > 0 ? ' (oldest saved message removed at 50-item limit)' : '';
-        showToast('Message saved', `"${defaultTitle}" added to Saved Messages${capNote}.`, 'success');
-      }
-    } catch (e) {
-      showToast('Could not save draft', e.message, 'error');
-    } finally {
-      setLoadingHistoryId('');
-    }
   };
 
   const handleAddSentByLink = async ({ guildId, channelId, messageId }) => {
@@ -698,7 +620,7 @@ ${item.snippet || ''}`,
     handleSaveByLink,
     handleClearAllSaved,
     handlePickSentHistory,
-    handleSaveSentAsDraft,
+    handleReuseSentHistory,
     handleAddSentByLink,
     handleDeleteSent,
     handleClearHistoryItem,

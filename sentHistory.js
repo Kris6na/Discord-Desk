@@ -21,7 +21,7 @@ export function EditHistoryWindow({
   history,
   loadingId,
   onPick,
-  onSaveAsDraft,
+  onReuse,
   onAddByLink,
   onDelete,
   onClear,
@@ -104,7 +104,7 @@ export function EditHistoryWindow({
           history.map((item) => {
             const isLoadingThis =
               loadingId === item.id ||
-              loadingId === `save:${item.id}`;
+              loadingId === `reuse:${item.id}`;
             return (
               <View key={item.id} style={styles.card}>
                 <View
@@ -195,12 +195,12 @@ export function EditHistoryWindow({
         actions={
           selectedItem
             ? [
-                onSaveAsDraft
+                onReuse
                   ? {
-                      key: 'save-draft',
-                      icon: 'bookmark',
-                      label: 'Save to Saved Messages',
-                      onPress: () => onSaveAsDraft(selectedItem),
+                      key: 'reuse',
+                      icon: 'copy',
+                      label: 'Reuse as new message',
+                      onPress: () => onReuse(selectedItem),
                     }
                   : null,
                 selectedItem.guildId && selectedItem.channel && selectedItem.id

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, Pressable, ScrollView, Dimensions } from 'react-native';
+import { View, Text, TextInput, Pressable, ScrollView, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Button,
@@ -31,7 +31,17 @@ function PickerOptionList({
   cardMode = false,
 }) {
   const { colors, styles } = useTheme();
-  const listItems = items || [];
+  const [query, setQuery] = useState('');
+  const allItems = items || [];
+  const showSearch = allItems.length > 5;
+  const q = showSearch ? query.trim().toLowerCase() : '';
+  const listItems = q
+    ? allItems.filter((it) =>
+        `${it.name || ''} ${it.subtitle || ''} ${it.group || ''}`
+          .toLowerCase()
+          .includes(q)
+      )
+    : allItems;
   const noneActive = !selectedId && !actionActive;
 
   const uniqueGroups = new Set(listItems.map((it) => it.group).filter(Boolean));
@@ -77,11 +87,53 @@ function PickerOptionList({
         };
 
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      style={{ maxHeight }}
-      contentContainerStyle={cardMode ? { paddingBottom: 2 } : undefined}
-    >
+    <View>
+      {showSearch ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 12,
+            height: BTN_HEIGHT,
+            backgroundColor: colors.cardAlt,
+            borderBottomWidth: 1,
+            borderColor: colors.border,
+          }}
+        >
+          <Feather name="search" size={14} color={colors.muted} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Search..."
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={{
+              flex: 1,
+              fontFamily: FONT.regular,
+              fontSize: SIZE.body,
+              color: colors.text,
+              paddingVertical: 0,
+            }}
+          />
+          {query ? (
+            <Pressable
+              accessibilityLabel="Clear search"
+              onPress={() => setQuery('')}
+              hitSlop={6}
+              style={{ padding: 4 }}
+            >
+              <Feather name="x" size={14} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        style={{ maxHeight }}
+        contentContainerStyle={cardMode ? { paddingBottom: 2 } : undefined}
+      >
       {allowClear ? (
         <Pressable
           onPress={() => {
@@ -120,7 +172,7 @@ function PickerOptionList({
 
       {listItems.length === 0 ? (
         <Text style={[styles.muted, { paddingVertical: 20, textAlign: 'center', marginBottom: 0 }]}>
-          {emptyText}
+          {q ? 'No matching results.' : emptyText}
         </Text>
       ) : (
         listItems.map((item) => {
@@ -243,7 +295,8 @@ function PickerOptionList({
           );
         })
       )}
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 

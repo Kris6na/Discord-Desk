@@ -65,6 +65,7 @@ export function collectFormErrors({
   missingDestinationText = '',
   mode = 'Normal',
   jsonValid = true,
+  jsonDirty = false,
   validationErr = '',
 } = {}) {
   const out = [];
@@ -72,8 +73,12 @@ export function collectFormErrors({
     const clean = String(msg || '').trim();
     if (clean && !out.includes(clean)) out.push(clean);
   };
-  if (mode === 'JSON' && !jsonValid) {
-    push('Fix the JSON syntax error before continuing.');
+  if (mode === 'JSON') {
+    if (!jsonValid) {
+      push('Fix the JSON syntax error before continuing.');
+    } else if (jsonDirty) {
+      push('Tap Apply to save your JSON changes, or Cancel to discard.');
+    }
   }
   if (!hasDestination) {
     push(missingDestinationText || 'Select a destination to continue.');

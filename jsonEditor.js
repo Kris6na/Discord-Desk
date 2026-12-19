@@ -197,6 +197,7 @@ export function useJsonEditor({
 
   const jsonValid = parsedJson.valid;
   const jsonModeTag = parsedJson.modeTag;
+  const jsonDirty = Boolean(jsonBaseline && jsonText !== jsonBaseline);
 
   const applyJson = () => {
     try {
@@ -352,6 +353,7 @@ export function useJsonEditor({
     jsonUndoStack,
     jsonRedoStack,
     jsonValid,
+    jsonDirty,
     jsonModeTag,
     resetJson,
     enterJsonMode,

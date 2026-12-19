@@ -1061,9 +1061,17 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         missingDestinationText,
         mode,
         jsonValid: jsonEditor.jsonValid,
+        jsonDirty: jsonEditor.jsonDirty,
         validationErr,
       }),
-    [hasDestination, missingDestinationText, mode, jsonEditor.jsonValid, validationErr]
+    [
+      hasDestination,
+      missingDestinationText,
+      mode,
+      jsonEditor.jsonValid,
+      jsonEditor.jsonDirty,
+      validationErr,
+    ]
   );
   const firstError = formErrors[0] || '';
   const canSend = !sendProgress.busy && hasDestination && !firstError;
@@ -1488,6 +1496,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     formErrors,
     firstError,
     jsonValid: jsonEditor.jsonValid,
+    jsonDirty: jsonEditor.jsonDirty,
     canSend,
     handleSendPress,
     selectedServerLabel,

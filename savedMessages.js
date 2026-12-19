@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { LinkStatus } from './linkCheck';
 import { BAD_LINK } from './errors';
-import { View, Text, Keyboard } from 'react-native';
+import { View, Text, TextInput, Pressable, Keyboard } from 'react-native';
+import { Feather } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
@@ -13,6 +14,10 @@ import {
   FocusScrollView,
   ScreenHeader,
   useTheme,
+  RADIUS,
+  FONT,
+  SIZE,
+  BTN_HEIGHT,
   showAlert,
   showToast,
 } from './ui';
@@ -41,11 +46,20 @@ export function SavedMessagesWindow({
   const [linkError, setLinkError] = useState('');
   const [linkChecking, setLinkChecking] = useState(false);
   const [linkTitleDraft, setLinkTitleDraft] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const parsedLink = parseMessageRef(linkDraft);
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
 
   const list = items || [];
+  const q = searchQuery.trim().toLowerCase();
+  const filteredList = q
+    ? list.filter((it) =>
+        `${it.title || ''} ${it.snippet || ''} ${it.type || ''}`
+          .toLowerCase()
+          .includes(q)
+      )
+    : list;
 
   const handleExportList = async (listToExport, fileName = 'discord-desk-templates') => {
     if (!listToExport || !listToExport.length) return;
@@ -194,18 +208,63 @@ export function SavedMessagesWindow({
     <View style={{ flex: 1 }}>
       <ScreenHeader title="Saved Messages" onBack={onBack} right={headerMoreButton} />
 
+      {list.length > 0 ? (
+        <View style={{ paddingHorizontal: 18, marginBottom: 10 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              height: BTN_HEIGHT,
+              paddingHorizontal: 12,
+              backgroundColor: colors.card,
+              borderWidth: 1,
+              borderColor: colors.border,
+              borderRadius: RADIUS.field,
+            }}
+          >
+            <Feather name="search" size={15} color={colors.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search saved messages..."
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={{
+                flex: 1,
+                fontFamily: FONT.regular,
+                fontSize: SIZE.body,
+                color: colors.text,
+                paddingVertical: 0,
+              }}
+            />
+            {searchQuery ? (
+              <Pressable
+                accessibilityLabel="Clear search"
+                onPress={() => setSearchQuery('')}
+                hitSlop={6}
+                style={{ padding: 4 }}
+              >
+                <Feather name="x" size={15} color={colors.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
       <FocusScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 42 }}
       >
-        {list.length === 0 ? (
+        {filteredList.length === 0 ? (
           <View style={styles.card}>
             <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 16, marginBottom: 0 }]}>
-              No saved messages on this device yet.
+              {q ? 'No matching saved messages.' : 'No saved messages on this device yet.'}
             </Text>
           </View>
         ) : (
-          list.map((item) => (
+          filteredList.map((item) => (
             <View key={item.id} style={styles.card}>
               <View
                 style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 }}

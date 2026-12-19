@@ -111,10 +111,10 @@ The app is plain JavaScript with all source files at the repository root.
 
 | Area | Files |
 | --- | --- |
-| Entry and navigation | `index.js`, `App.js`, `screens.js`, `windows.js` |
+| Entry and navigation | `index.js`, `App.js`, `windows.js` |
 | Composer | `compose.js`, `composeContext.js`, `composeToolbar.js`, `composeDestinationCards.js`, `sendProgress.js` |
 | Editors | `editors.js`, `embedEditor.js`, `blockEditor.js`, `jsonEditor.js`, `editorControls.js`, `buttonline.js`, `preview.js` |
-| Message logic | `messageBuilder.js`, `threadBuilder.js`, `load.js`, `mentions.js`, `suggestions.js`, `attachments.js`, `errors.js`, `linkCheck.js` |
+| Message logic | `messageBuilder.js`, `load.js`, `mentions.js`, `suggestions.js`, `attachments.js`, `errors.js`, `linkCheck.js` |
 | Discord API | `api.js`, `useGuildCache.js` |
 | Storage and state | `useConfigStorage.js`, `useMessageLists.js`, `configHelpers.js`, `defaults.js` |
 | Screens and lists | `credentials.js`, `settings.js`, `savedMessages.js`, `sentHistory.js`, `pickers.js`, `dialogs.js`, `list.js` |

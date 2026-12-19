@@ -99,6 +99,10 @@ export function Credentials({ cfg, save, navigation }) {
   const [hookMenuTarget, setHookMenuTarget] = useState(null);
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
+  const [tokenTarget, setTokenTarget] = useState(null);
+  const [tokenDraft, setTokenDraft] = useState('');
+  const [showTokenDraft, setShowTokenDraft] = useState(false);
+  const [updatingToken, setUpdatingToken] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -183,6 +187,57 @@ export function Credentials({ cfg, save, navigation }) {
   const openRenameModal = (kind, item) => {
     setRenameTarget({ kind, id: item.id, name: item.name || '' });
     setRenameDraft(item.name || '');
+  };
+
+  const openUpdateTokenModal = (botItem) => {
+    setTokenTarget(botItem);
+    setTokenDraft('');
+    setShowTokenDraft(false);
+  };
+
+  const saveUpdatedToken = async () => {
+    if (!tokenTarget || updatingToken) return;
+    const cleanToken = tokenDraft.trim();
+    if (!cleanToken) {
+      showToast('Bot token required', 'Enter the new Discord bot token.', 'error');
+      return;
+    }
+    const cur = dRef.current;
+    if (
+      (cur.bots || []).some(
+        (b) => b.id !== tokenTarget.id && (b.token || '').trim() === cleanToken
+      )
+    ) {
+      showToast('Token already in use', 'Another bot in your list already uses this token.', 'error');
+      return;
+    }
+    setUpdatingToken(true);
+    try {
+      const info = await verifyBotToken(cleanToken);
+      const discordName = info?.username || tokenTarget.discordName || '';
+      const avatarUrl = botAvatarUrl(info) || tokenTarget.avatarUrl || '';
+      const latest = dRef.current;
+      const nextBots = (latest.bots || []).map((b) =>
+        b.id === tokenTarget.id
+          ? {
+              ...b,
+              token: cleanToken,
+              discordId: info?.id || b.discordId || '',
+              discordName,
+              avatarUrl,
+            }
+          : b
+      );
+      setTokenTarget(null);
+      setTokenDraft('');
+      setShowTokenDraft(false);
+      await persistBotsAndDefault(nextBots, latest.defaultSender);
+      showToast('Token updated', `Updated token for "${tokenTarget.name}".`, 'success');
+    } catch (e) {
+      showToast('Invalid bot token', e.message, 'error');
+    } finally {
+      setUpdatingToken(false);
+    }
   };
 
   const saveRename = async () => {
@@ -1049,6 +1104,12 @@ export function Credentials({ cfg, save, navigation }) {
                     onPress: () => runSyncAllServers(activeBotMenu),
                   },
                   {
+                    key: 'update-token',
+                    icon: 'key',
+                    label: 'Update token',
+                    onPress: () => openUpdateTokenModal(activeBotMenu),
+                  },
+                  {
                     key: 'rename',
                     icon: 'edit-2',
                     label: 'Rename bot',
@@ -1167,6 +1228,71 @@ export function Credentials({ cfg, save, navigation }) {
             : []
         }
       />
+
+      {/* Update Bot Token Modal */}
+      <CenterModal
+        visible={!!tokenTarget}
+        onClose={() => {
+          if (!updatingToken) {
+            setTokenTarget(null);
+            setTokenDraft('');
+            setShowTokenDraft(false);
+          }
+        }}
+        padding={20}
+      >
+        <View style={styles.card}>
+          <Text style={[styles.title, { marginBottom: 4 }]}>Update Bot Token</Text>
+          <Text style={[styles.muted, { marginBottom: 10 }]}>
+            Replace the token for {tokenTarget?.name || 'this bot'} without losing its saved servers or default channels.
+          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Field
+                label="New bot token"
+                value={tokenDraft}
+                onChangeText={setTokenDraft}
+                editable={!updatingToken}
+                secureTextEntry={!showTokenDraft}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Paste new Discord bot token"
+              />
+            </View>
+            <View style={{ marginBottom: 10 }}>
+              <IconButton
+                icon={showTokenDraft ? 'eye-off' : 'eye'}
+                accessibilityLabel={showTokenDraft ? 'Hide bot token' : 'Show bot token'}
+                disabled={updatingToken}
+                onPress={() => setShowTokenDraft((v) => !v)}
+              />
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                quiet
+                title="Cancel"
+                disabled={updatingToken}
+                onPress={() => {
+                  setTokenTarget(null);
+                  setTokenDraft('');
+                  setShowTokenDraft(false);
+                }}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button
+                compact
+                title={updatingToken ? 'Verifying…' : 'Update'}
+                disabled={!tokenDraft.trim() || updatingToken}
+                onPress={saveUpdatedToken}
+              />
+            </View>
+          </View>
+        </View>
+      </CenterModal>
 
       {/* Rename Bot / Webhook Modal */}
       <CenterModal
