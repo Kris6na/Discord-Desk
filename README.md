@@ -1,7 +1,7 @@
 <div align="center">
   <img src="./assets/icon.png" alt="Discord Desk icon" width="88" />
   <h1>Discord Desk</h1>
-  <p><strong>A local-first mobile studio for composing, previewing, and sending Discord messages through bots and webhooks.</strong></p>
+  <p><strong>An Android application for composing, previewing, and sending Discord messages through bots and webhooks.</strong></p>
   <p>
     Android (arm64-v8a) &middot; React Native &middot; Expo &middot; MIT License
   </p>
