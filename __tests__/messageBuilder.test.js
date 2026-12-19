@@ -109,7 +109,7 @@ describe('buildMessages & checkParts', () => {
       false,
       files
     );
-    expect(check(msg, files)).toContain("isn't used by any block");
+    expect(check(msg, files)).toContain("isn’t used by any block");
   });
 
   test('editBody preserves kept attachments and flags', () => {
