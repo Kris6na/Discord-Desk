@@ -121,6 +121,8 @@ export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
     const candidate = rest.slice(0, available);
     let cut = findSplitIndex(candidate, boundary);
     if (cut <= 0) cut = available;
+    // Never cut an emoji in half
+    if (/[\uD800-\uDBFF]/.test(rest[cut - 1] || '')) cut -= 1;
     let piece = header + rest.slice(0, cut).replace(/\s+$/, '');
     const openFence = activeCodeFence(piece);
     if (openFence !== null) {

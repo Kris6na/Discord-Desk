@@ -1,3 +1,4 @@
+import { fileStatus } from './sendChecks';
 import { useState, useMemo, useRef } from 'react';
 import { Text, View, Pressable } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -15,7 +16,7 @@ import {
   showToast,
 } from './ui';
 
-export const DISCORD_FILE_LIMIT_BYTES = 10 * 1024 * 1024;
+export const DISCORD_FILE_LIMIT_BYTES = 20 * 1024 * 1024;
 
 export function formatFileSize(bytes) {
   const n = Number(bytes);
@@ -235,6 +236,7 @@ export function useAttachments({
 export function AttachmentsCard({
   files,
   effectiveFiles,
+  uploadTier,
   onDiscord,
   open,
   onToggleOpen,
@@ -246,7 +248,9 @@ export function AttachmentsCard({
   onRemoveDiscordAttachment,
 }) {
   const { colors, styles, isDark } = useTheme();
-  const warnColor = isDark ? '#F5B82E' : '#B45309';
+  const warnColor = isDark ? '#7CB8FF' : '#1D5FBF';
+  const errorColor = isDark ? '#FF9E9E' : '#9B2C2C';
+  const statuses = effectiveFiles.map((file) => fileStatus(file.size, uploadTier));
   const totalCount = files.length + onDiscord.length;
   return (
     <View
@@ -319,7 +323,7 @@ export function AttachmentsCard({
               <View style={{ marginBottom: 10 }}>
                 {effectiveFiles.map((file, fIdx) => {
                   const sizeLabel = formatFileSize(file.size);
-                  const isLarge = Number(file.size) > DISCORD_FILE_LIMIT_BYTES;
+                  const status = statuses[fIdx];
                   return (
                     <View
                       key={file.id}
@@ -344,11 +348,15 @@ export function AttachmentsCard({
                               styles.muted,
                               {
                                 marginBottom: 0,
-                                color: isLarge ? warnColor : colors.muted,
+                                color: status === 'error' ? errorColor : status === 'warn' ? warnColor : colors.muted,
                               },
                             ]}
                           >
-                            {isLarge ? `${sizeLabel} · Over 10 MB` : sizeLabel}
+                            {status === 'error'
+                              ? `${sizeLabel} · Too large`
+                              : status === 'warn'
+                              ? `${sizeLabel} · Needs a boosted server`
+                              : sizeLabel}
                           </Text>
                         ) : null}
                       </View>
@@ -366,14 +374,20 @@ export function AttachmentsCard({
                     </View>
                   );
                 })}
-                {effectiveFiles.some((file) => Number(file.size) > DISCORD_FILE_LIMIT_BYTES) ? (
+                {statuses.includes('error') || statuses.includes('warn') ? (
                   <Text
                     style={[
                       styles.muted,
-                      { color: warnColor, marginTop: 6, marginBottom: 0 },
+                      {
+                        color: statuses.includes('error') ? errorColor : warnColor,
+                        marginTop: 6,
+                        marginBottom: 0,
+                      },
                     ]}
                   >
-                    Files over 10 MB may be rejected on unboosted servers.
+                    {statuses.includes('error')
+                      ? 'Remove the files marked too large to send.'
+                      : 'Files over 20 MB may be rejected on unboosted servers.'}
                   </Text>
                 ) : null}
               </View>

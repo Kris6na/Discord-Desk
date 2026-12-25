@@ -1,3 +1,5 @@
+import { mergeSentHistory, newNonce, UNSURE } from './sendSafety';
+import { fileLimitBytes, oversizedFiles, sentNotice } from './sendChecks';
 import { useState, useRef, useCallback } from 'react';
 import { errorFlags } from './errors';
 import { View, Text, ScrollView, Dimensions } from 'react-native';
@@ -41,7 +43,13 @@ function stripStatusPrefix(msg) {
     .trim();
 }
 
-function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } = {}) {
+function classifyFailure(err, context) {
+  const result = describeFailure(err, context);
+  if (!err?.mayHaveSent || !result.retryable) return result;
+  return { ...result, message: `${result.message} ${UNSURE}` };
+}
+
+function describeFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } = {}) {
   const msg = String(err?.message || '');
   const detail = stripStatusPrefix(msg);
   const shortDetail = detail.length > 90 ? `${detail.slice(0, 87)}...` : detail;
@@ -80,7 +88,7 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
       : isBadRequest
       ? shortDetail || 'rejected'
       : shortDetail || 'Discord error';
-    const nextStep = retryable ? 'Tap Retry to continue.' : 'Tap Close to edit.';
+    const nextStep = 'Tap Continue to send the rest, or Clean up to delete what was posted.';
     const sentLabel =
       sentCount === 1
         ? `Part 1/${totalParts} sent.`
@@ -155,6 +163,12 @@ function classifyFailure(err, { partIndex = 0, totalParts = 1, sentCount = 0 } =
   };
 }
 
+function makeCancelError() {
+  const err = new Error('Request cancelled.');
+  err.name = 'AbortError';
+  return err;
+}
+
 function classifyCleanupError(err) {
   const msg = String(err?.message || '');
   const lower = msg.toLowerCase();
@@ -193,19 +207,9 @@ async function cancellableSleep(ms, cancelRef) {
 async function appendSentHistory(entries) {
   if (!entries.length) return;
   try {
-    const grouped =
-      entries.length > 1
-        ? [
-            {
-              ...entries[0],
-              partIds: entries.map((e) => e.id),
-              partCount: entries.length,
-            },
-          ]
-        : entries;
     const raw = await Cache.getItem(SENT_HISTORY_KEY);
     const prev = raw ? JSON.parse(raw) : [];
-    const next = [...grouped, ...prev].slice(0, MAX_SENT_HISTORY);
+    const next = mergeSentHistory(prev, entries).slice(0, MAX_SENT_HISTORY);
     await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
   } catch {}
 }
@@ -233,6 +237,16 @@ async function removeSentHistoryForThread(threadId) {
     if (next.length !== prev.length) {
       await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
     }
+  } catch {}
+}
+
+async function removeSentHistoryIds(ids) {
+  if (!ids.length) return;
+  try {
+    const raw = await Cache.getItem(SENT_HISTORY_KEY);
+    const prev = raw ? JSON.parse(raw) : [];
+    const next = prev.filter((x) => x && !ids.includes(x.id));
+    await Cache.setItem(SENT_HISTORY_KEY, JSON.stringify(next));
   } catch {}
 }
 
@@ -270,7 +284,8 @@ function snippetFromMessagePayload(message) {
   ).slice(0, 90);
 }
 
-export function useSendProgress({ onSuccess }) {
+export function useSendProgress({ onSuccess, onHistoryChange }) {
+  const [partial, setPartial] = useState(false);
   const [visible, setVisible] = useState(false);
   const [status, setStatus] = useState('idle'); // idle | running | done | failed | cancelled
   const [cancelling, setCancelling] = useState(false);
@@ -360,6 +375,7 @@ export function useSendProgress({ onSuccess }) {
       setStatus('running');
       setCanRetry(false);
       setCanCleanup(false);
+      setPartial(false);
       setTitle(
         job.attachThreadJob
           ? 'Attaching Thread'
@@ -379,6 +395,8 @@ export function useSendProgress({ onSuccess }) {
           createdThreadId: '',
           createdThreadByBot: false,
           cleanupAttempted: false,
+          sentEntries: [],
+          nonces: {},
         };
       } else {
         addLog('Retrying...', 'muted');
@@ -403,7 +421,14 @@ export function useSendProgress({ onSuccess }) {
         splitOpts = {},
       } = job;
 
-      const sentEntries = [];
+      // Kept across retries, so a split message stays one history item
+      const sentEntries = stateRef.current.sentEntries;
+      // Same nonce on retry: Discord returns the earlier message instead of posting twice
+      const withNonce = (message, key) => {
+        const { nonces } = stateRef.current;
+        if (!nonces[key]) nonces[key] = newNonce();
+        return { ...message, nonce: nonces[key], enforce_nonce: true };
+      };
       let {
         nextIndex,
         parentNextIndex,
@@ -414,8 +439,15 @@ export function useSendProgress({ onSuccess }) {
         cleanupAttempted,
       } = stateRef.current;
 
+      // Anything already posted can be continued or removed, whatever stopped the send
       const syncCleanupFlag = () => {
-        setCanCleanup(Boolean(createdThreadId && createdThreadByBot && activeToken && !cleanupAttempted));
+        const posted = editing ? 0 : sentEntries.length;
+        setPartial(posted > 0);
+        if (posted > 0) {
+          setCanRetry(true);
+          addLog(sentNotice(posted), 'muted');
+        }
+        setCanCleanup(posted > 0 || Boolean(createdThreadId && createdThreadByBot && activeToken));
       };
 
       const makeRequestHooks = (hasFiles) => ({
@@ -428,6 +460,43 @@ export function useSendProgress({ onSuccess }) {
           addLog(`Rate limited — retrying in ${(waitMs / 1000).toFixed(1)}s...`, 'muted');
         },
       });
+
+      // Check file sizes before anything is posted
+      if (!isRetry) {
+        const queued = [
+          ...parts,
+          ...(attachThreadJob?.parentParts || []),
+          ...(attachThreadJob?.threadParts || attachThreadJob?.firstParts || []),
+        ];
+        if (oversizedFiles(queued, 0).length) {
+          let tier;
+          const guildId = attachThreadJob?.guildId || editing?.guildId || activeGuildId;
+          if (activeToken && guildId && senderKind !== 'webhook' && !editing?.hook) {
+            try {
+              tier = (await discord(activeToken, `/guilds/${guildId}`, undefined, 'GET', undefined, { signal }))
+                ?.premium_tier;
+            } catch {}
+          }
+          if (cancelRef.current) {
+            addLog('Cancelled. Nothing was sent.', 'muted');
+            setStatus('cancelled');
+            return;
+          }
+          const tooBig = oversizedFiles(queued, tier);
+          if (tooBig.length) {
+            const max = fileLimitBytes(tier) / 1048576;
+            addLog(
+              `Nothing was sent. Over the ${max} MB limit: ${tooBig.map((x) => x.name).join(', ')}.`,
+              'error'
+            );
+            setStatus('failed');
+            return;
+          }
+          if (tier === undefined) {
+            addLog('Large file: this server may reject it if it is not boosted.', 'muted');
+          }
+        }
+      }
 
       // Mode 1: Attach Thread Job (parent can be Saved Message, Sent Message, or Message Link)
       if (attachThreadJob) {
@@ -506,7 +575,7 @@ export function useSendProgress({ onSuccess }) {
               const res = await discord(
                 activeToken,
                 `/channels/${effectiveChannelId}/messages`,
-                pPart.message,
+                withNonce(pPart.message, `parent:${p}`),
                 'POST',
                 pFiles,
                 makeRequestHooks(pFiles.length > 0)
@@ -647,7 +716,7 @@ export function useSendProgress({ onSuccess }) {
               const res = await discord(
                 activeToken,
                 `/channels/${createdThreadId}/messages`,
-                tPart.message,
+                withNonce(tPart.message, `${createdThreadId}:${j}`),
                 'POST',
                 tFiles,
                 makeRequestHooks(tFiles.length > 0)
@@ -716,7 +785,9 @@ export function useSendProgress({ onSuccess }) {
           clearLastLogProgress();
           if (cancelRef.current || e?.name === 'AbortError') {
             addLog(
-              createdThreadId
+              e?.mayHaveSent
+                ? `Cancelled while sending. ${UNSURE}`
+                : createdThreadId
                 ? 'Cancelled after thread created.'
                 : lastParentMessageId && parentKind === 'saved'
                 ? 'Cancelled after parent message sent.'
@@ -743,6 +814,7 @@ export function useSendProgress({ onSuccess }) {
           abortRef.current = null;
           setCancelling(false);
           await appendSentHistory(sentEntries);
+          onHistoryChange?.();
         }
         return;
       }
@@ -778,6 +850,7 @@ export function useSendProgress({ onSuccess }) {
         }
       }
 
+      let editedCount = 0;
       try {
         if (editing) {
           const targetIds =
@@ -786,6 +859,7 @@ export function useSendProgress({ onSuccess }) {
               : [editing.id];
           const totalUpdates = Math.min(parts.length, targetIds.length);
           for (let i = 0; i < totalUpdates; i += 1) {
+            if (cancelRef.current) throw makeCancelError();
             const partFiles = parts[i]?.files || [];
             addLog(
               totalUpdates > 1
@@ -818,8 +892,10 @@ export function useSendProgress({ onSuccess }) {
               );
             }
             markLastLogOk();
+            editedCount = i + 1;
           }
 
+          const leftoverIds = [];
           if (targetIds.length > totalUpdates) {
             const extraIds = targetIds.slice(totalUpdates);
             for (let k = 0; k < extraIds.length; k += 1) {
@@ -843,17 +919,34 @@ export function useSendProgress({ onSuccess }) {
                   );
                 }
                 markLastLogOk();
-              } catch {}
+              } catch (err) {
+                if (/unknown message/i.test(err?.message || '')) {
+                  markLastLogOk();
+                } else {
+                  leftoverIds.push(extraIds[k]);
+                  clearLastLogProgress();
+                  addLog(`Could not remove part ${totalUpdates + k + 1}. It may still be on Discord.`, 'error');
+                }
+              }
             }
           }
 
-          const remainingIds = targetIds.slice(0, totalUpdates);
+          const remainingIds = [...targetIds.slice(0, totalUpdates), ...leftoverIds];
           await updateSentHistoryEntry(editing.id, {
             partIds: remainingIds.length > 1 ? remainingIds : undefined,
             partCount: remainingIds.length > 1 ? remainingIds.length : undefined,
             snippet: snippetFromMessagePayload(parts[0]?.message),
           });
 
+          if (leftoverIds.length) {
+            addLog(
+              `Updated, but ${leftoverIds.length} old part(s) could not be removed. Edit again or delete from Sent Messages.`,
+              'error'
+            );
+            setStatus('failed');
+            setCanRetry(false);
+            return;
+          }
           addLog(
             totalUpdates > 1
               ? `Done: Updated ${totalUpdates} parts (${formatElapsed(Date.now() - runStartRef.current)}).`
@@ -972,7 +1065,7 @@ export function useSendProgress({ onSuccess }) {
             res = await discord(
               activeToken,
               `/channels/${targetId}/messages`,
-              part.message,
+              withNonce(part.message, `${targetId}:${i}`),
               'POST',
               partFiles,
               reqHooks
@@ -1043,8 +1136,12 @@ export function useSendProgress({ onSuccess }) {
         if (cancelRef.current || e?.name === 'AbortError') {
           const total = parts.length;
           addLog(
-            editing
-              ? 'Cancelled. Message not updated.'
+            e?.mayHaveSent
+              ? `Cancelled while ${editing ? 'updating' : 'sending'}. ${UNSURE}`
+              : editing
+              ? editedCount > 0
+                ? `Cancelled after updating ${editedCount} part(s).`
+                : 'Cancelled. Message not updated.'
               : nextIndex > 0
               ? `Cancelled after part ${nextIndex}/${total}.`
               : total === 1
@@ -1071,9 +1168,10 @@ export function useSendProgress({ onSuccess }) {
         abortRef.current = null;
         setCancelling(false);
         await appendSentHistory(sentEntries);
+          onHistoryChange?.();
       }
     },
-    [addLog, updateLastLogSuffix, markLastLogOk, clearLastLogProgress, onSuccess]
+    [addLog, updateLastLogSuffix, markLastLogOk, clearLastLogProgress, onSuccess, onHistoryChange]
   );
 
   const start = useCallback(
@@ -1098,39 +1196,80 @@ export function useSendProgress({ onSuccess }) {
 
   const handleCleanup = useCallback(async () => {
     const job = jobRef.current;
-    const { createdThreadId, createdThreadByBot, cleanupAttempted } = stateRef.current;
-    if (!job || !createdThreadId || !createdThreadByBot || !job.activeToken || cleanupAttempted) {
-      return;
-    }
+    if (!job) return;
+    const state = stateRef.current;
+    const { createdThreadId, createdThreadByBot } = state;
+    const posted = job.editing ? [] : state.sentEntries || [];
+    const thread = createdThreadByBot && job.activeToken ? createdThreadId : '';
+    if (!posted.length && !thread) return;
     setCleaning(true);
-    setCanCleanup(false);
-    addLog('Cleaning up thread...');
+    addLog('Cleaning up...');
+    let left = posted;
+    let threadLeft = !!thread;
+    const gone = (e) => classifyCleanupError(e).alreadyDeleted || /unknown message/i.test(e?.message || '');
     try {
-      await discord(job.activeToken, `/channels/${createdThreadId}`, undefined, 'DELETE');
-      await removeSentHistoryForThread(createdThreadId);
-      markLastLogOk();
-      addLog('Thread deleted.', 'ok');
-      stateRef.current.createdThreadId = '';
-      stateRef.current.createdThreadByBot = false;
-      stateRef.current.cleanupAttempted = true;
-      stateRef.current.nextIndex = 0;
-    } catch (e) {
-      const { alreadyDeleted, message } = classifyCleanupError(e);
-      stateRef.current.cleanupAttempted = true;
-      if (alreadyDeleted) {
-        await removeSentHistoryForThread(createdThreadId);
-        stateRef.current.createdThreadId = '';
-        stateRef.current.createdThreadByBot = false;
-        stateRef.current.nextIndex = 0;
-        addLog(message, 'muted');
-      } else {
-        addLog(message, 'error');
-        addDiscordResponse(e);
+      // Deleting a thread removes the messages inside it
+      if (thread) {
+        try {
+          await discord(job.activeToken, `/channels/${thread}`, undefined, 'DELETE');
+          threadLeft = false;
+        } catch (e) {
+          if (gone(e)) threadLeft = false;
+          else addDiscordResponse(e);
+        }
+        if (!threadLeft) {
+          left = left.filter((x) => x.channel !== thread);
+          state.createdThreadId = '';
+          state.createdThreadByBot = false;
+          await removeSentHistoryForThread(thread);
+        }
       }
+      const failed = [];
+      for (const item of [...left].reverse()) {
+        try {
+          if (item.hook) {
+            await webhook(job.activeHook.url, {
+              id: item.id,
+              method: 'DELETE',
+              threadId: item.threadId || undefined,
+            });
+          } else {
+            await discord(job.activeToken, `/channels/${item.channel}/messages/${item.id}`, undefined, 'DELETE');
+          }
+        } catch (e) {
+          if (!gone(e)) {
+            failed.unshift(item);
+            addDiscordResponse(e);
+          }
+        }
+      }
+      await removeSentHistoryIds(posted.map((x) => x.id));
+      await appendSentHistory(failed);
+      state.sentEntries = failed;
+      if (failed.length || threadLeft) {
+        addLog('Some items could not be deleted. Try Clean up again.', 'error');
+        setCanRetry(false);
+        setPartial(true);
+      } else {
+        Object.assign(state, {
+          nextIndex: 0,
+          parentNextIndex: 0,
+          lastParentMessageId: '',
+          parentChannelId: '',
+          createdThreadId: '',
+          createdThreadByBot: false,
+          nonces: {},
+        });
+        addLog('Cleaned up. Retry sends everything again.', 'ok');
+        setCanCleanup(false);
+        setCanRetry(true);
+        setPartial(false);
+      }
+      onHistoryChange?.();
     } finally {
       setCleaning(false);
     }
-  }, [addLog, markLastLogOk]);
+  }, [addLog, addDiscordResponse, onHistoryChange]);
 
   const handleClose = useCallback(() => {
     if (status === 'running' || cleaning) return;
@@ -1150,6 +1289,7 @@ export function useSendProgress({ onSuccess }) {
     logs,
     canRetry,
     canCleanup,
+    partial,
     start,
     handleCancel,
     handleRetry,
@@ -1167,6 +1307,7 @@ export function SendProgressModal({
   logs,
   canRetry,
   canCleanup,
+  partial,
   onCancel,
   onRetry,
   onCleanup,
@@ -1200,7 +1341,8 @@ export function SendProgressModal({
   return (
     <CenterModal
       visible={visible}
-      onClose={isRunning ? () => {} : onClose}
+      // A stray tap must not throw away the chance to continue or clean up
+      onClose={isRunning || partial ? () => {} : onClose}
       padding={18}
     >
       <View
@@ -1332,7 +1474,7 @@ export function SendProgressModal({
 
           {showRetry ? (
             <View style={{ flex: 1, minWidth: 100 }}>
-              <Button title="Retry" onPress={onRetry} />
+              <Button title={partial ? 'Continue' : 'Retry'} onPress={onRetry} />
             </View>
           ) : null}
 

@@ -117,6 +117,7 @@ export function Compose({ navigation, route }) {
     setF,
     files,
     effectiveFiles,
+    uploadTier,
     activeGuildId,
     editing,
     savedTitle,
@@ -495,6 +496,7 @@ export function Compose({ navigation, route }) {
                 <AttachmentsCard
                   files={files}
                   effectiveFiles={effectiveFiles}
+                  uploadTier={uploadTier}
                   onDiscord={onDiscord}
                   open={attachmentsOpen}
                   onToggleOpen={() => setAttachmentsOpen((v) => !v)}

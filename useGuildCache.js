@@ -8,6 +8,7 @@ export function useGuildCache(bot) {
   const [roles, setRoles] = useState([]);
   const [members, setMembers] = useState([]);
   const [emojis, setEmojis] = useState([]);
+  const [tiers, setTiers] = useState({});
 
   const botId = bot?.id || '';
   const serversKey = useMemo(
@@ -41,12 +42,14 @@ export function useGuildCache(bot) {
       const mergedRoles = [];
       const mergedMembers = [];
       const mergedEmojis = [];
+      const mergedTiers = {};
 
       for (const srv of addedServers) {
         try {
           const raw = await Cache.getItem(botGuildCacheKey(botId, srv.id));
           const parsed = raw ? JSON.parse(raw) : null;
           if (parsed) {
+            mergedTiers[srv.id] = parsed.premiumTier;
             const gName = srv.name || `Server (${srv.id})`;
             (parsed.list || []).forEach((x) => {
               if (x.guildId && x.guildId !== srv.id) return;
@@ -78,6 +81,7 @@ export function useGuildCache(bot) {
         setRoles(mergedRoles.filter((x) => allowedIds.has(x.guildId)));
         setMembers(mergedMembers.filter((x) => allowedIds.has(x.guildId)));
         setEmojis(mergedEmojis.filter((x) => allowedIds.has(x.guildId)));
+        setTiers(mergedTiers);
       }
     })();
 
@@ -86,5 +90,5 @@ export function useGuildCache(bot) {
     };
   }, [botId, serversKey]);
 
-  return { list, roles, members, emojis };
+  return { list, roles, members, emojis, tiers };
 }

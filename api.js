@@ -127,6 +127,13 @@ async function call(url, opts, { onProgress, onRetry, signal, noRetry } = {}) {
     typeof FormData !== 'undefined' &&
     opts.body instanceof FormData;
 
+  // Only a POST/PATCH/DELETE can change something on Discord even if we never see the reply
+  const writes = (opts.method || 'GET').toUpperCase() !== 'GET';
+  const flag = (err) => {
+    if (writes) err.mayHaveSent = true;
+    return err;
+  };
+
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (signal?.aborted) throw makeAbortError();
     let status;
@@ -171,12 +178,12 @@ async function call(url, opts, { onProgress, onRetry, signal, noRetry } = {}) {
       }
     } catch (e) {
       if (signal?.aborted || e?.name === 'AbortError') {
-        throw makeAbortError();
+        throw flag(makeAbortError());
       }
       if (e?.message === 'Network timeout') {
-        throw new Error('Discord took too long to respond. Check the channel before retrying.');
+        throw flag(new Error('Discord took too long to respond. Check the channel before retrying.'));
       }
-      throw new Error('Could not reach Discord. Check your internet connection.');
+      throw flag(new Error('Could not reach Discord. Check your internet connection.'));
     }
 
     if (status === 429) {
@@ -208,7 +215,8 @@ async function call(url, opts, { onProgress, onRetry, signal, noRetry } = {}) {
               : `${status}: ${j.message}`;
         }
       } catch {}
-      throw new Error(msg);
+      const failure = new Error(msg);
+      throw status >= 500 ? flag(failure) : failure;
     }
     return text;
   }
@@ -407,7 +415,7 @@ export async function fetchSingleGuildData(token, guild) {
   const guildName =
     typeof guild === 'object' && guild?.name ? guild.name : `Server (${guildId})`;
 
-  const [chs, active, gRoles, gMembers, gEmojis] = await Promise.all([
+  const [chs, active, gRoles, gMembers, gEmojis, info] = await Promise.all([
     // Any failure throws, so the caller keeps its previous cache
     discord(clean, `/guilds/${guildId}/channels`),
     discord(clean, `/guilds/${guildId}/threads/active`),
@@ -418,6 +426,8 @@ export async function fetchSingleGuildData(token, guild) {
       throw e;
     }),
     discord(clean, `/guilds/${guildId}/emojis`),
+    // Only used for upload limits, so a failure here shouldn't fail the sync
+    discord(clean, `/guilds/${guildId}`).catch(() => null),
   ]);
 
   const list = [];
@@ -482,6 +492,7 @@ export async function fetchSingleGuildData(token, guild) {
     roles,
     members,
     emojis,
+    premiumTier: info?.premium_tier,
     time: Date.now(),
   };
 }

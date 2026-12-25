@@ -502,6 +502,8 @@ export function useMessageLists(cfgRef) {
       const hookUrl = item.hook ? resolveWebhookUrlForItem(activeCfg, item) : '';
       const botToken = item.hook ? '' : resolveTokenForItem(activeCfg, item);
       let deletedCount = 0;
+      const failedIds = [];
+      let lastError = '';
       for (const msgId of idsToDelete) {
         try {
           if (item.hook) {
@@ -520,10 +522,23 @@ export function useMessageLists(cfgRef) {
           }
           deletedCount += 1;
         } catch (err) {
-          if (!/unknown message/i.test(err.message) && idsToDelete.length === 1) {
-            throw err;
+          if (!/unknown message/i.test(err.message)) {
+            if (idsToDelete.length === 1) throw err;
+            failedIds.push(msgId);
+            lastError = err.message;
           }
         }
+      }
+      if (failedIds.length) {
+        // Keep what is still on Discord so it can be deleted again
+        const next = sentHistoryRef.current.map((x) =>
+          x.id === item.id
+            ? { ...x, id: failedIds[0], partIds: failedIds, partCount: failedIds.length }
+            : x
+        );
+        await persistSentList(next);
+        showToast('Some parts not deleted', `${failedIds.length} still on Discord. ${lastError}`, 'error');
+        return;
       }
       await forget();
       showToast(

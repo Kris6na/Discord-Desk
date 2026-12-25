@@ -34,6 +34,7 @@ import {
   channelDisplay,
 } from './windows';
 import { useGuildCache } from './useGuildCache';
+import { fileLimitBytes, oversizedFiles } from './sendChecks';
 import { fromMessage } from './load';
 import {
   buildMessage,
@@ -214,7 +215,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     return bots[0] || null;
   }, [activeBot, cfg, bots]);
 
-  const { list, roles, members, emojis } = useGuildCache(cacheBot);
+  const { list, roles, members, emojis, tiers } = useGuildCache(cacheBot);
 
   const servers = useMemo(() => {
     if (senderKind === 'webhook') {
@@ -264,6 +265,10 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     if (!chId) return '';
     return list.find((x) => x.id === chId)?.guildId || '';
   }, [guildId, channel, activeHook, list]);
+
+  // Webhooks can't tell us the server's boost level
+  const uploadTier =
+    senderKind === 'bot' ? tiers[editing?.guildId || activeGuildId] : undefined;
 
   const resetSession = useCallback(
     (initialLoad) => {
@@ -842,6 +847,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   contentSnapshotRef.current = contentSnapshot;
 
   const sendProgress = useSendProgress({
+    onHistoryChange: onRefreshLists,
     onSuccess: ({ editing: wasEditing }) => {
       onRefreshLists?.();
       if (wasEditing) {
@@ -1042,7 +1048,14 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         : ''
       : '';
   const partsErr = checkParts(parts, effectiveMaxParts, { isEdit: !!editing });
+  const tooBig = oversizedFiles([{ files: effectiveFiles }], uploadTier);
+  const fileErr = tooBig.length
+    ? `${tooBig[0].name} is over the ${fileLimitBytes(uploadTier) / 1048576} MB limit${
+        typeof uploadTier === 'number' ? ' for this server. Sync again if it was boosted recently.' : '.'
+      }`
+    : '';
   const validationErr =
+    fileErr ||
     replyErr ||
     threadModeErr ||
     (keptAttachments.length + effectiveFiles.length > 10
@@ -1424,6 +1437,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     roles,
     members,
     emojis,
+    uploadTier,
     f,
     setF,
     files,
@@ -1728,6 +1742,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         logs={sendProgress.logs}
         canRetry={sendProgress.canRetry}
         canCleanup={sendProgress.canCleanup}
+        partial={sendProgress.partial}
         onCancel={sendProgress.handleCancel}
         onRetry={sendProgress.handleRetry}
         onCleanup={sendProgress.handleCleanup}
