@@ -172,6 +172,10 @@ function makeCancelError() {
 function classifyCleanupError(err) {
   const msg = String(err?.message || '');
   const lower = msg.toLowerCase();
+  // Also a 404, but the messages it posted are still on Discord
+  if (lower.includes('unknown webhook')) {
+    return { alreadyDeleted: false, message: 'Clean up failed (webhook removed).' };
+  }
   if (/^404\b|\(404\)/.test(msg) || lower.includes('unknown channel')) {
     return { alreadyDeleted: true, message: 'Thread already deleted on Discord.' };
   }
@@ -1225,6 +1229,7 @@ export function useSendProgress({ onSuccess, onHistoryChange }) {
         }
       }
       const failed = [];
+      let hookRemoved = false;
       for (const item of [...left].reverse()) {
         try {
           if (item.hook) {
@@ -1240,6 +1245,7 @@ export function useSendProgress({ onSuccess, onHistoryChange }) {
           if (!gone(e)) {
             failed.unshift(item);
             addDiscordResponse(e);
+            if (item.hook && /unknown webhook/i.test(e?.message || '')) hookRemoved = true;
           }
         }
       }
@@ -1247,7 +1253,12 @@ export function useSendProgress({ onSuccess, onHistoryChange }) {
       await appendSentHistory(failed);
       state.sentEntries = failed;
       if (failed.length || threadLeft) {
-        addLog('Some items could not be deleted. Try Clean up again.', 'error');
+        addLog(
+          hookRemoved
+            ? 'The webhook was removed, so delete its messages in Discord.'
+            : 'Some items could not be deleted. Try Clean up again.',
+          'error'
+        );
         setCanRetry(false);
         setPartial(true);
       } else {

@@ -146,6 +146,7 @@ export function Compose({ navigation, route }) {
     splitting,
     maxLimit,
     mainText,
+    counter,
     parts,
     message,
     handleModeChange,
@@ -448,12 +449,13 @@ export function Compose({ navigation, route }) {
                           {type === 'Embed' ? 'Message Content' : 'Message'}
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          {splitting && parts.length > 1 ? (
+                          {counter && mainText.length <= maxLimit ? (
                             <Text style={[styles.smallMedium, { color: colors.muted }]}>
-                              {parts.length} parts
+                              Part {counter.part} · {counter.left} characters left
                             </Text>
-                          ) : null}
-                          <CharCountdown length={mainText.length} limit={maxLimit} />
+                          ) : (
+                            <CharCountdown length={mainText.length} limit={maxLimit} />
+                          )}
                         </View>
                       </View>
 

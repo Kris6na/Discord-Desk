@@ -21,6 +21,7 @@ export {
   buildMessages,
   check,
   checkParts,
+  splitCounter,
   parseMessageRef,
 } from './messageBuilder';
 

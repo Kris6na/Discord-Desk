@@ -99,13 +99,29 @@ function activeCodeFence(text) {
   return open;
 }
 
+// Editor embed numbers and "Part 1 of 2" labels, kept beside the payload so Discord never sees them
+const embedNumbers = new WeakMap();
+const cutLabels = new WeakMap();
+export const cutLabel = (item) => cutLabels.get(item) || '';
+const markCut = (item, index, total) => cutLabels.set(item, `Part ${index + 1} of ${total}`);
+
+const splitBudget = (maxLen, labelStyle) =>
+  Math.max(200, maxLen - (labelStyle !== 'none' ? 18 : 0) - 12);
+
+// Which message the end of the text is in, and how much room that one has left
+export function splitCounter(text, maxLen, opts = DEFAULT_SPLIT) {
+  if ((text || '').length <= maxLen) return null;
+  const chunks = splitText(text, maxLen, opts);
+  const last = chunks[chunks.length - 1].replace(/\n\*\((Part )?\d+\/\d+\)\*$/, '');
+  return { part: chunks.length, left: splitBudget(maxLen, opts.label || 'none') - last.length };
+}
+
 export function splitText(rawText, maxLen, opts = DEFAULT_SPLIT) {
   const text = rawText || '';
   if (!text || text.length <= maxLen) return text ? [text] : [''];
   const boundary = opts.boundary || 'paragraph';
   const labelStyle = opts.label || 'none';
-  const reserve = (labelStyle !== 'none' ? 18 : 0) + 12;
-  const budget = Math.max(200, maxLen - reserve);
+  const budget = splitBudget(maxLen, labelStyle);
 
   const chunks = [];
   let rest = text;
@@ -255,6 +271,12 @@ function embed(e) {
   ];
 }
 
+function numberedEmbed(e, index) {
+  const group = embed(e);
+  group.forEach((item) => embedNumbers.set(item, index + 1));
+  return group;
+}
+
 function embedChars(e) {
   return [
     e.title,
@@ -348,7 +370,7 @@ export function buildMessage(type, f, mentions, files = [], emojis = []) {
   const flags = (f.silent ? 4096 : 0) | (type === 'Plain' && f.noPreview ? 4 : 0);
   if (type === 'Plain') return { ...base, flags, content: f.body || '' };
   if (type === 'Embed')
-    return { ...base, flags, content: f.above || '', embeds: (f.embeds || []).flatMap(embed) };
+    return { ...base, flags, content: f.above || '', embeds: (f.embeds || []).flatMap(numberedEmbed) };
   return {
     ...base,
     flags: flags | 32768,
@@ -397,10 +419,10 @@ export function buildMessages(
     }
     // One group per embed() call: its extra images must travel with it
     const groups = [];
-    for (const e of rawEmbeds) {
+    for (const [embedIndex, e] of rawEmbeds.entries()) {
       const desc = e.body || '';
       if (desc.length <= 4096) {
-        groups.push(embed(e));
+        groups.push(numberedEmbed(e, embedIndex));
       } else {
         const descParts = splitText(desc, 4096, splitOpts);
         descParts.forEach((partDesc, idx) => {
@@ -421,7 +443,9 @@ export function buildMessages(
             footerIcon: isLast ? e.footerIcon : '',
             time: isLast ? e.time : '',
           };
-          groups.push(embed(sliceEmbed));
+          const group = numberedEmbed(sliceEmbed, embedIndex);
+          markCut(group[0], idx, descParts.length);
+          groups.push(group);
         });
       }
     }
@@ -489,6 +513,7 @@ export function buildMessages(
           out.push(block({ ...b, blocks: [] }, emojis));
           continue;
         }
+        const containers = [];
         let group = [];
         let cCount = 1;
         let cChars = 0;
@@ -501,7 +526,7 @@ export function buildMessages(
               cChars + m.chars > 4000 ||
               cBytes + m.bytes > HARD_LIMITS.maxV2Utf8Bytes)
           ) {
-            out.push({
+            containers.push({
               type: 17,
               accent_color: b.color ? hex(b.color) : undefined,
               spoiler: !!b.spoiler,
@@ -518,22 +543,31 @@ export function buildMessages(
           cBytes += m.bytes;
         }
         if (group.length) {
-          out.push({
+          containers.push({
             type: 17,
             accent_color: b.color ? hex(b.color) : undefined,
             spoiler: !!b.spoiler,
             components: group,
           });
         }
+        if (containers.length > 1) {
+          containers.forEach((c, idx) => {
+            const label = `Part ${idx + 1} of ${containers.length}`;
+            // A lone cut block inside already says this
+            if (c.components.length === 1 && cutLabel(c.components[0]) === label) return;
+            cutLabels.set(c, label);
+          });
+        }
+        out.push(...containers);
       } else if ((!b.kind || b.kind === 'Text') && (b.text || '').length > 4000) {
         const textParts = splitText(b.text || '', 4000, splitOpts);
         textParts.forEach((partTxt, idx) => {
-          out.push(
-            block(
-              idx === 0 ? { ...b, text: partTxt } : { kind: 'Text', text: partTxt },
-              emojis
-            )
+          const piece = block(
+            idx === 0 ? { ...b, text: partTxt } : { kind: 'Text', text: partTxt },
+            emojis
           );
+          markCut(piece, idx, textParts.length);
+          out.push(piece);
         });
       } else {
         out.push(block(b, emojis));
@@ -595,7 +629,8 @@ export function check(m, files = []) {
       return 'Use YYYY-MM-DD hh:mm for timestamps.';
     let total = 0;
     for (const [n, e] of m.embeds.entries()) {
-      const at = `Embed ${n + 1}: `;
+      const number = embedNumbers.get(e) || n + 1;
+      const at = `Embed ${number}: `;
       if (
         !(
           e.title ||
@@ -607,7 +642,7 @@ export function check(m, files = []) {
           e.fields.length
         )
       ) {
-        return at + 'it is empty.';
+        return `Embed ${number} is empty.`;
       }
       if (e.fields.length > 25) {
         return at + 'over 25 fields.';
@@ -737,7 +772,8 @@ export function checkParts(parts, maxParts = MAX_SPLIT_PARTS, { isEdit = false }
   }
   for (const [idx, part] of parts.entries()) {
     const err = check(part.message, part.files || []);
-    if (err) return parts.length > 1 ? `Part ${idx + 1}: ${err}` : err;
+    // Embed errors already name the editor's embed, so a part number would only confuse
+    if (err) return parts.length > 1 && !/^Embed \d/.test(err) ? `Part ${idx + 1}: ${err}` : err;
   }
   return '';
 }

@@ -41,6 +41,7 @@ import {
   DEFAULT_MENTION_TYPES,
   buildMessages,
   checkParts,
+  splitCounter,
   parseMessageRef,
   DEFAULT_SPLIT,
   DEFAULT_SUGGESTION_TYPES,
@@ -569,6 +570,10 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     ? Math.min(effectiveMaxParts * 2000, HARD_LIMITS.maxTotalChars)
     : 2000;
   const mainText = type === 'Embed' ? f.above || '' : f.body || '';
+  const counter = useMemo(
+    () => (splitting ? splitCounter(mainText, 2000, splitOpts) : null),
+    [splitting, mainText, splitOpts]
+  );
 
   const canReply = senderKind === 'bot' && !editing;
   const buildForm = useMemo(() => {
@@ -1493,6 +1498,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     splitting,
     maxLimit,
     mainText,
+    counter,
     parts,
     message,
     handleModeChange,

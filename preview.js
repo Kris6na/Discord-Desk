@@ -3,6 +3,7 @@ import { View, Text, Image, Pressable, Linking } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme, RADIUS, FONT, showToast } from './ui';
 import { formatDiscordTimestamp } from './mentions';
+import { cutLabel } from './messageBuilder';
 
 // Discord message bubble styles (preserved as Discord visual exception)
 const white = { fontFamily: FONT.regular, color: '#DBDEE1', fontSize: 15, lineHeight: 21 };
@@ -99,6 +100,7 @@ function groupEmbeds(embeds = []) {
     }
     out.push({
       ...e,
+      _cut: cutLabel(e),
       _images: e.image?.url ? [e.image.url] : [],
     });
   }
@@ -546,13 +548,18 @@ function Markdown({ text = '', ch, roles, members }) {
   });
 }
 
-const Box = ({ color, children }) => (
+const CutLabel = ({ text }) =>
+  text ? (
+    <Text style={{ fontFamily: FONT.medium, fontSize: 12, color: '#949BA4' }}>{text}</Text>
+  ) : null;
+
+const Box = ({ color, fallbackBar, children }) => (
   <View
     style={{
       backgroundColor: '#2B2D31',
-      borderLeftWidth: color == null ? 0 : 4,
+      borderLeftWidth: color == null && !fallbackBar ? 0 : 4,
       borderLeftColor:
-        color == null ? undefined : '#' + Number(color).toString(16).padStart(6, '0'),
+        color == null ? fallbackBar : '#' + Number(color).toString(16).padStart(6, '0'),
       borderRadius: 8,
       padding: 12,
       marginBottom: 8,
@@ -911,6 +918,16 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
     <Markdown text={text} ch={channels} roles={roles} members={members} />
   );
   const part = (p, i) => {
+    const cut = cutLabel(p);
+    if (!cut) return block(p, i);
+    return (
+      <View key={i} style={{ gap: 4 }}>
+        <CutLabel text={cut} />
+        {block(p, i)}
+      </View>
+    );
+  };
+  const block = (p, i) => {
     if (p.type === 10) return <View key={i}>{md(p.content)}</View>;
     if (p.type === 14) {
       return (
@@ -972,7 +989,8 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
         </Text>
       ) : null}
       {groupedEmbeds.map((e, n) => (
-        <Box key={n} color={e.color}>
+        <Box key={n} color={e.color} fallbackBar="#4E5058">
+          <CutLabel text={e._cut} />
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <View style={{ flex: 1, gap: 6 }}>
               {e.author && (
@@ -1038,7 +1056,10 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
                 Hidden as spoiler
               </Text>
             )}
-            <Box color={p.accent_color}>{(p.components || []).map(part)}</Box>
+            <Box color={p.accent_color}>
+              <CutLabel text={cutLabel(p)} />
+              {(p.components || []).map(part)}
+            </Box>
           </View>
         )
       )}
@@ -1074,24 +1095,6 @@ export default function Preview({
   return (
     <View>
       <Text style={styles.muted}>{previewLabel}</Text>
-      {list.length > 1 && (
-        <View
-          style={{
-            backgroundColor: colors.card,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: RADIUS.field,
-            padding: 12,
-            marginBottom: 10,
-          }}
-        >
-          <Text style={styles.text}>
-            {threadInfo
-              ? `Your thread will be created and ${list.length} messages will post inside it in exact order.`
-              : `Your message will be sent in ${list.length} parts in exact order.`}
-          </Text>
-        </View>
-      )}
       <ThreadHeaderBanner threadInfo={threadInfo} />
       <View
         style={[
