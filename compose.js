@@ -411,232 +411,232 @@ export function Compose({ navigation, route }) {
               </View>
             ) : null}
 
-            {mode === 'Normal' ? (
-              <View>
-                {/* 1. From: Sender Card */}
-                <ComposeFromCard
-                  isWebhookSender={isWebhookSender}
-                  senderDisplayName={senderDisplayName}
-                  senderAvatar={senderAvatar}
-                  senderBadge={senderBadge}
-                />
+            {/* Hidden rather than removed, so open sections and cards stay as they were */}
+            <View style={mode === 'Normal' ? null : { display: 'none' }}>
+              {/* 1. From: Sender Card */}
+              <ComposeFromCard
+                isWebhookSender={isWebhookSender}
+                senderDisplayName={senderDisplayName}
+                senderAvatar={senderAvatar}
+                senderBadge={senderBadge}
+              />
 
-                {/* 2. To: Destination Card (swaps with Reply Card when Reply mode is active) */}
-                <ComposeToCard />
+              {/* 2. To: Destination Card (swaps with Reply Card when Reply mode is active) */}
+              <ComposeToCard />
 
-                {/* 3. Message Card + Docked Toolbar */}
-                {type !== 'Components' ? (
-                  <View style={{ marginBottom: 12 }}>
+              {/* 3. Message Card + Docked Toolbar */}
+              {type !== 'Components' ? (
+                <View style={{ marginBottom: 12 }}>
+                  <View
+                    style={{
+                      backgroundColor: colors.card,
+                      borderRadius: RADIUS.card,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      overflow: 'hidden',
+                    }}
+                  >
                     <View
                       style={{
-                        backgroundColor: colors.card,
-                        borderRadius: RADIUS.card,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        overflow: 'hidden',
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        paddingHorizontal: 14,
+                        paddingTop: 12,
+                        paddingBottom: 4,
                       }}
                     >
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          paddingHorizontal: 14,
-                          paddingTop: 12,
-                          paddingBottom: 4,
-                        }}
-                      >
-                        <Text style={[styles.smallMedium, { color: colors.muted }]}>
-                          {type === 'Embed' ? 'Message Content' : 'Message'}
-                        </Text>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                          {counter && mainText.length <= maxLimit ? (
-                            <Text style={[styles.smallMedium, { color: colors.muted }]}>
-                              Part {counter.part} · {counter.left} characters left
-                            </Text>
-                          ) : (
-                            <CharCountdown
-                              always
-                              length={mainText.length}
-                              // With split on, count down to this part until the overall limit is passed
-                              limit={mainText.length <= maxLimit ? Math.min(maxLimit, 2000) : maxLimit}
-                            />
-                          )}
-                        </View>
+                      <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                        {type === 'Embed' ? 'Message Content' : 'Message'}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        {counter && mainText.length <= maxLimit ? (
+                          <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                            Part {counter.part} · {counter.left} characters left
+                          </Text>
+                        ) : (
+                          <CharCountdown
+                            always
+                            style={{ fontFamily: FONT.medium }}
+                            length={mainText.length}
+                            // With split on, count down to this part until the overall limit is passed
+                            limit={mainText.length <= maxLimit ? Math.min(maxLimit, 2000) : maxLimit}
+                          />
+                        )}
                       </View>
-
-                      <SuggestTextInput
-                        inputRef={msgInputRef}
-                        allowTime
-                        value={mainText}
-                        onChangeText={setMainText}
-                        onSelectionChange={(e) => {
-                          const sel = e?.nativeEvent?.selection;
-                          if (sel) selectionRef.current = sel;
-                        }}
-                        multiline
-                        textAlignVertical="top"
-                        placeholder="Write a message..."
-                        placeholderTextColor={colors.muted}
-                        style={{
-                          fontFamily: FONT.regular,
-                          fontSize: SIZE.body,
-                          color: colors.text,
-                          paddingHorizontal: 14,
-                          paddingTop: 4,
-                          paddingBottom: 12,
-                          minHeight: 112,
-                        }}
-                      />
-
-                      <ComposeToolbar
-                        mainText={mainText}
-                        setMainText={setMainText}
-                        applyFormatWrap={applyFormatWrap}
-                        applyLinePrefix={applyLinePrefix}
-                        insertSuggestionTrigger={insertSuggestionTrigger}
-                      />
                     </View>
+
+                    <SuggestTextInput
+                      inputRef={msgInputRef}
+                      allowTime
+                      value={mainText}
+                      onChangeText={setMainText}
+                      onSelectionChange={(e) => {
+                        const sel = e?.nativeEvent?.selection;
+                        if (sel) selectionRef.current = sel;
+                      }}
+                      multiline
+                      textAlignVertical="top"
+                      placeholder="Write a message..."
+                      placeholderTextColor={colors.muted}
+                      style={{
+                        fontFamily: FONT.regular,
+                        fontSize: SIZE.body,
+                        color: colors.text,
+                        paddingHorizontal: 14,
+                        paddingTop: 4,
+                        paddingBottom: 12,
+                        minHeight: 112,
+                      }}
+                    />
+
+                    <ComposeToolbar
+                      mainText={mainText}
+                      setMainText={setMainText}
+                      applyFormatWrap={applyFormatWrap}
+                      applyLinePrefix={applyLinePrefix}
+                      insertSuggestionTrigger={insertSuggestionTrigger}
+                    />
                   </View>
-                ) : null}
-
-                {/* 4A. Collapsible Attachments Card */}
-                <AttachmentsCard
-                  files={files}
-                  effectiveFiles={effectiveFiles}
-                  uploadTier={uploadTier}
-                  onDiscord={onDiscord}
-                  open={attachmentsOpen}
-                  onToggleOpen={() => setAttachmentsOpen((v) => !v)}
-                  onPickPhotos={pickPhotos}
-                  onPickFiles={pickFiles}
-                  onPasteImage={pasteFromClipboard}
-                  onToggleSpoiler={toggleFileSpoiler}
-                  onRemoveFile={removeFile}
-                  onRemoveDiscordAttachment={removeAttachment}
-                />
-
-                {/* 4B. Embed & Components Mode Pills */}
-                <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    disabled={embedLocked}
-                    onPress={() => selectComposeType(type === 'Embed' ? 'Plain' : 'Embed')}
-                    style={[
-                      styles.tile,
-                      {
-                        height: BTN_MEDIUM,
-                        paddingHorizontal: 14,
-                        justifyContent: 'center',
-                        gap: 6,
-                      },
-                      type === 'Embed' && styles.tileActive,
-                      embedLocked && styles.tileDisabled,
-                    ]}
-                  >
-                    <Feather
-                      name={type === 'Embed' ? 'check' : 'plus'}
-                      size={15}
-                      color={type === 'Embed' ? colors.accent : colors.muted}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.medium,
-                        { color: type === 'Embed' ? colors.accent : colors.text },
-                      ]}
-                    >
-                      Embed
-                    </Text>
-                  </PressScale>
-
-                  <PressScale
-                    containerStyle={{ flex: 1 }}
-                    disabled={componentsLocked}
-                    onPress={() =>
-                      selectComposeType(type === 'Components' ? 'Plain' : 'Components')
-                    }
-                    style={[
-                      styles.tile,
-                      {
-                        height: BTN_MEDIUM,
-                        paddingHorizontal: 14,
-                        justifyContent: 'center',
-                        gap: 6,
-                      },
-                      type === 'Components' && styles.tileActive,
-                      componentsLocked && styles.tileDisabled,
-                    ]}
-                  >
-                    <Feather
-                      name={type === 'Components' ? 'check' : 'plus'}
-                      size={15}
-                      color={type === 'Components' ? colors.accent : colors.muted}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.medium,
-                        { color: type === 'Components' ? colors.accent : colors.text },
-                      ]}
-                    >
-                      Components
-                    </Text>
-                  </PressScale>
                 </View>
+              ) : null}
 
-                {/* 5B. Inline Embeds Editor */}
-                {type === 'Embed' ? (
-                  <View style={{ marginBottom: 12 }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Text style={styles.medium}>Embeds</Text>
-                      <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
-                    </View>
-                    <Embeds
-                      embeds={f.embeds || []}
-                      onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
-                      files={effectiveFiles}
-                      autoSplit={splitting}
-                      splitOpts={splitOpts}
-                    />
-                  </View>
-                ) : null}
+              {/* 4A. Collapsible Attachments Card */}
+              <AttachmentsCard
+                files={files}
+                effectiveFiles={effectiveFiles}
+                uploadTier={uploadTier}
+                onDiscord={onDiscord}
+                open={attachmentsOpen}
+                onToggleOpen={() => setAttachmentsOpen((v) => !v)}
+                onPickPhotos={pickPhotos}
+                onPickFiles={pickFiles}
+                onPasteImage={pasteFromClipboard}
+                onToggleSpoiler={toggleFileSpoiler}
+                onRemoveFile={removeFile}
+                onRemoveDiscordAttachment={removeAttachment}
+              />
 
-                {/* 5C. Inline Components V2 Editor */}
-                {type === 'Components' ? (
-                  <View style={{ marginBottom: 12 }}>
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        marginBottom: 8,
-                      }}
-                    >
-                      <Text style={styles.medium}>Components V2</Text>
-                      {!componentsLocked && !isEditingV2 ? (
-                        <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
-                      ) : null}
-                    </View>
-                    <Blocks
-                      blocks={f.blocks || []}
-                      onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
-                      files={effectiveFiles}
-                      emojis={emojis}
-                      autoSplit={splitting}
-                      splitOpts={splitOpts}
-                    />
-                  </View>
-                ) : null}
+              {/* 4B. Embed & Components Mode Pills */}
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+                <PressScale
+                  containerStyle={{ flex: 1 }}
+                  disabled={embedLocked}
+                  onPress={() => selectComposeType(type === 'Embed' ? 'Plain' : 'Embed')}
+                  style={[
+                    styles.tile,
+                    {
+                      height: BTN_MEDIUM,
+                      paddingHorizontal: 14,
+                      justifyContent: 'center',
+                      gap: 6,
+                    },
+                    type === 'Embed' && styles.tileActive,
+                    embedLocked && styles.tileDisabled,
+                  ]}
+                >
+                  <Feather
+                    name={type === 'Embed' ? 'check' : 'plus'}
+                    size={15}
+                    color={type === 'Embed' ? colors.accent : colors.muted}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.medium,
+                      { color: type === 'Embed' ? colors.accent : colors.text },
+                    ]}
+                  >
+                    Embed
+                  </Text>
+                </PressScale>
+
+                <PressScale
+                  containerStyle={{ flex: 1 }}
+                  disabled={componentsLocked}
+                  onPress={() =>
+                    selectComposeType(type === 'Components' ? 'Plain' : 'Components')
+                  }
+                  style={[
+                    styles.tile,
+                    {
+                      height: BTN_MEDIUM,
+                      paddingHorizontal: 14,
+                      justifyContent: 'center',
+                      gap: 6,
+                    },
+                    type === 'Components' && styles.tileActive,
+                    componentsLocked && styles.tileDisabled,
+                  ]}
+                >
+                  <Feather
+                    name={type === 'Components' ? 'check' : 'plus'}
+                    size={15}
+                    color={type === 'Components' ? colors.accent : colors.muted}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.medium,
+                      { color: type === 'Components' ? colors.accent : colors.text },
+                    ]}
+                  >
+                    Components
+                  </Text>
+                </PressScale>
               </View>
-            ) : null}
+
+              {/* 5B. Inline Embeds Editor */}
+              {type === 'Embed' ? (
+                <View style={{ marginBottom: 12 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={styles.medium}>Embeds</Text>
+                    <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
+                  </View>
+                  <Embeds
+                    embeds={f.embeds || []}
+                    onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
+                    files={effectiveFiles}
+                    autoSplit={splitting}
+                    splitOpts={splitOpts}
+                  />
+                </View>
+              ) : null}
+
+              {/* 5C. Inline Components V2 Editor */}
+              {type === 'Components' ? (
+                <View style={{ marginBottom: 12 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Text style={styles.medium}>Components V2</Text>
+                    {!componentsLocked && !isEditingV2 ? (
+                      <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
+                    ) : null}
+                  </View>
+                  <Blocks
+                    blocks={f.blocks || []}
+                    onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
+                    files={effectiveFiles}
+                    emojis={emojis}
+                    autoSplit={splitting}
+                    splitOpts={splitOpts}
+                  />
+                </View>
+              ) : null}
+            </View>
           </SlideView>
         </ComposeScrollArea>
 

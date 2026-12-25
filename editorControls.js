@@ -46,7 +46,7 @@ export function SuggestField({ label, value, onChangeText, style, charLimit, spl
         >
           {label ? <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text> : <View />}
           {counter ? (
-            <Text style={[styles.smallMedium, { color: colors.muted }]}>
+            <Text style={[styles.muted, { marginBottom: 0 }]}>
               Part {counter.part} · {counter.left} characters left
             </Text>
           ) : countdown || showLeft ? (
@@ -139,26 +139,21 @@ export function HeaderColorButton({ color, onPress }) {
       label={hasColor ? `Accent #${color}` : 'Choose accent color'}
       onPress={onPress}
     >
-      <MaterialCommunityIcons
-        name="palette-outline"
-        size={17}
-        color={hasColor ? colors.accent : colors.text}
-      />
       {hasColor ? (
+        // The outline keeps white, black and near-background colours visible
         <View
           style={{
-            position: 'absolute',
-            top: 4,
-            right: 4,
-            width: 7,
-            height: 7,
-            borderRadius: 3.5,
+            width: 18,
+            height: 18,
+            borderRadius: 9,
             backgroundColor: '#' + color,
             borderWidth: 1,
-            borderColor: colors.card,
+            borderColor: colors.muted,
           }}
         />
-      ) : null}
+      ) : (
+        <MaterialCommunityIcons name="palette-outline" size={17} color={colors.text} />
+      )}
     </HeaderIconButton>
   );
 }

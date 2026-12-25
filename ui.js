@@ -614,7 +614,7 @@ export function CharCountdown({ length, limit, style, always }) {
     <Text
       style={[
         {
-          fontFamily: FONT.medium,
+          fontFamily: FONT.regular,
           fontSize: SIZE.small,
           color: info.isOver || info.isZero ? colors.dangerText : near ? warnColor : colors.muted,
         },
