@@ -20,19 +20,22 @@ import {
 } from './ui';
 import { SuggestTextInput } from './suggestions';
 import { escapeButtonPart, splitButtonLine } from './buttonline';
+import { splitCounter } from './messageBuilder';
 import { HeaderIconButton } from './list';
 import { validHex } from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-export function SuggestField({ label, value, onChangeText, style, charLimit, ...extra }) {
+export function SuggestField({ label, value, onChangeText, style, charLimit, splitOpts, showLeft, ...extra }) {
   const { colors, styles } = useTheme();
   const effectiveLimit = charLimit ?? extra.maxLength;
   const currentLen = (value || '').length;
   const countdown = getCharCountdown(currentLen, effectiveLimit);
+  // Set only on fields that auto-split: past the limit they carry on into another part
+  const counter = splitOpts ? splitCounter(value, effectiveLimit, splitOpts) : null;
   return (
     <View>
-      {label || countdown ? (
+      {label || countdown || showLeft ? (
         <View
           style={{
             flexDirection: 'row',
@@ -42,7 +45,13 @@ export function SuggestField({ label, value, onChangeText, style, charLimit, ...
           }}
         >
           {label ? <Text style={[styles.muted, { marginBottom: 0 }]}>{label}</Text> : <View />}
-          {countdown ? <CharCountdown length={currentLen} limit={effectiveLimit} /> : null}
+          {counter ? (
+            <Text style={[styles.smallMedium, { color: colors.muted }]}>
+              Part {counter.part} · {counter.left} characters left
+            </Text>
+          ) : countdown || showLeft ? (
+            <CharCountdown always={showLeft} length={currentLen} limit={effectiveLimit} />
+          ) : null}
         </View>
       ) : null}
       <SuggestTextInput

@@ -11,7 +11,7 @@ import {
   ImageUrlField,
 } from './editorControls';
 
-export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
+export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, splitOpts }) => {
   const imageFiles = files.filter((f) => f.isImage);
   const [colorModalId, setColorModalId] = useState(null);
   const activeEmbed = (embeds || []).find((e) => e.id === colorModalId) || null;
@@ -49,6 +49,8 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true }) => {
                   ...long,
                   suggestTime: true,
                   charLimit: 4096,
+                  showLeft: true,
+                  splitOpts: autoSplit ? splitOpts : null,
                   ...(autoSplit ? {} : { maxLength: 4096 }),
                 })}
                 {f('url', 'Title Link')}

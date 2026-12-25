@@ -52,7 +52,7 @@ const sides = [
   { value: 'button', label: 'Link Button' },
 ];
 
-export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], autoSplit = true }) => {
+export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], autoSplit = true, splitOpts }) => {
   const { colors, styles } = useTheme();
   const imageFiles = files.filter((f) => f.isImage);
   const [colorModalId, setColorModalId] = useState(null);
@@ -107,6 +107,7 @@ export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], auto
                   files={files}
                   emojis={emojis}
                   autoSplit={autoSplit}
+                  splitOpts={splitOpts}
                   onChange={(v) => put('blocks', v)}
                 />
               </View>
@@ -147,6 +148,8 @@ export const Blocks = ({ blocks, onChange, nested, files = [], emojis = [], auto
                 ...long,
                 suggestTime: true,
                 charLimit: 4000,
+                showLeft: true,
+                splitOpts: autoSplit ? splitOpts : null,
                 ...(autoSplit ? {} : { maxLength: 4000 }),
               })}
               <Text style={styles.muted}>Side Accessory</Text>

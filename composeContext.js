@@ -1496,6 +1496,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     restoreDraft,
     clearDraft,
     splitting,
+    splitOpts,
     maxLimit,
     mainText,
     counter,

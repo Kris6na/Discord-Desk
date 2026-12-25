@@ -603,9 +603,11 @@ export function getCharCountdown(length, limit) {
   };
 }
 
-export function CharCountdown({ length, limit, style }) {
+// `always` is for the long text boxes, which show the room left from the first character
+export function CharCountdown({ length, limit, style, always }) {
   const { colors, isDark } = useTheme();
-  const info = getCharCountdown(length, limit);
+  const near = getCharCountdown(length, limit);
+  const info = near || (always ? { text: String(limit - (length || 0)) } : null);
   if (!info) return null;
   const warnColor = isDark ? '#F5B82E' : '#B45309';
   return (
@@ -614,12 +616,12 @@ export function CharCountdown({ length, limit, style }) {
         {
           fontFamily: FONT.medium,
           fontSize: SIZE.small,
-          color: info.isOver || info.isZero ? colors.dangerText : warnColor,
+          color: info.isOver || info.isZero ? colors.dangerText : near ? warnColor : colors.muted,
         },
         style,
       ]}
     >
-      {info.text}
+      {always ? `${info.text} characters left` : info.text}
     </Text>
   );
 }

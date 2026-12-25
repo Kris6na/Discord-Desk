@@ -144,6 +144,7 @@ export function Compose({ navigation, route }) {
     restoreDraft,
     clearDraft,
     splitting,
+    splitOpts,
     maxLimit,
     mainText,
     counter,
@@ -454,7 +455,12 @@ export function Compose({ navigation, route }) {
                               Part {counter.part} · {counter.left} characters left
                             </Text>
                           ) : (
-                            <CharCountdown length={mainText.length} limit={maxLimit} />
+                            <CharCountdown
+                              always
+                              length={mainText.length}
+                              // With split on, count down to this part until the overall limit is passed
+                              limit={mainText.length <= maxLimit ? Math.min(maxLimit, 2000) : maxLimit}
+                            />
                           )}
                         </View>
                       </View>
@@ -598,6 +604,7 @@ export function Compose({ navigation, route }) {
                       onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
                       files={effectiveFiles}
                       autoSplit={splitting}
+                      splitOpts={splitOpts}
                     />
                   </View>
                 ) : null}
@@ -624,6 +631,7 @@ export function Compose({ navigation, route }) {
                       files={effectiveFiles}
                       emojis={emojis}
                       autoSplit={splitting}
+                      splitOpts={splitOpts}
                     />
                   </View>
                 ) : null}
