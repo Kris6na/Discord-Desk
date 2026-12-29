@@ -139,7 +139,14 @@ export function ComposeToolbar({
           icon: 'bell',
           isToggle: true,
           active: !!mentions,
-          onPress: () => setMentions((v) => !v),
+          onPress: () => {
+            setMentions(!mentions);
+            showToast(
+              mentions ? 'Mentions off' : 'Mentions on',
+              mentions ? 'Nobody will be pinged.' : 'Mentions can ping, based on your settings.',
+              'info'
+            );
+          },
         },
         deliveryOptions.silent !== false && {
           key: 'silent',
@@ -148,7 +155,14 @@ export function ComposeToolbar({
           isToggle: true,
           active: !!f.silent,
           disabled: silentLocked,
-          onPress: () => setF((old) => ({ ...old, silent: !old.silent })),
+          onPress: () => {
+            setF((old) => ({ ...old, silent: !f.silent }));
+            showToast(
+              f.silent ? 'Silent off' : 'Silent on',
+              f.silent ? 'Notifications will be sent as usual.' : 'No push or desktop notification.',
+              'info'
+            );
+          },
         },
         deliveryOptions.suppressEmbeds !== false && {
           key: 'no-preview',
@@ -157,7 +171,14 @@ export function ComposeToolbar({
           isToggle: true,
           active: noPreviewActive,
           disabled: noPreviewLocked,
-          onPress: () => setF((old) => ({ ...old, noPreview: !old.noPreview })),
+          onPress: () => {
+            setF((old) => ({ ...old, noPreview: !f.noPreview }));
+            showToast(
+              f.noPreview ? 'Suppress embeds off' : 'Suppress embeds on',
+              f.noPreview ? 'Link previews will show.' : 'Link previews will be hidden.',
+              'info'
+            );
+          },
         },
       ].filter(Boolean)
     : [];

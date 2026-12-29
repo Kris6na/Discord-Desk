@@ -319,7 +319,7 @@ export function useMessageLists(cfgRef) {
             threadId: item.threadId || '',
             username: item.username || msg?.author?.username || '',
             avatar: item.avatar || '',
-            mentions: typeof item.mentions === 'boolean' ? item.mentions : false,
+            mentions: typeof item.mentions === 'boolean' ? item.mentions : true,
             silent: !!(msg?.flags & 4096),
             noPreview: !!(msg?.flags & 4),
           },
@@ -423,7 +423,7 @@ export function useMessageLists(cfgRef) {
         threadId: '',
         username: '',
         avatar: '',
-        mentions: false,
+        mentions: true,
         snippet,
         time: Date.now(),
       };
@@ -465,7 +465,7 @@ export function useMessageLists(cfgRef) {
         hookId: '',
         guildId: resolvedGuildId || '',
         channel: channelId || '',
-        mentions: false,
+        mentions: true,
         splitEnabled: true,
         f: {
           ...(parsed.f || {}),

@@ -123,7 +123,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const [channel, setChannel] = useState('');
 
   const [f, setF] = useState(() => defaultFormFromCfg(cfg));
-  const [mentions, setMentions] = useState(false);
+  const [mentions, setMentions] = useState(true);
   const [splitEnabled, setSplitEnabled] = useState(true);
 
   const [editing, setEditing] = useState(null);
@@ -297,7 +297,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       if (!initialLoad) {
         setType('Plain');
         setF(defaultFormFromCfg(cfg));
-        setMentions(false);
+        setMentions(true);
         setSplitEnabled(true);
         setGuildId('');
         setChannel('');
@@ -412,7 +412,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           ...defaultFormFromCfg(cfg),
           threadId: meta.threadId || '',
         });
-        setMentions(false);
+        setMentions(true);
         setSplitEnabled(true);
         setSavedTitle('');
         setEditing(null);
@@ -1287,7 +1287,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           threadId: '',
           username: '',
           avatar: '',
-          mentions: false,
+          mentions: true,
           silent: !!(msg?.flags & 4096),
           noPreview: !!(msg?.flags & 4),
         },
