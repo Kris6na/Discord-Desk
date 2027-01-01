@@ -32,7 +32,7 @@ It communicates straight with Discord&rsquo;s API (`discord.com/api/v10`). No ba
 
 ### Compose, Inspect & Preview
 
-- **Editor, JSON & Preview tabs** &mdash; Switch seamlessly between the visual builder, a syntax-highlighted JSON editor (with undo/redo, live validation, and Discohook/Discord JSON import & export), and an approximate Discord preview.
+- **Editor, JSON & Preview tabs** &mdash; Switch seamlessly between the visual builder, a plain-text JSON editor (with undo/redo, live validation, one-tap fixes for small syntax mistakes, and Discohook/Discord JSON import & export), and an approximate Discord preview.
 - **Smart autocomplete** &mdash; Inline suggestions for `@mentions`, `#channels`, `:emojis:`, and `time:` timestamps, plus a custom date & time picker.
 - **Customizable toolbar** &mdash; Quick formatting, insert triggers, clipboard actions, and delivery toggles (mentions, silent delivery, suppress embeds), all configurable in **Settings**.
 - **Auto-Split** &mdash; Automatically breaks long text, embeds, or Components V2 layouts into sequential messages while keeping fenced code blocks intact.
@@ -46,7 +46,7 @@ It communicates straight with Discord&rsquo;s API (`discord.com/api/v10`). No ba
 
 ### Saved Drafts & History
 
-- **Saved Messages** &mdash; Searchable library of reusable templates on your device, with rename, duplicate, JSON backup import/export, and fetch-by-link.
+- **Saved Messages** &mdash; Searchable library of up to 100 reusable templates on your device, with rename, duplicate, JSON backup import/export, and fetch-by-link.
 - **Sent Messages** &mdash; Edit live messages on Discord, reuse them as new drafts, copy message links, or delete them directly.
 - **Automatic draft recovery** &mdash; Unsent drafts are saved locally as you type so nothing is lost if the app restarts.
 

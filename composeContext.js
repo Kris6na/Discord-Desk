@@ -52,6 +52,7 @@ import {
 } from './api';
 import { useAttachments } from './attachments';
 import { useJsonEditor } from './jsonEditor';
+import { MAX_SAVED } from './importJson';
 import { useSendProgress, SendProgressModal } from './sendProgress';
 
 const DRAFT_KEY = 'discord_desk_draft_v1';
@@ -806,7 +807,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       const original = existing.find((x) => x.id === savedId);
       const id = original?.title === title ? original.id : `${Date.now()}`;
       const others = existing.filter((x) => x.id !== id);
-      const next = [{ id, ...fields }, ...others].slice(0, 50);
+      const next = [{ id, ...fields }, ...others].slice(0, MAX_SAVED);
 
       const write = async () => {
         try {
@@ -833,7 +834,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         }
       };
 
-      if (others.length < 50) return write();
+      if (others.length < MAX_SAVED) return write();
       setSaveModalOpen(false);
       showAlert(
         'Saved Messages is full',

@@ -1,3 +1,4 @@
+import { MAX_SAVED, mergeSaved } from './importJson';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { linkError, NO_TOKEN } from './errors';
 import { readDiscord } from './linkCheck';
@@ -209,42 +210,23 @@ export function useMessageLists(cfgRef) {
       updatedAt: Date.now(),
     };
     const combined = [dup, ...savedItemsRef.current];
-    const trimmed = Math.max(0, combined.length - 50);
-    const next = combined.slice(0, 50);
+    const trimmed = Math.max(0, combined.length - MAX_SAVED);
+    const next = combined.slice(0, MAX_SAVED);
     if (await persistSavedList(next)) {
-      const capNote = trimmed > 0 ? ' (oldest saved message removed at 50-item limit)' : '';
+      const capNote = trimmed > 0 ? ` (oldest saved message removed at ${MAX_SAVED}-item limit)` : '';
       showToast('Duplicated', `Created "${copyTitle}"${capNote}.`, 'success');
     }
   };
 
   const handleImportSaved = async (imported) => {
-    const existing = savedItemsRef.current || [];
-    const existingIds = new Set(existing.map((x) => x.id));
-    const normalized = imported.map((item, idx) => {
-      const baseId = item.id ? String(item.id) : `${Date.now()}-${idx}`;
-      const id = existingIds.has(baseId)
-        ? `${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`
-        : baseId;
-      existingIds.add(id);
-      return {
-        ...item,
-        id,
-        title: String(item.title || 'Imported Message').trim() || 'Imported Message',
-        type: item.type || 'Plain',
-        f: item.f && typeof item.f === 'object' ? item.f : {},
-        updatedAt: item.updatedAt || Date.now(),
-      };
-    });
-    const combined = [...normalized, ...existing];
-    const trimmed = Math.max(0, combined.length - 50);
-    const next = combined.slice(0, 50);
+    const { next, added, notAdded, removed } = mergeSaved(savedItemsRef.current || [], imported);
     if (await persistSavedList(next)) {
-      const baseMsg = `Imported ${normalized.length} saved ${normalized.length === 1 ? 'message' : 'messages'}.`;
-      const capNote =
-        trimmed > 0
-          ? ` Kept 50 newest (${trimmed} oldest dropped).`
-          : '';
-      showToast('Backup imported', `${baseMsg}${capNote}`, 'success');
+      const notes = [
+        notAdded ? ` ${notAdded} over the ${MAX_SAVED}-item limit.` : '',
+        removed ? ` ${removed} oldest removed.` : '',
+      ].join('');
+      const noun = added === 1 ? 'message' : 'messages';
+      showToast('Backup imported', `Imported ${added} saved ${noun}.${notes}`, 'success');
       return true;
     }
     return false;
@@ -477,10 +459,10 @@ export function useMessageLists(cfgRef) {
         updatedAt: Date.now(),
       };
       const combined = [savedEntry, ...savedItemsRef.current];
-      const trimmed = Math.max(0, combined.length - 50);
-      const next = combined.slice(0, 50);
+      const trimmed = Math.max(0, combined.length - MAX_SAVED);
+      const next = combined.slice(0, MAX_SAVED);
       if (await persistSavedList(next)) {
-        const capNote = trimmed > 0 ? ' (oldest saved message removed at 50-item limit)' : '';
+        const capNote = trimmed > 0 ? ` (oldest saved message removed at ${MAX_SAVED}-item limit)` : '';
         showToast('Saved', `"${resolvedTitle}" added to Saved Messages${capNote}.`, 'success');
       }
       return '';

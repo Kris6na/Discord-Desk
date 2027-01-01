@@ -1,3 +1,4 @@
+import { parseJsonLenient, toSavedItems } from './importJson';
 import { useState } from 'react';
 import { LinkStatus } from './linkCheck';
 import { BAD_LINK } from './errors';
@@ -120,23 +121,14 @@ export function SavedMessagesWindow({
         return;
       }
       await log('Parsing JSON...');
-      const parsed = JSON.parse(raw);
-      const list = Array.isArray(parsed)
-        ? parsed
-        : Array.isArray(parsed?.items)
-        ? parsed.items
-        : null;
-      if (!list || !list.length) {
-        await log('Stopped: no saved messages found.');
-        showToast('Invalid backup', 'No saved messages found in this file.', 'error');
-        return;
-      }
-      const valid = list.filter(
-        (x) => x && typeof x === 'object' && (typeof x.f === 'object' || typeof x.type === 'string')
-      );
+      const { value, fixes } = parseJsonLenient(raw);
+      if (fixes.length) await log(`Fixed: ${fixes.join(', ')}.`);
+      const { items: valid, skipped, unsupported } = toSavedItems(value);
+      if (skipped) await log(`Skipped ${skipped} empty or invalid.`);
+      if (unsupported) await log(`Skipped ${unsupported} unsupported.`);
       if (!valid.length) {
         await log('Stopped: no valid messages found.');
-        showToast('Invalid backup', 'No valid saved message templates found in this file.', 'error');
+        showToast('Invalid backup', 'No saved messages found in this file.', 'error');
         return;
       }
       for (const [i, item] of valid.entries()) {

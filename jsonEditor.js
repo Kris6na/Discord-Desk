@@ -13,6 +13,7 @@ import {
   showToast,
 } from './ui';
 import { fromMessage, parseDiscohookJson } from './load';
+import { parseJsonLenient, readMessages } from './importJson';
 
 export async function exportJsonFile(baseName, jsonString) {
   if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
@@ -32,89 +33,6 @@ export async function exportJsonFile(baseName, jsonString) {
   }
   await Share.share({ message: jsonString });
   return true;
-}
-
-const JSON_TOKEN_RE =
-  /("(?:\\.|[^"\\])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],:])/g;
-
-function highlightJson(text, isDark) {
-  if (!text) return null;
-  const palette = isDark
-    ? {
-        key: '#7DD3FC',
-        string: '#86EFAC',
-        number: '#FDBA74',
-        literal: '#C4B5FD',
-        punct: '#9AA6B8',
-      }
-    : {
-        key: '#0369A1',
-        string: '#15803D',
-        number: '#C2410C',
-        literal: '#6D28D9',
-        punct: '#64748B',
-      };
-
-  const spans = [];
-  let lastIndex = 0;
-  let match;
-  JSON_TOKEN_RE.lastIndex = 0;
-
-  while ((match = JSON_TOKEN_RE.exec(text)) !== null) {
-    const idx = match.index;
-    const token = match[0];
-    if (idx > lastIndex) {
-      spans.push(text.slice(lastIndex, idx));
-    }
-
-    if (token[0] === '"') {
-      if (token.endsWith(':')) {
-        const quoteEnd = token.lastIndexOf('"') + 1;
-        spans.push(
-          <Text key={`k-${idx}`} style={{ color: palette.key }}>
-            {token.slice(0, quoteEnd)}
-          </Text>
-        );
-        spans.push(
-          <Text key={`c-${idx}`} style={{ color: palette.punct }}>
-            {token.slice(quoteEnd)}
-          </Text>
-        );
-      } else {
-        spans.push(
-          <Text key={`s-${idx}`} style={{ color: palette.string }}>
-            {token}
-          </Text>
-        );
-      }
-    } else if (token === 'true' || token === 'false' || token === 'null') {
-      spans.push(
-        <Text key={`l-${idx}`} style={{ color: palette.literal }}>
-          {token}
-        </Text>
-      );
-    } else if (/^[{}\[\],:]$/.test(token)) {
-      spans.push(
-        <Text key={`p-${idx}`} style={{ color: palette.punct }}>
-          {token}
-        </Text>
-      );
-    } else {
-      spans.push(
-        <Text key={`n-${idx}`} style={{ color: palette.number }}>
-          {token}
-        </Text>
-      );
-    }
-
-    lastIndex = idx + token.length;
-  }
-
-  if (lastIndex < text.length) {
-    spans.push(text.slice(lastIndex));
-  }
-
-  return <Text>{spans}</Text>;
 }
 
 export function useJsonEditor({
@@ -202,7 +120,7 @@ export function useJsonEditor({
   const applyJson = () => {
     try {
       const listParsed = parseDiscohookJson(jsonText);
-      const first = listParsed[0];
+      const first = readMessages(listParsed).messages[0] || listParsed[0];
       const converted = fromMessage(first);
       if (editing) {
         const wasV2 = editing.parsedType === 'Components';
@@ -291,6 +209,27 @@ export function useJsonEditor({
     );
   };
 
+  // Offers a one-tap fix for small mistakes in typed or pasted JSON
+  const canFixJson = useMemo(() => {
+    if (parsedJson.valid || !jsonText.trim()) return false;
+    try {
+      parseJsonLenient(jsonText);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [jsonText, parsedJson.valid]);
+
+  const handleJsonFix = () => {
+    try {
+      const { value, fixes } = parseJsonLenient(jsonText);
+      handleJsonChange(JSON.stringify(value, null, 2));
+      showToast('JSON fixed', `${fixes.join(', ')}.`, 'success');
+    } catch (e) {
+      showToast('Could not fix', e.message, 'error');
+    }
+  };
+
   const handleJsonCancel = () => {
     Keyboard.dismiss();
     setJsonText(jsonBaseline);
@@ -332,9 +271,9 @@ export function useJsonEditor({
         showToast('Empty file', 'The selected JSON file is empty.', 'error');
         return;
       }
-      const parsed = JSON.parse(raw);
-      const formatted = JSON.stringify(parsed, null, 2);
-      handleJsonChange(formatted);
+      const { value, fixes } = parseJsonLenient(raw);
+      handleJsonChange(JSON.stringify(value, null, 2));
+      if (fixes.length) showToast('JSON fixed', `${fixes.join(', ')}.`, 'success');
     } catch (e) {
       if (e instanceof SyntaxError) {
         showToast('Invalid JSON', 'The selected file does not contain valid JSON.', 'error');
@@ -364,6 +303,8 @@ export function useJsonEditor({
     handleJsonCancel,
     handleJsonExport,
     handleJsonImportFile,
+    canFixJson,
+    handleJsonFix,
   };
 }
 
@@ -380,10 +321,11 @@ export function JsonEditorPane({
   onCancel,
   onExport,
   onImport,
+  canFix = false,
+  onFix,
 }) {
-  const { colors, styles, isDark } = useTheme();
+  const { colors, styles } = useTheme();
   const hasText = Boolean((jsonText || '').trim());
-  const highlighted = useMemo(() => highlightJson(jsonText, isDark), [jsonText, isDark]);
 
   return (
     <View>
@@ -417,6 +359,7 @@ export function JsonEditorPane({
               {jsonValid ? 'Valid' : 'Syntax error'}
             </Text>
           </View>
+          {canFix ? <Button compact quiet title="Fix" onPress={onFix} /> : null}
           {jsonValid && jsonModeTag ? (
             <View
               style={{
@@ -467,6 +410,7 @@ export function JsonEditorPane({
       </View>
 
       <TextInput
+        value={jsonText}
         onChangeText={onChange}
         multiline
         autoCapitalize="none"
@@ -485,9 +429,7 @@ export function JsonEditorPane({
           minHeight: 300,
           marginBottom: 14,
         }}
-      >
-        {highlighted}
-      </TextInput>
+      />
 
       <View style={{ flexDirection: 'row', gap: 10, marginBottom: 16 }}>
         <View style={{ flex: 1 }}>

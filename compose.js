@@ -361,6 +361,8 @@ export function Compose({ navigation, route }) {
                 onCancel={jsonEditor.handleJsonCancel}
                 onExport={jsonEditor.handleJsonExport}
                 onImport={jsonEditor.handleJsonImportFile}
+                canFix={jsonEditor.canFixJson}
+                onFix={jsonEditor.handleJsonFix}
               />
             ) : null}
 
