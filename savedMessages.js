@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { LinkStatus } from './linkCheck';
 import { BAD_LINK } from './errors';
-import { View, Text, TextInput, Pressable, Keyboard } from 'react-native';
+import { View, Text, TextInput, Pressable, Keyboard, ScrollView } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -47,6 +47,8 @@ export function SavedMessagesWindow({
   const [linkChecking, setLinkChecking] = useState(false);
   const [linkTitleDraft, setLinkTitleDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [importLog, setImportLog] = useState(null);
+  const [importing, setImporting] = useState(false);
 
   const parsedLink = parseMessageRef(linkDraft);
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
@@ -85,6 +87,13 @@ export function SavedMessagesWindow({
 
   const handleImport = async () => {
     if (!onImport) return;
+    const started = Date.now();
+    const log = async (text) => {
+      const stamp = `${((Date.now() - started) / 1000).toFixed(1)}s`;
+      setImportLog((prev) => [...(prev || []), `[${stamp}] ${text}`]);
+      // Give the screen a moment to draw before the next step
+      await new Promise((done) => setTimeout(done, 50));
+    };
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['application/json', 'text/json', 'text/plain', '*/*'],
@@ -92,18 +101,25 @@ export function SavedMessagesWindow({
       });
       if (res.canceled || !res.assets?.length) return;
       const asset = res.assets[0];
+      setImporting(true);
+      setImportLog([]);
+      await log(`Selected ${asset.name || 'file'} (${Math.round((asset.size || 0) / 1024)} KB)`);
       const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
       if (typeof asset.size === 'number' && asset.size > MAX_IMPORT_BYTES) {
+        await log('Stopped: file is over 5 MB.');
         showToast('File too large', 'Select a JSON file under 5 MB.', 'error');
         return;
       }
+      await log('Reading file...');
       const raw = await FileSystem.readAsStringAsync(asset.uri, {
         encoding: FileSystem.EncodingType.UTF8,
       });
       if (!raw || !raw.trim()) {
+        await log('Stopped: file is empty.');
         showToast('Empty file', 'The selected backup file is empty.', 'error');
         return;
       }
+      await log('Parsing JSON...');
       const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed)
         ? parsed
@@ -111,6 +127,7 @@ export function SavedMessagesWindow({
         ? parsed.items
         : null;
       if (!list || !list.length) {
+        await log('Stopped: no saved messages found.');
         showToast('Invalid backup', 'No saved messages found in this file.', 'error');
         return;
       }
@@ -118,16 +135,25 @@ export function SavedMessagesWindow({
         (x) => x && typeof x === 'object' && (typeof x.f === 'object' || typeof x.type === 'string')
       );
       if (!valid.length) {
+        await log('Stopped: no valid messages found.');
         showToast('Invalid backup', 'No valid saved message templates found in this file.', 'error');
         return;
       }
-      await onImport(valid);
+      for (const [i, item] of valid.entries()) {
+        await log(`${i + 1}/${valid.length}: ${item.title || 'Imported Message'} (${item.f?.embeds?.length || 0} embeds)`);
+      }
+      await log('Saving to device...');
+      const saved = await onImport(valid);
+      await log(saved === false ? 'Failed: could not save.' : 'Done.');
     } catch (e) {
+      await log(`Failed: ${e?.message || 'unknown error'}`);
       if (e instanceof SyntaxError) {
         showToast('Invalid JSON', 'The selected file does not contain valid JSON.', 'error');
       } else {
         showToast('Could not import', e?.message || 'Could not read the selected backup file.', 'error');
       }
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -462,6 +488,35 @@ export function SavedMessagesWindow({
               />
             </View>
           </View>
+        </View>
+      </CenterModal>
+
+      {/* Import log */}
+      <CenterModal
+        visible={!!importLog}
+        onClose={() => !importing && setImportLog(null)}
+        padding={18}
+      >
+        <View
+          style={{
+            backgroundColor: colors.card,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: colors.border,
+            padding: 16,
+          }}
+        >
+          <Text style={[styles.title, { marginBottom: 12 }]}>
+            {importing ? 'Importing...' : 'Import log'}
+          </Text>
+          <ScrollView style={{ maxHeight: 320, marginBottom: 12 }}>
+            {(importLog || []).map((line, i) => (
+              <Text key={i} selectable style={{ color: colors.text, fontSize: 12, marginBottom: 4 }}>
+                {line}
+              </Text>
+            ))}
+          </ScrollView>
+          <Button compact title="Close" disabled={importing} onPress={() => setImportLog(null)} />
         </View>
       </CenterModal>
     </View>

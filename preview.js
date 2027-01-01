@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, Image, Pressable, Linking } from 'react-native';
+import { View, Text, Image, Pressable, Linking, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme, RADIUS, FONT, showToast } from './ui';
 import { formatDiscordTimestamp } from './mentions';
@@ -18,6 +18,33 @@ const link = { color: '#00A8FC' };
 
 const TOKEN =
   /(`[^`]+`|\|\|.+?\|\||\*\*\*.+?\*\*\*|\*\*.+?\*\*|__.+?__|~~.+?~~|\*[^*]+\*|\b_[^_]+_\b|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|<a?:\w+:\d+>|<[@#][!&]?\d+>|<t:-?\d+(?::[tTdDfFR])?>|@everyone|@here|https?:\/\/\S+)/;
+
+// Links the user chose to load, kept until the app closes
+const loadedLinks = new Set();
+
+// Remote images are not fetched until tapped. Local files show right away.
+function LinkImage({ source, style, resizeMode }) {
+  const uri = String(source?.uri || '');
+  const [, redraw] = useState(0);
+  if (!/^https?:/i.test(uri) || loadedLinks.has(uri)) {
+    return <Image source={source} style={style} resizeMode={resizeMode} resizeMethod="resize" />;
+  }
+  const flat = StyleSheet.flatten(style) || {};
+  const small = typeof flat.width === 'number' && flat.width < 60;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Load image"
+      onPress={() => {
+        loadedLinks.add(uri);
+        redraw((n) => n + 1);
+      }}
+      style={[style, { backgroundColor: '#1E1F22', alignItems: 'center', justifyContent: 'center' }]}
+    >
+      <Text style={{ color: '#B5BAC1', fontSize: small ? 12 : 14 }}>{small ? '↓' : 'Load image'}</Text>
+    </Pressable>
+  );
+}
 
 function openPreviewUrl(url) {
   const clean = String(url || '').trim();
@@ -198,7 +225,7 @@ function StandaloneAttachments({ files = [] }) {
               String(imageFiles[0].name || '').startsWith('SPOILER_')
             }
           >
-            <Image
+            <LinkImage
               source={{ uri: imageFiles[0].uri }}
               resizeMode="cover"
               style={{ width: '100%', height: 190 }}
@@ -225,7 +252,7 @@ function StandaloneAttachments({ files = [] }) {
                 }}
               >
                 <SpoilerMediaOverlay isSpoiler={isSpoiler}>
-                  <Image
+                  <LinkImage
                     source={{ uri: file.uri }}
                     resizeMode="cover"
                     style={{ width: '100%', height: 130 }}
@@ -458,7 +485,7 @@ function inline(line, ch, roles, members) {
     }
     if ((m = p.match(/^<(a?):\w+:(\d+)>$/))) {
       return (
-        <Image
+        <LinkImage
           key={i}
           source={{
             uri: `https://cdn.discordapp.com/emojis/${m[2]}.${m[1] ? 'gif' : 'png'}`,
@@ -584,7 +611,7 @@ const Btn = ({ b }) => {
     <Text style={[white, { backgroundColor: '#4E5058', borderRadius: 8, padding: 10 }]}>
       {b.emoji && !b.emoji.id ? b.emoji.name + ' ' : ''}
       {b.emoji?.id ? (
-        <Image
+        <LinkImage
           source={{
             uri: `https://cdn.discordapp.com/emojis/${b.emoji.id}.${
               b.emoji.animated ? 'gif' : 'png'
@@ -735,7 +762,7 @@ function SenderHeader({ sender }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
       {validAvatar ? (
-        <Image source={{ uri: avatarUrl }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+        <LinkImage source={{ uri: avatarUrl }} style={{ width: 36, height: 36, borderRadius: 18 }} />
       ) : (
         <View
           style={{
@@ -859,7 +886,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
       );
     }
     return (
-      <Image
+      <LinkImage
         source={{ uri: resolved }}
         resizeMode="cover"
         style={[{ width: '100%', height: 180, borderRadius: 8 }, style]}

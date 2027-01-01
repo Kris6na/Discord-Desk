@@ -245,7 +245,9 @@ export function useMessageLists(cfgRef) {
           ? ` Kept 50 newest (${trimmed} oldest dropped).`
           : '';
       showToast('Backup imported', `${baseMsg}${capNote}`, 'success');
+      return true;
     }
+    return false;
   };
 
   const loadSentItem = async (item, navigation, { reuse = false } = {}) => {
