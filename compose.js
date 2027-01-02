@@ -1,6 +1,6 @@
 import { ImportLogModal } from './importLog';
 import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
-import { Text, View, Keyboard, useWindowDimensions } from 'react-native';
+import { Text, View, Pressable } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Button,
@@ -12,6 +12,7 @@ import {
   FocusScrollView,
   ScreenHeader,
   useTheme,
+  useKeyboardHeight,
   easeLayout,
   RADIUS,
   FONT,
@@ -19,6 +20,11 @@ import {
   CharCountdown,
   BTN_MEDIUM,
   showAlert,
+  ActiveFieldProvider,
+  useActiveField,
+  useIsFieldActive,
+  useReadableSuggestPreview,
+  dismissFocusedInput,
 } from './ui';
 import {
   SuggestionsProvider,
@@ -36,15 +42,25 @@ import { ComposeFromCard, ComposeToCard } from './composeDestinationCards';
 
 export { ComposeProvider };
 
-// Skips redrawing the embeds unless their content changes
-const StableEmbeds = memo(Embeds);
+const MAIN_FIELD_ID = '__compose_main_message__';
+const EMPTY_ARR = [];
 
-function ComposeScrollArea({ children, onNearEnd }) {
+// Skips redrawing the embeds/blocks unless their content changes
+const StableEmbeds = memo(Embeds);
+const StableBlocks = memo(Blocks);
+
+function TabScrollArea({ children, onNearEnd }) {
   return (
     <FocusScrollView
-      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-        if (contentOffset.y + layoutMeasurement.height > contentSize.height - 600) onNearEnd?.();
-      }}
+      onScroll={
+        onNearEnd
+          ? ({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+              if (contentOffset.y + layoutMeasurement.height > contentSize.height - 600) {
+                onNearEnd();
+              }
+            }
+          : undefined
+      }
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 16 }}
     >
@@ -53,11 +69,10 @@ function ComposeScrollArea({ children, onNearEnd }) {
   );
 }
 
-
 function ComposeBottomBar() {
   const { colors, styles } = useTheme();
+  const { keyboardVisible } = useKeyboardHeight();
   const {
-    keyboardVisible,
     firstError,
     openSaveModal,
     canSave,
@@ -105,8 +120,390 @@ function ComposeBottomBar() {
   );
 }
 
-export function Compose({ navigation, route }) {
+function MainMessageInput({
+  value,
+  onChangeText,
+  inputRef,
+  selectionRef,
+}) {
+  const { colors } = useTheme();
+  const activeField = useActiveField();
+  const isEditing = useIsFieldActive(MAIN_FIELD_ID, true);
+  const preview = useReadableSuggestPreview(value, !isEditing);
+
+  useEffect(() => {
+    if (!isEditing) return undefined;
+    const raf = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isEditing, inputRef]);
+
+  if (!isEditing) {
+    const hasValue = Boolean(value);
+    return (
+      <Pressable
+        onPress={() => activeField?.activate(MAIN_FIELD_ID)}
+        style={{
+          paddingHorizontal: 14,
+          paddingTop: 4,
+          paddingBottom: 12,
+          minHeight: 112,
+        }}
+      >
+        <Text
+          style={{
+            fontFamily: FONT.regular,
+            fontSize: SIZE.body,
+            color: hasValue ? colors.text : colors.muted,
+          }}
+        >
+          {hasValue ? preview : 'Write a message...'}
+        </Text>
+      </Pressable>
+    );
+  }
+
+  return (
+    <SuggestTextInput
+      inputRef={inputRef}
+      autoFocus
+      allowTime
+      value={value}
+      onChangeText={onChangeText}
+      onBlur={() => activeField?.deactivate(MAIN_FIELD_ID)}
+      onSelectionChange={(e) => {
+        const sel = e?.nativeEvent?.selection;
+        if (sel) selectionRef.current = sel;
+      }}
+      multiline
+      textAlignVertical="top"
+      placeholder="Write a message..."
+      placeholderTextColor={colors.muted}
+      style={{
+        fontFamily: FONT.regular,
+        fontSize: SIZE.body,
+        color: colors.text,
+        paddingHorizontal: 14,
+        paddingTop: 4,
+        paddingBottom: 12,
+        minHeight: 112,
+      }}
+    />
+  );
+}
+
+const EDITOR_DATA_KEYS = [
+  'type',
+  'isWebhookSender',
+  'senderDisplayName',
+  'senderAvatar',
+  'senderBadge',
+  'mainText',
+  'counter',
+  'maxLimit',
+  'files',
+  'effectiveFiles',
+  'uploadTier',
+  'onDiscord',
+  'attachmentsOpen',
+  'embedLocked',
+  'componentsLocked',
+  'isEditingV2',
+  'embeds',
+  'blocks',
+  'emojis',
+  'splitting',
+  'splitOpts',
+];
+
+function areEditorPropsEqual(prev, next) {
+  if (!next.active) return true;
+  for (let i = 0; i < EDITOR_DATA_KEYS.length; i += 1) {
+    const k = EDITOR_DATA_KEYS[i];
+    if (prev[k] !== next[k]) return false;
+  }
+  return true;
+}
+
+const EditorTabContent = memo(function EditorTabContent({
+  type,
+  isWebhookSender,
+  senderDisplayName,
+  senderAvatar,
+  senderBadge,
+  mainText,
+  setMainText,
+  counter,
+  maxLimit,
+  msgInputRef,
+  selectionRef,
+  applyFormatWrap,
+  applyLinePrefix,
+  insertSuggestionTrigger,
+  files,
+  effectiveFiles,
+  uploadTier,
+  onDiscord,
+  attachmentsOpen,
+  onToggleAttachments,
+  pickPhotos,
+  pickFiles,
+  pasteFromClipboard,
+  toggleFileSpoiler,
+  removeFile,
+  removeAttachment,
+  embedLocked,
+  componentsLocked,
+  isEditingV2,
+  selectComposeType,
+  embeds,
+  changeEmbeds,
+  blocks,
+  changeBlocks,
+  emojis,
+  splitting,
+  splitOpts,
+}) {
   const { colors, styles } = useTheme();
+  const activeField = useActiveField();
+  const mainEditing = useIsFieldActive(MAIN_FIELD_ID, true);
+
+  return (
+    <View>
+      {/* 1. From: Sender Card */}
+      <ComposeFromCard
+        isWebhookSender={isWebhookSender}
+        senderDisplayName={senderDisplayName}
+        senderAvatar={senderAvatar}
+        senderBadge={senderBadge}
+      />
+
+      {/* 2. To: Destination Card */}
+      <ComposeToCard />
+
+      {/* 3. Message Card + Docked Toolbar */}
+      {type !== 'Components' ? (
+        <View style={{ marginBottom: 12 }}>
+          <View
+            style={{
+              backgroundColor: colors.card,
+              borderRadius: RADIUS.card,
+              borderWidth: 1,
+              borderColor: mainEditing ? colors.accentBorder : colors.border,
+              overflow: 'hidden',
+            }}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                paddingHorizontal: 14,
+                paddingTop: 12,
+                paddingBottom: 4,
+              }}
+            >
+              <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                {type === 'Embed' ? 'Message Content' : 'Message'}
+              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                {counter && mainText.length <= maxLimit ? (
+                  <Text style={[styles.smallMedium, { color: colors.muted }]}>
+                    Part {counter.part} · {counter.left} characters left
+                  </Text>
+                ) : (
+                  <CharCountdown
+                    always
+                    style={{ fontFamily: FONT.medium }}
+                    length={mainText.length}
+                    // With split on, count down to this part until the overall limit is passed
+                    limit={mainText.length <= maxLimit ? Math.min(maxLimit, 2000) : maxLimit}
+                  />
+                )}
+              </View>
+            </View>
+
+            <MainMessageInput
+              value={mainText}
+              onChangeText={setMainText}
+              inputRef={msgInputRef}
+              selectionRef={selectionRef}
+            />
+
+            <ComposeToolbar
+              mainText={mainText}
+              setMainText={setMainText}
+              applyFormatWrap={applyFormatWrap}
+              applyLinePrefix={applyLinePrefix}
+              insertSuggestionTrigger={insertSuggestionTrigger}
+            />
+          </View>
+        </View>
+      ) : null}
+
+      {/* 4A. Collapsible Attachments Card */}
+      <AttachmentsCard
+        files={files}
+        effectiveFiles={effectiveFiles}
+        uploadTier={uploadTier}
+        onDiscord={onDiscord}
+        open={attachmentsOpen}
+        onToggleOpen={onToggleAttachments}
+        onPickPhotos={pickPhotos}
+        onPickFiles={pickFiles}
+        onPasteImage={pasteFromClipboard}
+        onToggleSpoiler={toggleFileSpoiler}
+        onRemoveFile={removeFile}
+        onRemoveDiscordAttachment={removeAttachment}
+      />
+
+      {/* 4B. Embed & Components Mode Pills */}
+      <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
+        <PressScale
+          containerStyle={{ flex: 1 }}
+          disabled={embedLocked}
+          onPress={() => {
+            dismissFocusedInput(activeField);
+            selectComposeType(type === 'Embed' ? 'Plain' : 'Embed');
+          }}
+          style={[
+            styles.tile,
+            {
+              height: BTN_MEDIUM,
+              paddingHorizontal: 14,
+              justifyContent: 'center',
+              gap: 6,
+            },
+            type === 'Embed' && styles.tileActive,
+            embedLocked && styles.tileDisabled,
+          ]}
+        >
+          <Feather
+            name={type === 'Embed' ? 'check' : 'plus'}
+            size={15}
+            color={type === 'Embed' ? colors.accent : colors.muted}
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.medium,
+              { color: type === 'Embed' ? colors.accent : colors.text },
+            ]}
+          >
+            Embed
+          </Text>
+        </PressScale>
+
+        <PressScale
+          containerStyle={{ flex: 1 }}
+          disabled={componentsLocked}
+          onPress={() => {
+            dismissFocusedInput(activeField);
+            selectComposeType(type === 'Components' ? 'Plain' : 'Components');
+          }}
+          style={[
+            styles.tile,
+            {
+              height: BTN_MEDIUM,
+              paddingHorizontal: 14,
+              justifyContent: 'center',
+              gap: 6,
+            },
+            type === 'Components' && styles.tileActive,
+            componentsLocked && styles.tileDisabled,
+          ]}
+        >
+          <Feather
+            name={type === 'Components' ? 'check' : 'plus'}
+            size={15}
+            color={type === 'Components' ? colors.accent : colors.muted}
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.medium,
+              { color: type === 'Components' ? colors.accent : colors.text },
+            ]}
+          >
+            Components
+          </Text>
+        </PressScale>
+      </View>
+
+      {/* 5B. Inline Embeds Editor */}
+      {type === 'Embed' ? (
+        <View style={{ marginBottom: 12 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 8,
+            }}
+          >
+            <Text style={styles.medium}>Embeds</Text>
+            <Pill
+              icon="x"
+              label="Remove"
+              tone="danger"
+              onPress={() => {
+                dismissFocusedInput(activeField);
+                selectComposeType('Plain');
+              }}
+            />
+          </View>
+          <StableEmbeds
+            embeds={embeds}
+            onChange={changeEmbeds}
+            files={effectiveFiles}
+            autoSplit={splitting}
+            splitOpts={splitOpts}
+          />
+        </View>
+      ) : null}
+
+      {/* 5C. Inline Components V2 Editor */}
+      {type === 'Components' ? (
+        <View style={{ marginBottom: 12 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 8,
+            }}
+          >
+            <Text style={styles.medium}>Components V2</Text>
+            {!componentsLocked && !isEditingV2 ? (
+              <Pill
+                icon="x"
+                label="Remove"
+                tone="danger"
+                onPress={() => {
+                  dismissFocusedInput(activeField);
+                  selectComposeType('Plain');
+                }}
+              />
+            ) : null}
+          </View>
+          <StableBlocks
+            blocks={blocks}
+            onChange={changeBlocks}
+            files={effectiveFiles}
+            emojis={emojis}
+            autoSplit={splitting}
+            splitOpts={splitOpts}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}, areEditorPropsEqual);
+
+function ComposeInner({ navigation, route }) {
+  const { styles } = useTheme();
+  const activeField = useActiveField();
   const {
     type,
     mode,
@@ -183,18 +580,19 @@ export function Compose({ navigation, route }) {
     if (lastLoadKeyRef.current !== loadKey) {
       lastLoadKeyRef.current = loadKey;
       allowLeaveRef.current = false;
+      activeField?.dismiss();
       resetSession(route?.params?.initialLoad || null);
       if (!route?.params?.initialLoad) restoreDraft();
     }
-  }, [loadKey, route?.params?.initialLoad, resetSession, restoreDraft]);
+  }, [loadKey, route?.params?.initialLoad, resetSession, restoreDraft, activeField]);
 
   useEffect(() => {
     if (!navigation) return;
     const unsubBlur = navigation.addListener('blur', () => {
-      Keyboard.dismiss();
+      dismissFocusedInput(activeField);
     });
     const unsubRemove = navigation.addListener('beforeRemove', (e) => {
-      Keyboard.dismiss();
+      dismissFocusedInput(activeField);
       if (!isDirty || allowLeaveRef.current) return;
       e.preventDefault();
       showAlert(
@@ -227,60 +625,90 @@ export function Compose({ navigation, route }) {
       unsubBlur();
       unsubRemove();
     };
-  }, [navigation, isDirty, openSaveModal, clearDraft]);
+  }, [navigation, isDirty, openSaveModal, clearDraft, activeField]);
 
-  const setMainText = (val) => {
-    setF((old) => (type === 'Embed' ? { ...old, above: val } : { ...old, body: val }));
-  };
+  const setMainText = useCallback(
+    (val) => {
+      setF((old) => (type === 'Embed' ? { ...old, above: val } : { ...old, body: val }));
+    },
+    [setF, type]
+  );
 
-  const applyFormatWrap = (prefix, suffix, placeholder) => {
-    const { shown, map } = toReadable(mainText, suggestIndex);
-    const len = shown.length;
-    const selStart = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
-    const selEnd = Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart));
-    const selected = shown.slice(selStart, selEnd);
-    const innerText = selected || placeholder;
-    const wrapped = `${prefix}${innerText}${suffix}`;
-    const nextShown = `${shown.slice(0, selStart)}${wrapped}${shown.slice(selEnd)}`;
-    selectionRef.current = {
-      start: selStart + prefix.length,
-      end: selStart + prefix.length + innerText.length,
-    };
-    setMainText(toRaw(nextShown, map));
+  const focusMainInput = useCallback(() => {
+    activeField?.activate(MAIN_FIELD_ID);
     msgInputRef.current?.focus();
-  };
+  }, [activeField]);
 
-  const applyLinePrefix = (prefix, placeholder) => {
-    const { shown, map } = toReadable(mainText, suggestIndex);
-    const len = shown.length;
-    const selStart = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
-    const selEnd = Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart));
-    const selected = shown.slice(selStart, selEnd);
-    const innerText = selected || placeholder;
-    const needsNewline = selStart > 0 && shown[selStart - 1] !== '\n';
-    const lead = `${needsNewline ? '\n' : ''}${prefix}`;
-    const inserted = `${lead}${innerText}`;
-    const nextShown = `${shown.slice(0, selStart)}${inserted}${shown.slice(selEnd)}`;
-    selectionRef.current = {
-      start: selStart + lead.length,
-      end: selStart + lead.length + innerText.length,
-    };
-    setMainText(toRaw(nextShown, map));
-    msgInputRef.current?.focus();
-  };
+  const applyFormatWrap = useCallback(
+    (prefix, suffix, placeholder) => {
+      const { shown, map } = toReadable(mainText, suggestIndex);
+      const len = shown.length;
+      const isCurrentlyActive = activeField?.getActiveId() === MAIN_FIELD_ID;
+      const selStart = isCurrentlyActive
+        ? Math.max(0, Math.min(len, selectionRef.current.start ?? len))
+        : len;
+      const selEnd = isCurrentlyActive
+        ? Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart))
+        : len;
+      const selected = shown.slice(selStart, selEnd);
+      const innerText = selected || placeholder;
+      const wrapped = `${prefix}${innerText}${suffix}`;
+      const nextShown = `${shown.slice(0, selStart)}${wrapped}${shown.slice(selEnd)}`;
+      selectionRef.current = {
+        start: selStart + prefix.length,
+        end: selStart + prefix.length + innerText.length,
+      };
+      setMainText(toRaw(nextShown, map));
+      focusMainInput();
+    },
+    [mainText, suggestIndex, activeField, setMainText, focusMainInput]
+  );
 
-  const insertSuggestionTrigger = (trig) => {
-    const { shown, map } = toReadable(mainText, suggestIndex);
-    const len = shown.length;
-    const pos = Math.max(0, Math.min(len, selectionRef.current.start ?? len));
-    const needsSpace = pos > 0 && !/[\s(\[>]/.test(shown[pos - 1]);
-    const inserted = `${needsSpace ? ' ' : ''}${trig}`;
-    const nextShown = `${shown.slice(0, pos)}${inserted}${shown.slice(pos)}`;
-    const nextPos = pos + inserted.length;
-    selectionRef.current = { start: nextPos, end: nextPos };
-    setMainText(toRaw(nextShown, map));
-    msgInputRef.current?.focus();
-  };
+  const applyLinePrefix = useCallback(
+    (prefix, placeholder) => {
+      const { shown, map } = toReadable(mainText, suggestIndex);
+      const len = shown.length;
+      const isCurrentlyActive = activeField?.getActiveId() === MAIN_FIELD_ID;
+      const selStart = isCurrentlyActive
+        ? Math.max(0, Math.min(len, selectionRef.current.start ?? len))
+        : len;
+      const selEnd = isCurrentlyActive
+        ? Math.max(selStart, Math.min(len, selectionRef.current.end ?? selStart))
+        : len;
+      const selected = shown.slice(selStart, selEnd);
+      const innerText = selected || placeholder;
+      const needsNewline = selStart > 0 && shown[selStart - 1] !== '\n';
+      const lead = `${needsNewline ? '\n' : ''}${prefix}`;
+      const inserted = `${lead}${innerText}`;
+      const nextShown = `${shown.slice(0, selStart)}${inserted}${shown.slice(selEnd)}`;
+      selectionRef.current = {
+        start: selStart + lead.length,
+        end: selStart + lead.length + innerText.length,
+      };
+      setMainText(toRaw(nextShown, map));
+      focusMainInput();
+    },
+    [mainText, suggestIndex, activeField, setMainText, focusMainInput]
+  );
+
+  const insertSuggestionTrigger = useCallback(
+    (trig) => {
+      const { shown, map } = toReadable(mainText, suggestIndex);
+      const len = shown.length;
+      const isCurrentlyActive = activeField?.getActiveId() === MAIN_FIELD_ID;
+      const pos = isCurrentlyActive
+        ? Math.max(0, Math.min(len, selectionRef.current.start ?? len))
+        : len;
+      const needsSpace = pos > 0 && !/[\s(\[>]/.test(shown[pos - 1]);
+      const inserted = `${needsSpace ? ' ' : ''}${trig}`;
+      const nextShown = `${shown.slice(0, pos)}${inserted}${shown.slice(pos)}`;
+      const nextPos = pos + inserted.length;
+      selectionRef.current = { start: nextPos, end: nextPos };
+      setMainText(toRaw(nextShown, map));
+      focusMainInput();
+    },
+    [mainText, suggestIndex, activeField, setMainText, focusMainInput]
+  );
 
   const headerTitle = editing ? 'Editing message' : savedTitle || 'New Message';
 
@@ -304,29 +732,77 @@ export function Compose({ navigation, route }) {
   const embedLocked = !!editing && isEditingV2;
   const componentsLocked = !!editing && !isEditingV2;
   // Components V2 files belong to their blocks, so they aren't listed here
-  const onDiscord = type === 'Components' ? [] : editing?.attachments || [];
+  const onDiscord = useMemo(
+    () => (type === 'Components' ? [] : editing?.attachments || []),
+    [type, editing?.attachments]
+  );
 
-  const { width: windowWidth } = useWindowDimensions();
   const changeEmbeds = useCallback((embeds) => setF((old) => ({ ...old, embeds })), [setF]);
-  // Move the tab first, then draw its content
+  const changeBlocks = useCallback((blocks) => setF((old) => ({ ...old, blocks })), [setF]);
+  const toggleAttachments = useCallback(() => {
+    dismissFocusedInput(activeField);
+    setAttachmentsOpen((v) => !v);
+  }, [activeField, setAttachmentsOpen]);
+
+  const onTabChange = useCallback(
+    (tab) => {
+      dismissFocusedInput(activeField);
+      handleModeChange(tab);
+    },
+    [activeField, handleModeChange]
+  );
+
+  // Move the tab highlight first, then draw JSON/Preview on the next frame
   const [shownMode, setShownMode] = useState(mode);
-  const [previewCount, setPreviewCount] = useState(3);
-  const moreRef = useRef(0);
+  const [previewCount, setPreviewCount] = useState(2);
+  const [previewEmbedLimit, setPreviewEmbedLimit] = useState(4);
+  const [jsonSectionLimit, setJsonSectionLimit] = useState(4);
+  const morePreviewRef = useRef('');
+  const moreJsonRef = useRef(0);
+
   useEffect(() => {
-    setPreviewCount(3);
-    moreRef.current = 0;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => setShownMode(mode));
-    });
+    setPreviewCount(2);
+    setPreviewEmbedLimit(4);
+    setJsonSectionLimit(4);
+    morePreviewRef.current = '';
+    moreJsonRef.current = 0;
+    if (mode === 'Normal') {
+      setShownMode('Normal');
+      return undefined;
+    }
+    const frame = requestAnimationFrame(() => setShownMode(mode));
     return () => cancelAnimationFrame(frame);
   }, [mode]);
+
   const totalParts = parts?.length || 0;
-  const showMoreParts = () => {
-    // One step per batch, however many scroll events arrive
-    if (mode !== 'Preview' || moreRef.current === previewCount || previewCount >= totalParts) return;
-    moreRef.current = previewCount;
-    setPreviewCount(previewCount + 3);
-  };
+  const maxVisibleEmbeds = useMemo(() => {
+    const visibleSlice = (parts || []).slice(0, previewCount);
+    return visibleSlice.reduce((max, p) => Math.max(max, (p?.message?.embeds || []).length), 0);
+  }, [parts, previewCount]);
+
+  const hasMorePreview = previewEmbedLimit < maxVisibleEmbeds || previewCount < totalParts;
+
+  const showMorePreview = useCallback(() => {
+    if (mode !== 'Preview' || !hasMorePreview) return;
+    const token = `${previewCount}:${previewEmbedLimit}`;
+    if (morePreviewRef.current === token) return;
+    morePreviewRef.current = token;
+    if (previewEmbedLimit < maxVisibleEmbeds) {
+      setPreviewEmbedLimit((n) => n + 4);
+    } else if (previewCount < totalParts) {
+      setPreviewCount((n) => n + 3);
+    }
+  }, [mode, hasMorePreview, previewCount, previewEmbedLimit, maxVisibleEmbeds, totalParts]);
+
+  const showMoreJsonSections = useCallback(() => {
+    if (mode !== 'JSON') return;
+    if (moreJsonRef.current === jsonSectionLimit) return;
+    moreJsonRef.current = jsonSectionLimit;
+    setJsonSectionLimit((n) => n + 4);
+  }, [mode, jsonSectionLimit]);
+
+  const embedsList = f.embeds || EMPTY_ARR;
+  const blocksList = f.blocks || EMPTY_ARR;
 
   return (
     <SuggestionsProvider
@@ -349,7 +825,7 @@ export function Compose({ navigation, route }) {
                 icon="more-horizontal"
                 accessibilityLabel="Message actions"
                 onPress={() => {
-                  Keyboard.dismiss();
+                  dismissFocusedInput(activeField);
                   setComposeMenuOpen(true);
                 }}
               />
@@ -365,27 +841,76 @@ export function Compose({ navigation, route }) {
               { value: 'Preview', label: 'Preview' },
             ]}
             value={mode}
-            onChange={handleModeChange}
+            onChange={onTabChange}
             height={40}
             fontSize={SIZE.body}
             style={{ marginBottom: 10 }}
           />
         </View>
 
-        <ComposeScrollArea onNearEnd={showMoreParts}>
-          <View>
-            <ImportLogModal state={jsonEditor.importer} />
-            {mode !== 'Normal' && shownMode !== mode ? (
-              <Text style={styles.muted}>Loading…</Text>
-            ) : null}
+        <ImportLogModal state={jsonEditor.importer} />
 
-            {mode === 'JSON' && shownMode === mode ? (
+        {/* Dedicated Editor scroll container (0 live TextInputs while idle/hidden) */}
+        <View style={{ flex: 1, display: mode === 'Normal' ? 'flex' : 'none' }}>
+          <TabScrollArea>
+            <EditorTabContent
+              active={mode === 'Normal'}
+              type={type}
+              isWebhookSender={isWebhookSender}
+              senderDisplayName={senderDisplayName}
+              senderAvatar={senderAvatar}
+              senderBadge={senderBadge}
+              mainText={mainText}
+              setMainText={setMainText}
+              counter={counter}
+              maxLimit={maxLimit}
+              msgInputRef={msgInputRef}
+              selectionRef={selectionRef}
+              applyFormatWrap={applyFormatWrap}
+              applyLinePrefix={applyLinePrefix}
+              insertSuggestionTrigger={insertSuggestionTrigger}
+              files={files}
+              effectiveFiles={effectiveFiles}
+              uploadTier={uploadTier}
+              onDiscord={onDiscord}
+              attachmentsOpen={attachmentsOpen}
+              onToggleAttachments={toggleAttachments}
+              pickPhotos={pickPhotos}
+              pickFiles={pickFiles}
+              pasteFromClipboard={pasteFromClipboard}
+              toggleFileSpoiler={toggleFileSpoiler}
+              removeFile={removeFile}
+              removeAttachment={removeAttachment}
+              embedLocked={embedLocked}
+              componentsLocked={componentsLocked}
+              isEditingV2={isEditingV2}
+              selectComposeType={selectComposeType}
+              embeds={embedsList}
+              changeEmbeds={changeEmbeds}
+              blocks={blocksList}
+              changeBlocks={changeBlocks}
+              emojis={emojis}
+              splitting={splitting}
+              splitOpts={splitOpts}
+            />
+          </TabScrollArea>
+        </View>
+
+        {/* Dedicated JSON scroll container */}
+        {mode === 'JSON' ? (
+          <TabScrollArea onNearEnd={showMoreJsonSections}>
+            {shownMode !== 'JSON' ? (
+              <Text style={styles.muted}>Loading…</Text>
+            ) : (
               <JsonEditorPane
                 jsonText={jsonEditor.jsonText}
+                parsedObj={jsonEditor.parsedObj}
                 jsonUndoStack={jsonEditor.jsonUndoStack}
                 jsonRedoStack={jsonEditor.jsonRedoStack}
                 jsonValid={jsonEditor.jsonValid}
                 jsonModeTag={jsonEditor.jsonModeTag}
+                sectionLimit={jsonSectionLimit}
+                onShowMoreSections={showMoreJsonSections}
                 onChange={jsonEditor.handleJsonChange}
                 onUndo={jsonEditor.handleJsonUndo}
                 onRedo={jsonEditor.handleJsonRedo}
@@ -396,14 +921,22 @@ export function Compose({ navigation, route }) {
                 canFix={jsonEditor.canFixJson}
                 onFix={jsonEditor.handleJsonFix}
               />
-            ) : null}
+            )}
+          </TabScrollArea>
+        ) : null}
 
-            {mode === 'Preview' && shownMode === mode ? (
+        {/* Dedicated Preview scroll container */}
+        {mode === 'Preview' ? (
+          <TabScrollArea onNearEnd={showMorePreview}>
+            {shownMode !== 'Preview' ? (
+              <Text style={styles.muted}>Loading…</Text>
+            ) : (
               <View style={{ marginBottom: 16 }}>
                 <Preview
                   message={message}
                   parts={parts}
                   limit={previewCount}
+                  embedLimit={previewEmbedLimit}
                   channels={list}
                   roles={roles}
                   members={members}
@@ -444,256 +977,15 @@ export function Compose({ navigation, route }) {
                       : null
                   }
                 />
-                {previewCount < totalParts ? (
-                  <Button compact title="Show more" onPress={showMoreParts} />
+                {hasMorePreview ? (
+                  <View style={{ marginTop: 10 }}>
+                    <Button compact quiet title="Show more" onPress={showMorePreview} />
+                  </View>
                 ) : null}
               </View>
-            ) : null}
-
-            {/* Moved off screen, not hidden, so Android does not have to lay it out again */}
-            <View
-              collapsable={false}
-              pointerEvents={mode === 'Normal' ? 'auto' : 'none'}
-              accessibilityElementsHidden={mode !== 'Normal'}
-              importantForAccessibility={mode === 'Normal' ? 'auto' : 'no-hide-descendants'}
-              style={
-                mode === 'Normal'
-                  ? null
-                  : {
-                      position: 'absolute',
-                      left: -10000,
-                      top: 0,
-                      width: windowWidth - 36,
-                      opacity: 0,
-                    }
-              }
-            >
-              {/* 1. From: Sender Card */}
-              <ComposeFromCard
-                isWebhookSender={isWebhookSender}
-                senderDisplayName={senderDisplayName}
-                senderAvatar={senderAvatar}
-                senderBadge={senderBadge}
-              />
-
-              {/* 2. To: Destination Card (swaps with Reply Card when Reply mode is active) */}
-              <ComposeToCard />
-
-              {/* 3. Message Card + Docked Toolbar */}
-              {type !== 'Components' ? (
-                <View style={{ marginBottom: 12 }}>
-                  <View
-                    style={{
-                      backgroundColor: colors.card,
-                      borderRadius: RADIUS.card,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <View
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        paddingHorizontal: 14,
-                        paddingTop: 12,
-                        paddingBottom: 4,
-                      }}
-                    >
-                      <Text style={[styles.smallMedium, { color: colors.muted }]}>
-                        {type === 'Embed' ? 'Message Content' : 'Message'}
-                      </Text>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        {counter && mainText.length <= maxLimit ? (
-                          <Text style={[styles.smallMedium, { color: colors.muted }]}>
-                            Part {counter.part} · {counter.left} characters left
-                          </Text>
-                        ) : (
-                          <CharCountdown
-                            always
-                            style={{ fontFamily: FONT.medium }}
-                            length={mainText.length}
-                            // With split on, count down to this part until the overall limit is passed
-                            limit={mainText.length <= maxLimit ? Math.min(maxLimit, 2000) : maxLimit}
-                          />
-                        )}
-                      </View>
-                    </View>
-
-                    <SuggestTextInput
-                      inputRef={msgInputRef}
-                      allowTime
-                      value={mainText}
-                      onChangeText={setMainText}
-                      onSelectionChange={(e) => {
-                        const sel = e?.nativeEvent?.selection;
-                        if (sel) selectionRef.current = sel;
-                      }}
-                      multiline
-                      textAlignVertical="top"
-                      placeholder="Write a message..."
-                      placeholderTextColor={colors.muted}
-                      style={{
-                        fontFamily: FONT.regular,
-                        fontSize: SIZE.body,
-                        color: colors.text,
-                        paddingHorizontal: 14,
-                        paddingTop: 4,
-                        paddingBottom: 12,
-                        minHeight: 112,
-                      }}
-                    />
-
-                    <ComposeToolbar
-                      mainText={mainText}
-                      setMainText={setMainText}
-                      applyFormatWrap={applyFormatWrap}
-                      applyLinePrefix={applyLinePrefix}
-                      insertSuggestionTrigger={insertSuggestionTrigger}
-                    />
-                  </View>
-                </View>
-              ) : null}
-
-              {/* 4A. Collapsible Attachments Card */}
-              <AttachmentsCard
-                files={files}
-                effectiveFiles={effectiveFiles}
-                uploadTier={uploadTier}
-                onDiscord={onDiscord}
-                open={attachmentsOpen}
-                onToggleOpen={() => setAttachmentsOpen((v) => !v)}
-                onPickPhotos={pickPhotos}
-                onPickFiles={pickFiles}
-                onPasteImage={pasteFromClipboard}
-                onToggleSpoiler={toggleFileSpoiler}
-                onRemoveFile={removeFile}
-                onRemoveDiscordAttachment={removeAttachment}
-              />
-
-              {/* 4B. Embed & Components Mode Pills */}
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                <PressScale
-                  containerStyle={{ flex: 1 }}
-                  disabled={embedLocked}
-                  onPress={() => selectComposeType(type === 'Embed' ? 'Plain' : 'Embed')}
-                  style={[
-                    styles.tile,
-                    {
-                      height: BTN_MEDIUM,
-                      paddingHorizontal: 14,
-                      justifyContent: 'center',
-                      gap: 6,
-                    },
-                    type === 'Embed' && styles.tileActive,
-                    embedLocked && styles.tileDisabled,
-                  ]}
-                >
-                  <Feather
-                    name={type === 'Embed' ? 'check' : 'plus'}
-                    size={15}
-                    color={type === 'Embed' ? colors.accent : colors.muted}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.medium,
-                      { color: type === 'Embed' ? colors.accent : colors.text },
-                    ]}
-                  >
-                    Embed
-                  </Text>
-                </PressScale>
-
-                <PressScale
-                  containerStyle={{ flex: 1 }}
-                  disabled={componentsLocked}
-                  onPress={() =>
-                    selectComposeType(type === 'Components' ? 'Plain' : 'Components')
-                  }
-                  style={[
-                    styles.tile,
-                    {
-                      height: BTN_MEDIUM,
-                      paddingHorizontal: 14,
-                      justifyContent: 'center',
-                      gap: 6,
-                    },
-                    type === 'Components' && styles.tileActive,
-                    componentsLocked && styles.tileDisabled,
-                  ]}
-                >
-                  <Feather
-                    name={type === 'Components' ? 'check' : 'plus'}
-                    size={15}
-                    color={type === 'Components' ? colors.accent : colors.muted}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.medium,
-                      { color: type === 'Components' ? colors.accent : colors.text },
-                    ]}
-                  >
-                    Components
-                  </Text>
-                </PressScale>
-              </View>
-
-              {/* 5B. Inline Embeds Editor */}
-              {type === 'Embed' ? (
-                <View style={{ marginBottom: 12 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: 8,
-                    }}
-                  >
-                    <Text style={styles.medium}>Embeds</Text>
-                    <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
-                  </View>
-                  <StableEmbeds
-                    embeds={f.embeds || []}
-                    onChange={changeEmbeds}
-                    files={effectiveFiles}
-                    autoSplit={splitting}
-                    splitOpts={splitOpts}
-                  />
-                </View>
-              ) : null}
-
-              {/* 5C. Inline Components V2 Editor */}
-              {type === 'Components' ? (
-                <View style={{ marginBottom: 12 }}>
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      marginBottom: 8,
-                    }}
-                  >
-                    <Text style={styles.medium}>Components V2</Text>
-                    {!componentsLocked && !isEditingV2 ? (
-                      <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
-                    ) : null}
-                  </View>
-                  <Blocks
-                    blocks={f.blocks || []}
-                    onChange={(blocks) => setF((old) => ({ ...old, blocks }))}
-                    files={effectiveFiles}
-                    emojis={emojis}
-                    autoSplit={splitting}
-                    splitOpts={splitOpts}
-                  />
-                </View>
-              ) : null}
-            </View>
-          </View>
-        </ComposeScrollArea>
+            )}
+          </TabScrollArea>
+        ) : null}
 
         <ComposeBottomBar />
         <SuggestionsPopup />
@@ -782,5 +1074,13 @@ export function Compose({ navigation, route }) {
         />
       </View>
     </SuggestionsProvider>
+  );
+}
+
+export function Compose(props) {
+  return (
+    <ActiveFieldProvider>
+      <ComposeInner {...props} />
+    </ActiveFieldProvider>
   );
 }

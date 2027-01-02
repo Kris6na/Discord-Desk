@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { View, Text, TextInput, Pressable, ScrollView, Dimensions, Image } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -17,6 +17,9 @@ import {
   getCharCountdown,
   BTN_HEIGHT,
   BTN_MEDIUM,
+  useActiveField,
+  useIsFieldActive,
+  useReadableSuggestPreview,
 } from './ui';
 import { SuggestTextInput } from './suggestions';
 import { escapeButtonPart, splitButtonLine } from './buttonline';
@@ -26,13 +29,112 @@ import { validHex } from './color';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 
-export function SuggestField({ label, value, onChangeText, style, charLimit, splitOpts, showLeft, ...extra }) {
+function ActiveSuggestInput({
+  value,
+  onChangeText,
+  style,
+  tapToEdit,
+  onDeactivate,
+  onBlur,
+  ...extra
+}) {
   const { colors, styles } = useTheme();
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!tapToEdit) return undefined;
+    const raf = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [tapToEdit]);
+
+  return (
+    <SuggestTextInput
+      inputRef={inputRef}
+      autoFocus={!!tapToEdit}
+      allowTime
+      value={value}
+      onChangeText={onChangeText}
+      onBlur={(e) => {
+        onBlur?.(e);
+        if (tapToEdit) onDeactivate?.();
+      }}
+      placeholderTextColor={colors.muted}
+      style={[
+        styles.input,
+        { minHeight: BTN_HEIGHT, paddingVertical: 10 },
+        tapToEdit && { borderColor: colors.accentBorder },
+        style,
+      ]}
+      {...extra}
+    />
+  );
+}
+
+function IdleSuggestDisplay({ value, placeholder, style, multiline, editable = true, onActivate }) {
+  const { colors, styles } = useTheme();
+  const preview = useReadableSuggestPreview(value, true);
+  const hasValue = Boolean(value);
+
+  return (
+    <Pressable
+      disabled={editable === false}
+      onPress={onActivate}
+      style={[
+        styles.input,
+        { minHeight: BTN_HEIGHT, paddingVertical: 10 },
+        !multiline && { justifyContent: 'center' },
+        style,
+      ]}
+    >
+      <Text
+        numberOfLines={multiline ? undefined : 1}
+        style={{
+          fontFamily: FONT.regular,
+          fontSize: SIZE.body,
+          color: hasValue ? colors.text : colors.muted,
+        }}
+      >
+        {hasValue ? preview : placeholder || ''}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function SuggestField({
+  label,
+  value,
+  onChangeText,
+  style,
+  charLimit,
+  splitOpts,
+  showLeft,
+  tapToEdit = false,
+  ...extra
+}) {
+  const { styles } = useTheme();
+  const activeField = useActiveField();
+  const fieldIdRef = useRef(`sfld-${Math.random().toString(36).slice(2, 10)}`);
+  const isEditing = useIsFieldActive(fieldIdRef.current, tapToEdit);
+
   const effectiveLimit = charLimit ?? extra.maxLength;
   const currentLen = (value || '').length;
   const countdown = getCharCountdown(currentLen, effectiveLimit);
   // Set only on fields that auto-split: past the limit they carry on into another part
-  const counter = splitOpts ? splitCounter(value, effectiveLimit, splitOpts) : null;
+  const counter = useMemo(
+    () => (splitOpts ? splitCounter(value, effectiveLimit, splitOpts) : null),
+    [splitOpts, value, effectiveLimit]
+  );
+
+  const handleActivate = useCallback(() => {
+    activeField?.activate(fieldIdRef.current);
+  }, [activeField]);
+
+  const handleDeactivate = useCallback(() => {
+    activeField?.deactivate(fieldIdRef.current);
+  }, [activeField]);
+
   return (
     <View>
       {label || countdown || showLeft ? (
@@ -54,24 +156,36 @@ export function SuggestField({ label, value, onChangeText, style, charLimit, spl
           ) : null}
         </View>
       ) : null}
-      <SuggestTextInput
-        allowTime
-        value={value}
-        onChangeText={onChangeText}
-        placeholderTextColor={colors.muted}
-        style={[styles.input, { minHeight: BTN_HEIGHT, paddingVertical: 10 }, style]}
-        {...extra}
-      />
+      {isEditing ? (
+        <ActiveSuggestInput
+          value={value}
+          onChangeText={onChangeText}
+          style={style}
+          tapToEdit={tapToEdit}
+          onDeactivate={handleDeactivate}
+          {...extra}
+        />
+      ) : (
+        <IdleSuggestDisplay
+          value={value}
+          placeholder={extra.placeholder}
+          style={style}
+          multiline={!!extra.multiline}
+          editable={extra.editable}
+          onActivate={handleActivate}
+        />
+      )}
     </View>
   );
 }
 
-export const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
+export const input = (obj, set) => (k, label, { suggestTime, tapToEdit = true, ...extra } = {}) =>
   suggestTime ? (
     <SuggestField
       label={label}
       value={obj[k] || ''}
       onChangeText={(v) => set(k, v)}
+      tapToEdit={tapToEdit}
       {...extra}
     />
   ) : (
@@ -79,6 +193,7 @@ export const input = (obj, set) => (k, label, { suggestTime, ...extra } = {}) =>
       label={label}
       value={obj[k] || ''}
       onChangeText={(v) => set(k, v)}
+      tapToEdit={tapToEdit}
       {...extra}
     />
   );
@@ -457,42 +572,15 @@ export function LinkButtonsEditor({ label, value, onChange, emojis = [], max = 5
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ flex: 1, position: 'relative', justifyContent: 'center' }}>
-                <TextInput
+              <View style={{ flex: 1 }}>
+                <Field
+                  tapToEdit
                   value={row.label}
                   onChangeText={(v) => updateRow(row.id, { label: v })}
                   placeholder="Button Label"
-                  placeholderTextColor={colors.muted}
                   maxLength={80}
-                  style={{
-                    width: '100%',
-                    backgroundColor: colors.cardAlt,
-                    borderWidth: 1,
-                    borderColor: colors.inputBorder,
-                    borderRadius: RADIUS.field,
-                    paddingHorizontal: 12,
-                    paddingRight: getCharCountdown((row.label || '').length, 80) ? 40 : 12,
-                    paddingVertical: 0,
-                    height: BTN_HEIGHT,
-                    fontFamily: FONT.regular,
-                    fontSize: SIZE.body,
-                    color: colors.text,
-                  }}
+                  style={{ marginBottom: 0, paddingHorizontal: 12 }}
                 />
-                {getCharCountdown((row.label || '').length, 80) ? (
-                  <View
-                    pointerEvents="none"
-                    style={{
-                      position: 'absolute',
-                      right: 10,
-                      top: 0,
-                      bottom: 0,
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <CharCountdown length={(row.label || '').length} limit={80} />
-                  </View>
-                ) : null}
               </View>
 
               {(() => {
@@ -553,29 +641,24 @@ export function LinkButtonsEditor({ label, value, onChange, emojis = [], max = 5
               ) : null}
             </View>
 
-            <TextInput
-              value={row.url}
-              onChangeText={(v) => updateRow(row.id, { url: v.replace(/\|/g, '') })}
-              placeholder="Button URL (optional)"
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              style={{
-                marginTop: 8,
-                backgroundColor: colors.cardAlt,
-                borderWidth: 1,
-                borderColor: urlInvalid ? colors.dangerBorder : colors.inputBorder,
-                borderRadius: RADIUS.field,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                height: BTN_MEDIUM,
-                fontFamily: FONT.regular,
-                fontSize: SIZE.body,
-                color: colors.text,
-              }}
-            />
-
+            <View style={{ marginTop: 8 }}>
+              <Field
+                tapToEdit
+                value={row.url}
+                onChangeText={(v) => updateRow(row.id, { url: v.replace(/\|/g, '') })}
+                placeholder="Button URL (optional)"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                style={{
+                  marginBottom: 0,
+                  paddingHorizontal: 12,
+                  height: BTN_MEDIUM,
+                  paddingVertical: 0,
+                  borderColor: urlInvalid ? colors.dangerBorder : colors.inputBorder,
+                }}
+              />
+            </View>
           </View>
         );
       })}
@@ -684,28 +767,23 @@ export function GalleryEditor({ value, onChange, imageFiles = [], showSelect = t
           }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <TextInput
-              value={row.url}
-              onChangeText={(v) => updateRow(row.id, v)}
-              placeholder={`Image ${idx + 1} URL or attachment://`}
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              style={{
-                flex: 1,
-                backgroundColor: colors.cardAlt,
-                borderWidth: 1,
-                borderColor: colors.inputBorder,
-                borderRadius: RADIUS.field,
-                paddingHorizontal: 12,
-                paddingVertical: 10,
-                height: BTN_MEDIUM,
-                fontFamily: FONT.regular,
-                fontSize: SIZE.body,
-                color: colors.text,
-              }}
-            />
+            <View style={{ flex: 1 }}>
+              <Field
+                tapToEdit
+                value={row.url}
+                onChangeText={(v) => updateRow(row.id, v)}
+                placeholder={`Image ${idx + 1} URL or attachment://`}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                style={{
+                  marginBottom: 0,
+                  paddingHorizontal: 12,
+                  height: BTN_MEDIUM,
+                  paddingVertical: 0,
+                }}
+              />
+            </View>
 
             {showSelect ? (
               <Pressable
@@ -820,7 +898,16 @@ export function GalleryEditor({ value, onChange, imageFiles = [], showSelect = t
   );
 }
 
-export function ImageUrlField({ label, value, onChangeText, imageFiles = [], onPickAttachment, multiline = false, showSelect = true }) {
+export function ImageUrlField({
+  label,
+  value,
+  onChangeText,
+  imageFiles = [],
+  onPickAttachment,
+  multiline = false,
+  showSelect = true,
+  tapToEdit = true,
+}) {
   const { colors, styles } = useTheme();
   const [pickerOpen, setPickerOpen] = useState(false);
   const hasAttachments = imageFiles.length > 0;
@@ -846,10 +933,13 @@ export function ImageUrlField({ label, value, onChangeText, imageFiles = [], onP
       >
         <View style={{ flex: 1 }}>
           <Field
+            tapToEdit={tapToEdit}
             value={value || ''}
             onChangeText={onChangeText}
             multiline={multiline}
             placeholder="URL or attachment://"
+            autoCapitalize="none"
+            autoCorrect={false}
             style={[
               { marginBottom: 0 },
               multiline

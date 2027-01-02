@@ -14,18 +14,14 @@ import {
 const TOAST_EASE_OUT = Easing.out(Easing.cubic);
 const TOAST_EASE_IN_OUT = Easing.inOut(Easing.cubic);
 
-export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
+function BottomSheetBody({ visible, onClose, onExited, maxHeight, children }) {
   const { colors } = useTheme();
-  const [mounted, setMounted] = useState(visible);
-  const mountedRef = useRef(visible);
-  const backdrop = useRef(new Animated.Value(visible ? 1 : 0)).current;
-  const slide = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const backdrop = useRef(new Animated.Value(0)).current;
+  const slide = useRef(new Animated.Value(0)).current;
   const { keyboardHeight } = useKeyboardHeight();
 
   useEffect(() => {
     if (visible) {
-      mountedRef.current = true;
-      setMounted(true);
       backdrop.setValue(0);
       slide.setValue(0);
       Animated.parallel([
@@ -42,7 +38,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
           useNativeDriver: true,
         }),
       ]).start();
-    } else if (mountedRef.current) {
+    } else {
       Animated.parallel([
         Animated.timing(backdrop, {
           toValue: 0,
@@ -57,15 +53,10 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
           useNativeDriver: true,
         }),
       ]).start(({ finished }) => {
-        if (finished) {
-          mountedRef.current = false;
-          setMounted(false);
-        }
+        if (finished) onExited?.();
       });
     }
-  }, [visible, backdrop, slide]);
-
-  if (!mounted) return null;
+  }, [visible, backdrop, slide, onExited]);
 
   const translateY = slide.interpolate({
     inputRange: [0, 1],
@@ -73,7 +64,7 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
   });
 
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+    <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <View
         style={{
           flex: 1,
@@ -126,17 +117,32 @@ export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
   );
 }
 
-export function CenterModal({ visible, onClose, padding = 18, children }) {
+export function BottomSheet({ visible, onClose, maxHeight = '86%', children }) {
+  const [mounted, setMounted] = useState(!!visible);
+  if (visible && !mounted) {
+    setMounted(true);
+  }
+  const handleExited = useCallback(() => setMounted(false), []);
+  if (!visible && !mounted) return null;
+  return (
+    <BottomSheetBody
+      visible={!!visible}
+      onClose={onClose}
+      onExited={handleExited}
+      maxHeight={maxHeight}
+    >
+      {children}
+    </BottomSheetBody>
+  );
+}
+
+function CenterModalBody({ visible, onClose, onExited, padding, children }) {
   const { colors } = useTheme();
-  const [mounted, setMounted] = useState(visible);
-  const mountedRef = useRef(visible);
-  const anim = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const anim = useRef(new Animated.Value(0)).current;
   const { keyboardHeight } = useKeyboardHeight();
 
   useEffect(() => {
     if (visible) {
-      mountedRef.current = true;
-      setMounted(true);
       anim.setValue(0);
       Animated.timing(anim, {
         toValue: 1,
@@ -144,22 +150,17 @@ export function CenterModal({ visible, onClose, padding = 18, children }) {
         easing: MOTION.easeOut,
         useNativeDriver: true,
       }).start();
-    } else if (mountedRef.current) {
+    } else {
       Animated.timing(anim, {
         toValue: 0,
         duration: motionDuration(MOTION.close),
         easing: MOTION.easeIn,
         useNativeDriver: true,
       }).start(({ finished }) => {
-        if (finished) {
-          mountedRef.current = false;
-          setMounted(false);
-        }
+        if (finished) onExited?.();
       });
     }
-  }, [visible, anim]);
-
-  if (!mounted) return null;
+  }, [visible, anim, onExited]);
 
   const scale = anim.interpolate({
     inputRange: [0, 1],
@@ -167,7 +168,7 @@ export function CenterModal({ visible, onClose, padding = 18, children }) {
   });
 
   return (
-    <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose}>
+    <Modal visible transparent animationType="none" onRequestClose={onClose}>
       <View
         style={{
           flex: 1,
@@ -195,6 +196,25 @@ export function CenterModal({ visible, onClose, padding = 18, children }) {
         </Animated.View>
       </View>
     </Modal>
+  );
+}
+
+export function CenterModal({ visible, onClose, padding = 18, children }) {
+  const [mounted, setMounted] = useState(!!visible);
+  if (visible && !mounted) {
+    setMounted(true);
+  }
+  const handleExited = useCallback(() => setMounted(false), []);
+  if (!visible && !mounted) return null;
+  return (
+    <CenterModalBody
+      visible={!!visible}
+      onClose={onClose}
+      onExited={handleExited}
+      padding={padding}
+    >
+      {children}
+    </CenterModalBody>
   );
 }
 

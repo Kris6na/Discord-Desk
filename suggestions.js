@@ -29,6 +29,7 @@ import {
   CenterModal,
   FocusScrollContext,
   registerSuggestHook,
+  registerSuggestPreviewHook,
   subscribeFocusScroll,
 } from './ui';
 
@@ -46,6 +47,7 @@ import {
 } from './mentions';
 
 const SuggestionsContext = createContext(null);
+const EMPTY_MAP = new Map();
 
 function findTrigger(text, cursor, allowTime = false) {
   if (typeof text !== 'string') return null;
@@ -381,6 +383,44 @@ export function useSuggestionsVisible() {
   return !!(ctx && ctx.visible);
 }
 
+function buildHighlightedParts(shown, spans) {
+  if (!spans.length) return shown;
+  const parts = [];
+  let at = 0;
+  for (let i = 0; i < spans.length; i += 1) {
+    const x = spans[i];
+    if (shown[x.start] === ':') continue;
+    if (x.start > at) parts.push(shown.slice(at, x.start));
+    parts.push(
+      <Text key={x.start} style={{ backgroundColor: 'rgba(88,101,242,0.28)' }}>
+        {shown.slice(x.start, x.end)}
+      </Text>
+    );
+    at = x.end;
+  }
+  if (!parts.length) return shown;
+  if (at < shown.length) parts.push(shown.slice(at));
+  return parts;
+}
+
+// Lightweight memoized preview for idle tap-to-edit fields (no TextInput, fast-paths plain text)
+export function useSuggestPreview(value, enabled = true) {
+  const ctx = useContext(SuggestionsContext);
+  const index = enabled && ctx?.enabled ? ctx.index : null;
+  return useMemo(() => {
+    const str = value || '';
+    if (!str || !index) return str;
+    if (str.indexOf('<') === -1 && str.indexOf('@everyone') === -1 && str.indexOf('@here') === -1) {
+      return str;
+    }
+    const { shown, map } = toReadable(str, index);
+    const spans = mentionSpans(shown, map);
+    return buildHighlightedParts(shown, spans);
+  }, [value, index]);
+}
+
+registerSuggestPreviewHook(useSuggestPreview);
+
 function useSuggestFieldBindings({
   value,
   onChangeText,
@@ -397,9 +437,13 @@ function useSuggestFieldBindings({
   const valueRef = useRef(value || '');
   valueRef.current = value || '';
   const index = ctx?.enabled ? ctx.index : null;
-  const { shown, map } = index
-    ? toReadable(value, index)
-    : { shown: value || '', map: new Map() };
+
+  const { shown, map, spans } = useMemo(() => {
+    if (!index) return { shown: value || '', map: EMPTY_MAP, spans: [] };
+    const r = toReadable(value, index);
+    return { shown: r.shown, map: r.map, spans: mentionSpans(r.shown, r.map) };
+  }, [value, index]);
+
   const shownRef = useRef(shown);
   shownRef.current = shown;
 
@@ -441,19 +485,7 @@ function useSuggestFieldBindings({
     sync(shown, cursorRef.current);
   }, [shown]);
 
-  const parts = [];
-  let at = 0;
-  (index ? mentionSpans(shown, map) : []).forEach((x) => {
-    if (shown[x.start] === ':') return;
-    parts.push(shown.slice(at, x.start));
-    parts.push(
-      <Text key={x.start} style={{ backgroundColor: 'rgba(88,101,242,0.28)' }}>
-        {shown.slice(x.start, x.end)}
-      </Text>
-    );
-    at = x.end;
-  });
-  parts.push(shown.slice(at));
+  const parts = useMemo(() => buildHighlightedParts(shown, spans), [shown, spans]);
 
   return {
     content: <Text>{parts}</Text>,

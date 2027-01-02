@@ -16,7 +16,6 @@ import {
   Button,
   CenterModal,
   useTheme,
-  useKeyboardHeight,
   easeLayout,
   showAlert,
   showToast,
@@ -58,6 +57,19 @@ import { useSendProgress, SendProgressModal } from './sendProgress';
 
 const DRAFT_KEY = 'discord_desk_draft_v1';
 
+function useDebouncedValue(value, delayMs, immediate = false) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    if (immediate) {
+      setDebounced(value);
+      return undefined;
+    }
+    const id = setTimeout(() => setDebounced(value), delayMs);
+    return () => clearTimeout(id);
+  }, [value, delayMs, immediate]);
+  return immediate ? value : debounced;
+}
+
 function hasEmbedContent(form) {
   return (form?.embeds || []).some(
     (e) =>
@@ -96,6 +108,15 @@ function hasRealMessageContent(type, f, files, cfg) {
   return false;
 }
 
+function makeContentSnapshot(type, formObj, files, editing, mentions) {
+  return JSON.stringify({
+    type,
+    f: formObj,
+    files: files.map((x) => `${x.id}:${x.spoiler ? 1 : 0}`),
+    kept: editing?.attachments?.map((x) => x.id),
+    mentions,
+  });
+}
 
 const TAB_ORDER = { Normal: 0, JSON: 1, Preview: 2 };
 const ComposeContext = createContext(null);
@@ -110,8 +131,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const { styles } = useTheme();
   const bots = useMemo(() => getBots(cfg), [cfg]);
   const hooks = useMemo(() => getWebhooks(cfg), [cfg]);
-
-  const { keyboardVisible } = useKeyboardHeight();
 
   const [type, setType] = useState('Plain');
   const [mode, setMode] = useState('Normal');
@@ -437,17 +456,13 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     [cfg, bots, hooks]
   );
 
+  // Debounce heavy JSON.stringify while typing in Editor; flush immediately on session load or tab switch
+  const debouncedF = useDebouncedValue(f, 250, mode !== 'Normal' || baselineSnapshot === null);
+
   // Tracks real content edits only — ignores passive sender/server/channel defaults
   const contentSnapshot = useMemo(
-    () =>
-      JSON.stringify({
-        type,
-        f,
-        files: files.map((x) => `${x.id}:${x.spoiler ? 1 : 0}`),
-        kept: editing?.attachments?.map((x) => x.id),
-        mentions,
-      }),
-    [type, f, files, editing, mentions]
+    () => makeContentSnapshot(type, debouncedF, files, editing, mentions),
+    [type, debouncedF, files, editing, mentions]
   );
 
   useEffect(() => {
@@ -463,11 +478,12 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
   const isDirty = useMemo(() => {
     if (!ready || baselineSnapshot === null) return false;
+    if (f !== debouncedF && hasContent) return true;
     if (contentSnapshot === baselineSnapshot) return false;
     // On a fresh blank message, only prompt if real message content exists
     if (!loadedFromExistingRef.current && !editing && !hasContent) return false;
     return true;
-  }, [ready, baselineSnapshot, contentSnapshot, editing, hasContent]);
+  }, [ready, baselineSnapshot, f, debouncedF, contentSnapshot, editing, hasContent]);
 
   const canSave = hasContent || (editing?.attachments?.length || 0) > 0;
 
@@ -588,13 +604,20 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     return { ...f, replyTo: '', parentLink: '' };
   }, [canReply, canThread, replyOpen, threadModeOpen, f]);
 
+  // Debounce auto-splitting & validation while typing in Editor; flush immediately on Preview/JSON
+  const deferredBuildForm = useDebouncedValue(buildForm, 250, mode !== 'Normal');
+
   const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
   const parts = useMemo(
-    () => buildMessages(type, buildForm, mentionArg, effectiveFiles, splitOpts, emojis),
-    [type, buildForm, mentionArg, effectiveFiles, splitOpts, emojis]
+    () => buildMessages(type, deferredBuildForm, mentionArg, effectiveFiles, splitOpts, emojis),
+    [type, deferredBuildForm, mentionArg, effectiveFiles, splitOpts, emojis]
   );
-  const message =
-    parts[0]?.message || buildMessage(type, buildForm, mentionArg, effectiveFiles, emojis);
+  const message = useMemo(
+    () =>
+      parts[0]?.message ||
+      buildMessage(type, deferredBuildForm, mentionArg, effectiveFiles, emojis),
+    [parts, type, deferredBuildForm, mentionArg, effectiveFiles, emojis]
+  );
 
   // Built only when the JSON tab is opened, not on every keystroke
   const buildPayloadObject = () => {
@@ -806,7 +829,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           clearDraft();
           setSavedId(id);
           setSavedTitle(title);
-          setBaselineSnapshot(contentSnapshot);
+          setBaselineSnapshot(makeContentSnapshot(type, f, files, editing, mentions));
           loadedFromExistingRef.current = true;
           const shouldLeave = leaveAfterSave;
           const leaveCb = onLeaveAfterSaveRef.current;
@@ -839,8 +862,8 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     }
   };
 
-  const contentSnapshotRef = useRef(contentSnapshot);
-  contentSnapshotRef.current = contentSnapshot;
+  const liveSnapshotRef = useRef(() => '');
+  liveSnapshotRef.current = () => makeContentSnapshot(type, f, files, editing, mentions);
 
   const sendProgress = useSendProgress({
     onHistoryChange: onRefreshLists,
@@ -850,7 +873,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         resetSession(null);
       } else {
         clearDraft();
-        setBaselineSnapshot(contentSnapshotRef.current);
+        setBaselineSnapshot(liveSnapshotRef.current());
       }
     },
   });
@@ -992,11 +1015,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     setChannel(parentCheck.data.channelId);
   }, [parentAccessStatus]);
 
-  const selectedChObj = useMemo(
-    () => (channel ? list.find((x) => x.id === channel) || null : null),
-    [channel, list]
-  );
-
   const hasDestination = editing
     ? true
     : senderKind === 'webhook'
@@ -1019,7 +1037,10 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         ? 'Checking link…'
         : replyAccessError || 'Tap ✓ to confirm.'
       : '';
-  const partsErr = checkParts(parts, effectiveMaxParts, { isEdit: !!editing });
+  const partsErr = useMemo(
+    () => checkParts(parts, effectiveMaxParts, { isEdit: !!editing }),
+    [parts, effectiveMaxParts, editing]
+  );
   const tooBig = oversizedFiles([{ files: effectiveFiles }], uploadTier);
   const fileErr = tooBig.length
     ? `${tooBig[0].name} is over the ${fileLimitBytes(uploadTier) / 1048576} MB limit${
@@ -1088,8 +1109,24 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const firstError = formErrors[0] || '';
   const canSend = !sendProgress.busy && hasDestination && !firstError;
 
+  const getFreshParts = () =>
+    buildForm === deferredBuildForm
+      ? parts
+      : buildMessages(type, buildForm, mentionArg, effectiveFiles, splitOpts, emojis);
+
   const performSend = () => {
     if (!canSend) return;
+    const liveParts = getFreshParts();
+    const livePartsErr = checkParts(liveParts, effectiveMaxParts, { isEdit: !!editing });
+    const liveEmptyDraft = livePartsErr === 'Write a message or attach a file.';
+    if (
+      livePartsErr &&
+      !(keptAttachments.length && liveEmptyDraft) &&
+      !(threadOnly && liveEmptyDraft)
+    ) {
+      showToast('Check message', livePartsErr, 'error');
+      return;
+    }
 
     const activeToken =
       (editing && !editing.hook
@@ -1157,7 +1194,10 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           guildId: parentGuildId,
           channelName: parentChannelName,
           threadName: (f.threadName || '').trim(),
-          threadParts: (emptyDraft ? [] : parts).map((p) => ({ ...p, _mentions: !!mentions })),
+          threadParts: (liveEmptyDraft ? [] : liveParts).map((p) => ({
+            ...p,
+            _mentions: !!mentions,
+          })),
           botId: activeBot?.id || selectedParentSent?.botId || '',
           senderName: activeBot?.name || selectedParentSent?.senderName || 'Bot',
         },
@@ -1176,7 +1216,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
     sendProgress.start({
       editing,
-      parts: threadOnly && emptyDraft ? [] : parts,
+      parts: threadOnly && liveEmptyDraft ? [] : liveParts,
       keptAttachments,
       activeToken,
       senderKind,
@@ -1192,6 +1232,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   };
 
   const handleSendPress = () => {
+    const liveParts = getFreshParts();
     const isThreadMode = threadOnly;
     const action = editing ? 'Update' : isThreadMode ? 'Create' : 'Send';
     showAlert(
@@ -1202,8 +1243,8 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           : 'This replaces the message on Discord.'
         : isThreadMode
         ? `"${(f.threadName || '').trim()}"`
-        : parts.length > 1
-        ? `This posts ${parts.length} messages to Discord.`
+        : liveParts.length > 1
+        ? `This posts ${liveParts.length} messages to Discord.`
         : 'This posts the message to Discord.',
       [
         { text: 'Cancel', style: 'cancel' },
@@ -1438,7 +1479,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     cfg,
     bots,
     hooks,
-    keyboardVisible,
     type,
     mode,
     slideDir,
@@ -1626,7 +1666,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         onSelectThread={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
         onClose={() => setPickerModal(null)}
       />
-
 
       <CenterModal
         visible={saveModalOpen}

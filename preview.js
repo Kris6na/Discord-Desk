@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo, memo } from 'react';
 import { View, Text, Image, Pressable, Linking, StyleSheet } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme, RADIUS, FONT, showToast } from './ui';
@@ -449,12 +449,13 @@ function StandaloneAttachments({ files = [] }) {
   );
 }
 
-function inline(line, ch, roles, members) {
+function inline(line, lookups) {
+  if (!line) return '';
   return line.split(TOKEN).map((p, i) => {
     if (i % 2 === 0) return p;
     const wrap = (n, style) => (
       <Text key={i} style={style}>
-        {inline(p.slice(n, -n), ch, roles, members)}
+        {inline(p.slice(n, -n), lookups)}
       </Text>
     );
     let m;
@@ -462,7 +463,7 @@ function inline(line, ch, roles, members) {
     if (p.startsWith('||')) {
       return (
         <Spoiler key={i}>
-          {inline(p.slice(2, -2), ch, roles, members)}
+          {inline(p.slice(2, -2), lookups)}
         </Spoiler>
       );
     }
@@ -502,16 +503,16 @@ function inline(line, ch, roles, members) {
       );
     }
     if (p.startsWith('<#')) {
-      const found = ch.find((x) => x.id === p.slice(2, -1))?.name?.split(' in ')[0];
+      const found = lookups.chMap.get(p.slice(2, -1))?.name?.split(' in ')[0];
       return <Text key={i} style={pill}>{found || '#channel'}</Text>;
     }
     if (p.startsWith('<@&')) {
-      const role = roles.find((x) => x.id === p.slice(3, -1))?.name;
+      const role = lookups.roleMap.get(p.slice(3, -1))?.name;
       return <Text key={i} style={pill}>{role ? `@${role}` : '@role'}</Text>;
     }
     if (p.startsWith('<@')) {
       const uid = p.replace(/^<@!?/, '').replace(/>$/, '');
-      const mem = (members || []).find((x) => x.id === uid);
+      const mem = lookups.memberMap.get(uid);
       return <Text key={i} style={pill}>{mem ? `@${mem.name}` : '@user'}</Text>;
     }
     if (p[0] === '@') return <Text key={i} style={pill}>{p}</Text>;
@@ -523,7 +524,7 @@ function inline(line, ch, roles, members) {
   });
 }
 
-function Markdown({ text = '', ch, roles, members }) {
+function Markdown({ text = '', lookups }) {
   let quoteAll = false;
   return text.split('```').map((chunk, n, all) => {
     if (n % 2 && n < all.length - 1) {
@@ -563,13 +564,20 @@ function Markdown({ text = '', ch, roles, members }) {
       } else {
         line = line.replace(/^(\s*)[-*] /, '$1• ');
       }
+      if (quote) {
+        return (
+          <View
+            key={`${n}-${i}`}
+            style={{ borderLeftWidth: 4, borderColor: '#4E5058', paddingLeft: 8 }}
+          >
+            <Text style={style}>{inline(line, lookups)}</Text>
+          </View>
+        );
+      }
       return (
-        <View
-          key={`${n}-${i}`}
-          style={quote && { borderLeftWidth: 4, borderColor: '#4E5058', paddingLeft: 8 }}
-        >
-          <Text style={style}>{inline(line, ch, roles, members)}</Text>
-        </View>
+        <Text key={`${n}-${i}`} style={style}>
+          {inline(line, lookups)}
+        </Text>
       );
     });
   });
@@ -635,12 +643,10 @@ const Btn = ({ b }) => {
   );
 };
 
-function ReplyBanner({ messageRef, replyInfo, channels = [] }) {
+function ReplyBanner({ messageRef, replyInfo, chMap }) {
   const msgId = String(replyInfo?.messageId || messageRef?.message_id || '').trim();
   if (!replyInfo && !msgId) return null;
-  const chHit = replyInfo?.channelId
-    ? channels.find((x) => x.id === replyInfo.channelId)
-    : null;
+  const chHit = replyInfo?.channelId ? chMap.get(replyInfo.channelId) : null;
   const chLabel = chHit ? ` in ${chHit.label || chHit.name}` : '';
   const label = msgId
     ? `Replying to message #${msgId.slice(-6)}${chLabel}`
@@ -848,7 +854,16 @@ function EmbedImageCollage({ urls, Picture }) {
   );
 }
 
-function MessageCard({ message, channels, roles, members, files, partFiles, sender, replyInfo, showHeader }) {
+const MessageCard = memo(function MessageCard({
+  message,
+  lookups,
+  files,
+  partFiles,
+  sender,
+  replyInfo,
+  showHeader,
+  embedLimit = Infinity,
+}) {
   const availableFiles = [...(partFiles || []), ...(files || [])];
 
   const resolveUrl = (url) => {
@@ -940,10 +955,10 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
 
   const looseFiles = (partFiles || files || []).filter((f) => f && !usedInBody.has(f.name));
   const groupedEmbeds = groupEmbeds(message.embeds || []);
+  const shownEmbeds =
+    embedLimit < groupedEmbeds.length ? groupedEmbeds.slice(0, embedLimit) : groupedEmbeds;
 
-  const md = (text) => (
-    <Markdown text={text} ch={channels} roles={roles} members={members} />
-  );
+  const md = (text) => <Markdown text={text} lookups={lookups} />;
   const part = (p, i) => {
     const cut = cutLabel(p);
     if (!cut) return block(p, i);
@@ -1005,7 +1020,13 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
 
   return (
     <View style={{ backgroundColor: '#313338', borderRadius: RADIUS.field, padding: 12 }}>
-      {showHeader && <ReplyBanner messageRef={message.message_reference} replyInfo={replyInfo} channels={channels} />}
+      {showHeader && (
+        <ReplyBanner
+          messageRef={message.message_reference}
+          replyInfo={replyInfo}
+          chMap={lookups.chMap}
+        />
+      )}
       {showHeader && <SenderHeader sender={sender} />}
       {message.content ? <View style={{ marginBottom: 8 }}>{md(message.content)}</View> : null}
       {!message.components ? (
@@ -1015,7 +1036,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
           Not shown by Discord: {looseFiles.map((f) => f.name).join(', ')}
         </Text>
       ) : null}
-      {groupedEmbeds.map((e, n) => (
+      {shownEmbeds.map((e, n) => (
         <Box key={n} color={e.color} fallbackBar="#4E5058">
           <CutLabel text={e._cut} />
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -1073,6 +1094,11 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
           )}
         </Box>
       ))}
+      {shownEmbeds.length < groupedEmbeds.length ? (
+        <Text style={{ fontFamily: FONT.regular, fontSize: 12, color: '#949BA4', marginTop: 2 }}>
+          Showing {shownEmbeds.length} of {groupedEmbeds.length} embeds…
+        </Text>
+      ) : null}
       {message.components?.map((p, i) =>
         p.type !== 17 ? (
           part(p, i)
@@ -1092,7 +1118,7 @@ function MessageCard({ message, channels, roles, members, files, partFiles, send
       )}
     </View>
   );
-}
+});
 
 export default function Preview({
   message,
@@ -1105,8 +1131,18 @@ export default function Preview({
   replyInfo = null,
   threadInfo = null,
   limit = Infinity,
+  embedLimit = Infinity,
 }) {
   const { colors, styles } = useTheme();
+  const lookups = useMemo(
+    () => ({
+      chMap: new Map((channels || []).map((x) => [x.id, x])),
+      roleMap: new Map((roles || []).map((x) => [x.id, x])),
+      memberMap: new Map((members || []).map((x) => [x.id, x])),
+    }),
+    [channels, roles, members]
+  );
+
   const list = parts && parts.length ? parts : [{ message, files }];
   const previewLabel = threadInfo
     ? list.length > 1
@@ -1143,14 +1179,13 @@ export default function Preview({
             )}
             <MessageCard
               message={p.message}
-              channels={channels}
-              roles={roles}
-              members={members}
+              lookups={lookups}
               files={files}
               partFiles={p.files}
               sender={sender}
               replyInfo={threadInfo ? null : replyInfo}
               showHeader={idx === 0}
+              embedLimit={embedLimit}
             />
           </View>
         ))}

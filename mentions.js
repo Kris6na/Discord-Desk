@@ -260,7 +260,9 @@ const RAW = /<(?:#|@&|@!?)\d+>|<a?:\w+:\d+>|<t:-?\d+(?::[tTdDfFR])?>/g;
 // Returns the text to show plus the token -> raw map needed to convert back.
 // Two different ids with the same name: the second stays raw.
 export function toReadable(raw, index, map = new Map()) {
-  const shown = (raw || '').replace(RAW, (r) => {
+  const str = raw || '';
+  if (!str || str.indexOf('<') === -1) return { shown: str, map };
+  const shown = str.replace(RAW, (r) => {
     const token = tokenFor(r, index);
     if (!token || (map.has(token) && map.get(token) !== r)) return r;
     map.set(token, r);
@@ -280,6 +282,10 @@ export function toRaw(shown, map) {
 
 // Ranges of intact mentions/chips in the shown text (@everyone and @here always ping)
 export function mentionSpans(shown, map) {
+  if (!shown) return [];
+  if (!map.size && shown.indexOf('@everyone') === -1 && shown.indexOf('@here') === -1) {
+    return [];
+  }
   const keys = [...new Set([...map.keys(), '@everyone', '@here'])]
     .sort((a, b) => b.length - a.length)
     .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (k.endsWith(':') ? '' : '(?![A-Za-z0-9_])'));

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback, memo } from 'react';
 import { View, Text, Pressable, ScrollView, Animated, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -10,6 +10,8 @@ import {
   showToast,
   MOTION,
   motionDuration,
+  useActiveField,
+  dismissFocusedInput,
 } from './ui';
 
 const uid = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -64,12 +66,30 @@ export function HeaderIconButton({ label, onPress, disabled, active, style, chil
   );
 }
 
-function Card({ item, title, iconName, extraActions, actions, children }) {
+const CardItem = memo(function CardItem({
+  item,
+  index,
+  total,
+  max,
+  name,
+  render,
+  renderHeaderActions,
+  onUpdateById,
+  onMoveById,
+  onDuplicateById,
+  onRemoveById,
+}) {
   const { colors, styles } = useTheme();
+  const activeField = useActiveField();
   const [open, setOpen] = useState(true);
   const rot = useRef(new Animated.Value(1)).current;
+  const didMountRef = useRef(false);
 
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
+    }
     Animated.timing(rot, {
       toValue: open ? 1 : 0,
       duration: motionDuration(MOTION.fast),
@@ -84,9 +104,27 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
   });
 
   const toggle = () => {
+    dismissFocusedInput(activeField);
     easeLayout();
     setOpen((v) => !v);
   };
+
+  const put = useCallback(
+    (k, v) => onUpdateById(item.id, k, v),
+    [onUpdateById, item.id]
+  );
+
+  const hint = item.title || item.name || item.text;
+  const kindLabel = item.kind || name;
+  const iconName = KIND_ICONS[item.kind] || KIND_ICONS[name] || null;
+  const title = `${kindLabel} ${index + 1}${hint ? ' — ' + hint : ''}`;
+
+  const actions = [
+    ['arrow-up', 'Move up', () => onMoveById(item.id, -1), index === 0],
+    ['arrow-down', 'Move down', () => onMoveById(item.id, 1), index === total - 1],
+    ['copy', 'Duplicate', () => onDuplicateById(item.id), total >= max],
+    ['trash-2', 'Delete', () => onRemoveById(item.id), false],
+  ];
 
   return (
     <View
@@ -138,7 +176,7 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
         </Pressable>
 
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-          {extraActions}
+          {renderHeaderActions ? renderHeaderActions(item, put) : null}
           {actions.map(([actIcon, label, go, off]) => (
             <HeaderIconButton
               key={label}
@@ -157,10 +195,10 @@ function Card({ item, title, iconName, extraActions, actions, children }) {
         </View>
       </View>
 
-      {open ? <View style={{ marginTop: 8 }}>{children}</View> : null}
+      {open ? <View style={{ marginTop: 8 }}>{render(item, put)}</View> : null}
     </View>
   );
-}
+});
 
 export default function List({
   items,
@@ -177,33 +215,59 @@ export default function List({
   hideAdd = false,
 }) {
   const { colors, styles } = useTheme();
+  const activeField = useActiveField();
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const add = (from, skipAnim = false) => {
-    if (!skipAnim) easeLayout();
-    onChange([...items, cloneItem(from)]);
-  };
-  const duplicate = (i) => {
-    easeLayout();
-    const next = [...items];
-    next.splice(i + 1, 0, cloneItem(items[i]));
-    onChange(next);
-  };
-  const move = (i, to) => {
-    easeLayout();
-    const n = [...items];
-    [n[i], n[to]] = [n[to], n[i]];
-    onChange(n);
-  };
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const nameRef = useRef(name);
+  nameRef.current = name;
 
-  const remove = (i) => {
-    const removedItem = items[i];
-    if (!removedItem) return;
-    const label = removedItem.kind || name || 'Item';
+  const add = (from, skipAnim = false) => {
+    dismissFocusedInput(activeField);
+    if (!skipAnim) easeLayout();
+    onChangeRef.current([...(itemsRef.current || []), cloneItem(from)]);
+  };
+
+  const onUpdateById = useCallback((id, k, v) => {
+    const cur = itemsRef.current || [];
+    onChangeRef.current(cur.map((x) => (x.id === id ? { ...x, [k]: v } : x)));
+  }, []);
+
+  const onDuplicateById = useCallback((id) => {
+    dismissFocusedInput(activeField);
+    const cur = itemsRef.current || [];
+    const i = cur.findIndex((x) => x.id === id);
+    if (i < 0) return;
     easeLayout();
-    onChange(items.filter((_, n) => n !== i));
+    const next = [...cur];
+    next.splice(i + 1, 0, cloneItem(cur[i]));
+    onChangeRef.current(next);
+  }, [activeField]);
+
+  const onMoveById = useCallback((id, delta) => {
+    dismissFocusedInput(activeField);
+    const cur = itemsRef.current || [];
+    const i = cur.findIndex((x) => x.id === id);
+    const to = i + delta;
+    if (i < 0 || to < 0 || to >= cur.length) return;
+    easeLayout();
+    const n = [...cur];
+    [n[i], n[to]] = [n[to], n[i]];
+    onChangeRef.current(n);
+  }, [activeField]);
+
+  const onRemoveById = useCallback((id) => {
+    dismissFocusedInput(activeField);
+    const cur = itemsRef.current || [];
+    const i = cur.findIndex((x) => x.id === id);
+    const removedItem = cur[i];
+    if (!removedItem) return;
+    const label = removedItem.kind || nameRef.current || 'Item';
+    easeLayout();
+    onChangeRef.current(cur.filter((_, n) => n !== i));
     showToast(`${label} deleted`, '', 'info', {
       label: 'Undo',
       onPress: () => {
@@ -213,39 +277,32 @@ export default function List({
         const restored = [...current];
         const insertAt = Math.min(Math.max(0, i), restored.length);
         restored.splice(insertAt, 0, removedItem);
-        onChange(restored);
+        onChangeRef.current(restored);
       },
     });
-  };
+  }, [activeField]);
 
   const useSheet = adds.length > 1;
+  const total = items.length;
 
   return (
     <View>
-      {items.map((item, i) => {
-        const hint = item.title || item.name || item.text;
-        const kindLabel = item.kind || name;
-        const iconName = KIND_ICONS[item.kind] || KIND_ICONS[name] || null;
-        const put = (k, v) =>
-          onChange(items.map((x, n) => (n === i ? { ...x, [k]: v } : x)));
-        return (
-          <Card
-            key={item.id}
-            item={item}
-            iconName={iconName}
-            title={`${kindLabel} ${i + 1}${hint ? ' — ' + hint : ''}`}
-            extraActions={renderHeaderActions ? renderHeaderActions(item, put) : null}
-            actions={[
-              ['arrow-up', 'Move up', () => move(i, i - 1), !i],
-              ['arrow-down', 'Move down', () => move(i, i + 1), i === items.length - 1],
-              ['copy', 'Duplicate', () => duplicate(i), items.length >= max],
-              ['trash-2', 'Delete', () => remove(i), false],
-            ]}
-          >
-            {render(item, put)}
-          </Card>
-        );
-      })}
+      {items.map((item, i) => (
+        <CardItem
+          key={item.id}
+          item={item}
+          index={i}
+          total={total}
+          max={max}
+          name={name}
+          render={render}
+          renderHeaderActions={renderHeaderActions}
+          onUpdateById={onUpdateById}
+          onMoveById={onMoveById}
+          onDuplicateById={onDuplicateById}
+          onRemoveById={onRemoveById}
+        />
+      ))}
 
       {!hideAdd && items.length < max ? (
         useSheet ? (
@@ -256,7 +313,10 @@ export default function List({
               quiet
               icon={addButtonIcon}
               title={addButtonLabel || `Add ${name}`}
-              onPress={() => setSheetOpen(true)}
+              onPress={() => {
+                dismissFocusedInput(activeField);
+                setSheetOpen(true);
+              }}
             />
           </View>
         ) : adds.length === 1 ? (

@@ -7,6 +7,7 @@ import {
   createContext,
   useCallback,
   useMemo,
+  useSyncExternalStore,
 } from 'react';
 import {
   View,
@@ -17,6 +18,7 @@ import {
   ScrollView,
   Image,
   Dimensions,
+  Keyboard,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -65,10 +67,98 @@ export {
   AppDialogHost,
 } from './dialogs';
 
+// Subscription-based active-field store so only the 1 tapped field re-renders
+const ActiveFieldContext = createContext(null);
+
+function createActiveFieldStore() {
+  let activeId = null;
+  let lastActivateAt = 0;
+  const listeners = new Set();
+  const notify = () => {
+    listeners.forEach((fn) => fn());
+  };
+  return {
+    getActiveId: () => activeId,
+    getLastActivateAt: () => lastActivateAt,
+    subscribe: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    activate: (id) => {
+      lastActivateAt = Date.now();
+      if (activeId === id) return;
+      activeId = id;
+      notify();
+    },
+    deactivate: (id) => {
+      if (id !== undefined && activeId !== id) return;
+      if (activeId === null) return;
+      activeId = null;
+      notify();
+    },
+    dismiss: () => {
+      TextInput.State.currentlyFocusedInput()?.blur();
+      Keyboard.dismiss();
+      if (activeId !== null) {
+        activeId = null;
+        notify();
+      }
+    },
+  };
+}
+
+export function ActiveFieldProvider({ children }) {
+  const storeRef = useRef(null);
+  if (!storeRef.current) {
+    storeRef.current = createActiveFieldStore();
+  }
+  const store = storeRef.current;
+
+  // Exiting keyboard on Android (e.g. Back button) also exits tap-to-edit mode and removes cursor
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      if (Date.now() - store.getLastActivateAt() < 300) return;
+      TextInput.State.currentlyFocusedInput()?.blur();
+      store.deactivate();
+    });
+    return () => sub.remove();
+  }, [store]);
+
+  return (
+    <ActiveFieldContext.Provider value={store}>
+      {children}
+    </ActiveFieldContext.Provider>
+  );
+}
+
+export function useActiveField() {
+  return useContext(ActiveFieldContext);
+}
+
+const noopSubscribe = () => () => {};
+const alwaysTrue = () => true;
+
+export function useIsFieldActive(fieldId, tapToEdit = false) {
+  const store = useContext(ActiveFieldContext);
+  const subscribe = tapToEdit && store ? store.subscribe : noopSubscribe;
+  const getSnapshot =
+    tapToEdit && store ? () => store.getActiveId() === fieldId : alwaysTrue;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+export function dismissFocusedInput(activeField = null) {
+  TextInput.State.currentlyFocusedInput()?.blur();
+  Keyboard.dismiss();
+  activeField?.deactivate?.();
+}
+
 export function ScreenHeader({ title, onBack, right = null }) {
   const { colors, styles } = useTheme();
+  const activeField = useActiveField();
   return (
-    <View
+    <Pressable
+      accessible={false}
+      onPress={() => dismissFocusedInput(activeField)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -81,7 +171,10 @@ export function ScreenHeader({ title, onBack, right = null }) {
       <View style={{ width: 84, alignItems: 'flex-start' }}>
         {onBack ? (
           <Pressable
-            onPress={onBack}
+            onPress={() => {
+              dismissFocusedInput(activeField);
+              onBack();
+            }}
             style={{
               height: BTN_MEDIUM,
               paddingRight: 10,
@@ -101,7 +194,7 @@ export function ScreenHeader({ title, onBack, right = null }) {
       </Text>
 
       <View style={{ width: 84, alignItems: 'flex-end' }}>{right}</View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -161,6 +254,7 @@ export function FocusScrollView({
   const scrollYRef = useRef(0);
   const activeInputRef = useRef(null);
   const timersRef = useRef([]);
+  const activeField = useActiveField();
   const { keyboardVisible, keyboardHeight, keyboardTop } = useKeyboardHeight();
   const kbHeightRef = useRef(keyboardHeight);
   const kbTopRef = useRef(keyboardTop);
@@ -257,6 +351,10 @@ export function FocusScrollView({
     ? Math.max(keyboardHeight + 100, 180) + extraBottomSpace
     : undefined;
 
+  const handleBackgroundPress = useCallback(() => {
+    dismissFocusedInput(activeField);
+  }, [activeField]);
+
   return (
     <FocusScrollContext.Provider value={ctx}>
       <ScrollView
@@ -264,7 +362,7 @@ export function FocusScrollView({
         {...rest}
         style={style}
         keyboardShouldPersistTaps="handled"
-        scrollEventThrottle={16}
+        scrollEventThrottle={64}
         onScroll={(e) => {
           scrollYRef.current = e.nativeEvent.contentOffset.y;
           notifyFocusScroll();
@@ -276,10 +374,17 @@ export function FocusScrollView({
         }}
         contentContainerStyle={[
           contentContainerStyle,
+          { flexGrow: 1 },
           kbPaddingBottom ? { paddingBottom: kbPaddingBottom } : null,
         ]}
       >
-        {children}
+        <Pressable
+          accessible={false}
+          onPress={handleBackgroundPress}
+          style={{ flexGrow: 1 }}
+        >
+          {children}
+        </Pressable>
       </ScrollView>
     </FocusScrollContext.Provider>
   );
@@ -591,6 +696,16 @@ export function registerSuggestHook(fn) {
   suggestHook = fn;
 }
 
+let suggestPreviewHook = null;
+export function registerSuggestPreviewHook(fn) {
+  suggestPreviewHook = fn;
+}
+
+export function useReadableSuggestPreview(value, enabled = true) {
+  if (!suggestPreviewHook) return value || '';
+  return suggestPreviewHook(value, enabled);
+}
+
 export function getCharCountdown(length, limit) {
   if (!limit || limit <= 0) return null;
   const remaining = limit - (length || 0);
@@ -627,13 +742,15 @@ export function CharCountdown({ length, limit, style, always }) {
   );
 }
 
-export function Field({
-  label,
+function ActiveFieldInput({
   value,
   onChangeText,
   style,
-  suggest = false,
-  charLimit,
+  suggest,
+  isMultiline,
+  countdown,
+  tapToEdit,
+  onDeactivate,
   onFocus,
   onBlur,
   onSelectionChange,
@@ -642,10 +759,14 @@ export function Field({
   const { colors, styles } = useTheme();
   const inputRef = useRef(null);
   const focusScroll = useContext(FocusScrollContext);
-  const effectiveLimit = charLimit ?? rest.maxLength;
-  const currentLen = (value || '').length;
-  const countdown = getCharCountdown(currentLen, effectiveLimit);
-  const isMultiline = !!rest.multiline;
+
+  useEffect(() => {
+    if (!tapToEdit) return undefined;
+    const raf = requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [tapToEdit]);
 
   const suggestBindings =
     suggest && suggestHook
@@ -664,6 +785,113 @@ export function Field({
       onFocus?.(e);
     }
   };
+
+  const handleBlur = (e) => {
+    if (suggestBindings) {
+      suggestBindings.onBlur(e);
+    } else {
+      onBlur?.(e);
+    }
+    if (tapToEdit) onDeactivate?.();
+  };
+
+  return (
+    <TextInput
+      ref={inputRef}
+      autoFocus={!!tapToEdit}
+      value={suggestBindings ? undefined : value}
+      onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
+      onSelectionChange={
+        suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
+      }
+      placeholderTextColor={colors.muted}
+      style={[
+        styles.input,
+        !isMultiline && { height: BTN_HEIGHT, paddingVertical: 0 },
+        !isMultiline && countdown ? { paddingRight: 44 } : null,
+        tapToEdit && { borderColor: colors.accentBorder },
+        style,
+      ]}
+      {...rest}
+    >
+      {suggestBindings ? suggestBindings.content : null}
+    </TextInput>
+  );
+}
+
+function IdleFieldDisplay({
+  value,
+  placeholder,
+  style,
+  suggest,
+  isMultiline,
+  countdown,
+  editable = true,
+  onActivate,
+}) {
+  const { colors, styles } = useTheme();
+  const preview = useReadableSuggestPreview(value, !!suggest);
+  const hasValue = Boolean(value);
+
+  return (
+    <Pressable
+      disabled={editable === false}
+      onPress={onActivate}
+      style={[
+        styles.input,
+        !isMultiline
+          ? { height: BTN_HEIGHT, paddingVertical: 0, justifyContent: 'center' }
+          : { minHeight: BTN_HEIGHT, paddingVertical: 10 },
+        !isMultiline && countdown ? { paddingRight: 44 } : null,
+        style,
+      ]}
+    >
+      <Text
+        numberOfLines={isMultiline ? undefined : 1}
+        style={{
+          fontFamily: FONT.regular,
+          fontSize: SIZE.body,
+          color: hasValue ? colors.text : colors.muted,
+        }}
+      >
+        {hasValue ? preview : placeholder || ''}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function Field({
+  label,
+  value,
+  onChangeText,
+  style,
+  suggest = false,
+  tapToEdit = false,
+  charLimit,
+  onFocus,
+  onBlur,
+  onSelectionChange,
+  ...rest
+}) {
+  const { styles } = useTheme();
+  const activeField = useActiveField();
+  const fieldIdRef = useRef(`fld-${Math.random().toString(36).slice(2, 10)}`);
+  const isEditing = useIsFieldActive(fieldIdRef.current, tapToEdit);
+
+  const effectiveLimit = charLimit ?? rest.maxLength;
+  const currentLen = (value || '').length;
+  const countdown = getCharCountdown(currentLen, effectiveLimit);
+  const isMultiline = !!rest.multiline;
+
+  const handleActivate = useCallback(() => {
+    activeField?.activate(fieldIdRef.current);
+  }, [activeField]);
+
+  const handleDeactivate = useCallback(() => {
+    activeField?.deactivate(fieldIdRef.current);
+  }, [activeField]);
 
   return (
     <View>
@@ -684,26 +912,33 @@ export function Field({
       ) : null}
 
       <View style={{ position: 'relative', justifyContent: 'center' }}>
-        <TextInput
-          ref={inputRef}
-          value={suggestBindings ? undefined : value}
-          onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
-          onFocus={handleFocus}
-          onBlur={suggestBindings ? suggestBindings.onBlur : onBlur}
-          onSelectionChange={
-            suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
-          }
-          placeholderTextColor={colors.muted}
-          style={[
-            styles.input,
-            !isMultiline && { height: BTN_HEIGHT, paddingVertical: 0 },
-            !isMultiline && countdown ? { paddingRight: 44 } : null,
-            style,
-          ]}
-          {...rest}
-        >
-          {suggestBindings ? suggestBindings.content : null}
-        </TextInput>
+        {isEditing ? (
+          <ActiveFieldInput
+            value={value}
+            onChangeText={onChangeText}
+            style={style}
+            suggest={suggest}
+            isMultiline={isMultiline}
+            countdown={countdown}
+            tapToEdit={tapToEdit}
+            onDeactivate={handleDeactivate}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            onSelectionChange={onSelectionChange}
+            {...rest}
+          />
+        ) : (
+          <IdleFieldDisplay
+            value={value}
+            placeholder={rest.placeholder}
+            style={style}
+            suggest={suggest}
+            isMultiline={isMultiline}
+            countdown={countdown}
+            editable={rest.editable}
+            onActivate={handleActivate}
+          />
+        )}
 
         {!isMultiline && countdown ? (
           <View
@@ -726,8 +961,10 @@ export function Field({
 
 export function Section({ title, children, start, action }) {
   const { colors, styles } = useTheme();
+  const activeField = useActiveField();
   const [open, setOpen] = useState(!!start);
   const toggle = () => {
+    dismissFocusedInput(activeField);
     easeLayout();
     setOpen((v) => !v);
   };
