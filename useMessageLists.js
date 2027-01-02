@@ -220,6 +220,11 @@ export function useMessageLists(cfgRef) {
 
   const handleImportSaved = async (imported) => {
     const { next, added, notAdded, removed } = mergeSaved(savedItemsRef.current || [], imported);
+    // Android cannot read back a stored value of about 2 MB
+    if (encodeURIComponent(JSON.stringify(next)).replace(/%../g, 'x').length > 1800000) {
+      showToast('Too large', 'Import fewer messages.', 'error');
+      return false;
+    }
     if (await persistSavedList(next)) {
       const notes = [
         notAdded ? ` ${notAdded} over the ${MAX_SAVED}-item limit.` : '',

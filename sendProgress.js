@@ -1126,7 +1126,9 @@ export function useSendProgress({ onSuccess, onHistoryChange }) {
 
         const totalTime = formatElapsed(Date.now() - runStartRef.current);
         addLog(
-          total > 1
+          total === 0
+            ? `Done: Thread created (${totalTime}).`
+            : total > 1
             ? `Done: Sent ${total} parts (${totalTime}).`
             : `Done: Message sent (${totalTime}).`,
           'ok'

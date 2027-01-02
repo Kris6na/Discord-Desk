@@ -14,6 +14,9 @@ import {
 } from './ui';
 import { fromMessage, parseDiscohookJson } from './load';
 import { parseJsonLenient, readMessages } from './importJson';
+import { useImportLog } from './importLog';
+
+const MAX_EDITOR_CHARS = 200000;
 
 export async function exportJsonFile(baseName, jsonString) {
   if (Platform.OS === 'android' && FileSystem.StorageAccessFramework) {
@@ -69,7 +72,7 @@ export function useJsonEditor({
   };
 
   const handleJsonChange = (nextText) => {
-    setJsonUndoStack((prev) => [...prev.slice(-39), jsonText]);
+    setJsonUndoStack((prev) => [...prev.slice(jsonText.length > 50000 ? -1 : -39), jsonText]);
     setJsonRedoStack([]);
     setJsonText(nextText);
   };
@@ -251,7 +254,10 @@ export function useJsonEditor({
     }
   };
 
+  const importer = useImportLog();
+
   const handleJsonImportFile = async () => {
+    const { log } = importer;
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['application/json', 'text/json', 'text/plain', '*/*'],
@@ -259,22 +265,41 @@ export function useJsonEditor({
       });
       if (res.canceled || !res.assets?.length) return;
       const asset = res.assets[0];
+      importer.start();
+      await log(`Selected ${asset.name || 'file'} (${Math.round((asset.size || 0) / 1024)} KB)`);
       const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
       if (typeof asset.size === 'number' && asset.size > MAX_IMPORT_BYTES) {
+        await log('Stopped: file is over 5 MB.');
         showToast('File too large', 'Select a JSON file under 5 MB.', 'error');
         return;
       }
+      await log('Reading file...');
       const raw = await FileSystem.readAsStringAsync(asset.uri, {
         encoding: FileSystem.EncodingType.UTF8,
       });
       if (!raw || !raw.trim()) {
+        await log('Stopped: file is empty.');
         showToast('Empty file', 'The selected JSON file is empty.', 'error');
         return;
       }
+      await log('Parsing JSON...');
       const { value, fixes } = parseJsonLenient(raw);
-      handleJsonChange(JSON.stringify(value, null, 2));
-      if (fixes.length) showToast('JSON fixed', `${fixes.join(', ')}.`, 'success');
+      if (fixes.length) await log(`Fixed: ${fixes.join(', ')}.`);
+      let text = JSON.stringify(value, null, 2);
+      if (text.length > MAX_EDITOR_CHARS) {
+        // The editor only applies one message anyway
+        const first = readMessages(value).messages[0];
+        text = first ? JSON.stringify(first.data || first, null, 2) : '';
+        if (!text || text.length > MAX_EDITOR_CHARS) {
+          await log('Stopped: too large for the editor.');
+          return;
+        }
+        await log('Loaded first message only.');
+      }
+      handleJsonChange(text);
+      await log('Done.');
     } catch (e) {
+      await log(`Failed: ${e?.message || 'unknown error'}`);
       if (e instanceof SyntaxError) {
         showToast('Invalid JSON', 'The selected file does not contain valid JSON.', 'error');
       } else {
@@ -284,6 +309,8 @@ export function useJsonEditor({
           'error'
         );
       }
+    } finally {
+      importer.finish();
     }
   };
 
@@ -303,6 +330,7 @@ export function useJsonEditor({
     handleJsonCancel,
     handleJsonExport,
     handleJsonImportFile,
+    importer,
     canFixJson,
     handleJsonFix,
   };

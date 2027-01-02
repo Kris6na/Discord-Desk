@@ -32,7 +32,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, splitOp
           const fieldList = e.fields || [];
           return (
             <View>
-              <Section title="Author">
+              <Section title="Author" start={!!(e.author || e.authorUrl || e.authorIcon)}>
                 {f('author', 'Name', { maxLength: 256, suggest: true })}
                 {f('authorUrl', 'Link')}
                 <ImageUrlField
@@ -55,7 +55,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, splitOp
                 })}
                 {f('url', 'Title Link')}
               </Section>
-              <Section title="Fields">
+              <Section title="Fields" start={!!(fieldList.length)}>
                 <List
                   items={fieldList}
                   onChange={(v) => set('fields', v)}
@@ -83,7 +83,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, splitOp
                   )}
                 />
               </Section>
-              <Section title="Images">
+              <Section title="Images" start={!!(e.images || e.thumb)}>
                 <ImageUrlField
                   label="Image URLs"
                   value={e.images || ''}
@@ -102,7 +102,7 @@ export const Embeds = ({ embeds, onChange, files = [], autoSplit = true, splitOp
                   onPickAttachment={(ref) => set('thumb', ref)}
                 />
               </Section>
-              <Section title="Footer">
+              <Section title="Footer" start={!!(e.footer || e.footerIcon || e.timestamp)}>
                 {f('footer', 'Footer text', {
                   ...long,
                   maxLength: 2048,

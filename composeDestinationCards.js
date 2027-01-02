@@ -248,6 +248,7 @@ export function ComposeToCard() {
     f,
     setF,
     canReply,
+    canThread,
     replyOpen,
     setReplyOpen,
     replyAccessStatus,
@@ -403,8 +404,9 @@ export function ComposeToCard() {
       ) : null}
 
       {/* Thread Mode Card (Separate Parent & Thread Sections) */}
-      {canReply && threadModeOpen ? (
+      {canThread && threadModeOpen ? (
         <View style={{ marginBottom: 12, gap: 10 }}>
+          {canReply ? (
           <View
             style={{
               minHeight: 54,
@@ -440,7 +442,7 @@ export function ComposeToCard() {
                 editable={!parentLocked}
                 autoCapitalize="none"
                 autoCorrect={false}
-                placeholder="Paste or select…"
+                placeholder="Paste message link"
                 placeholderTextColor={colors.muted}
                 style={[
                   styles.medium,
@@ -493,6 +495,7 @@ export function ComposeToCard() {
               }}
             />
           </View>
+          ) : null}
 
           {parentAccessStatus === 'checking' ? (
             <View style={{ marginTop: -4, paddingHorizontal: 4 }}>

@@ -1,3 +1,4 @@
+import { useImportLog, ImportLogModal } from './importLog';
 import { parseJsonLenient, toSavedItems } from './importJson';
 import { useState } from 'react';
 import { LinkStatus } from './linkCheck';
@@ -48,8 +49,7 @@ export function SavedMessagesWindow({
   const [linkChecking, setLinkChecking] = useState(false);
   const [linkTitleDraft, setLinkTitleDraft] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [importLog, setImportLog] = useState(null);
-  const [importing, setImporting] = useState(false);
+  const importer = useImportLog();
 
   const parsedLink = parseMessageRef(linkDraft);
   const linkValid = Boolean(parsedLink?.isLink && parsedLink.channelId && parsedLink.messageId);
@@ -88,13 +88,7 @@ export function SavedMessagesWindow({
 
   const handleImport = async () => {
     if (!onImport) return;
-    const started = Date.now();
-    const log = async (text) => {
-      const stamp = `${((Date.now() - started) / 1000).toFixed(1)}s`;
-      setImportLog((prev) => [...(prev || []), `[${stamp}] ${text}`]);
-      // Give the screen a moment to draw before the next step
-      await new Promise((done) => setTimeout(done, 50));
-    };
+    const { log } = importer;
     try {
       const res = await DocumentPicker.getDocumentAsync({
         type: ['application/json', 'text/json', 'text/plain', '*/*'],
@@ -102,8 +96,7 @@ export function SavedMessagesWindow({
       });
       if (res.canceled || !res.assets?.length) return;
       const asset = res.assets[0];
-      setImporting(true);
-      setImportLog([]);
+      importer.start();
       await log(`Selected ${asset.name || 'file'} (${Math.round((asset.size || 0) / 1024)} KB)`);
       const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
       if (typeof asset.size === 'number' && asset.size > MAX_IMPORT_BYTES) {
@@ -131,9 +124,7 @@ export function SavedMessagesWindow({
         showToast('Invalid backup', 'No saved messages found in this file.', 'error');
         return;
       }
-      for (const [i, item] of valid.entries()) {
-        await log(`${i + 1}/${valid.length}: ${item.title || 'Imported Message'} (${item.f?.embeds?.length || 0} embeds)`);
-      }
+      await log(`Found ${valid.length} messages.`);
       await log('Saving to device...');
       const saved = await onImport(valid);
       await log(saved === false ? 'Failed: could not save.' : 'Done.');
@@ -145,7 +136,7 @@ export function SavedMessagesWindow({
         showToast('Could not import', e?.message || 'Could not read the selected backup file.', 'error');
       }
     } finally {
-      setImporting(false);
+      importer.finish();
     }
   };
 
@@ -483,34 +474,7 @@ export function SavedMessagesWindow({
         </View>
       </CenterModal>
 
-      {/* Import log */}
-      <CenterModal
-        visible={!!importLog}
-        onClose={() => !importing && setImportLog(null)}
-        padding={18}
-      >
-        <View
-          style={{
-            backgroundColor: colors.card,
-            borderRadius: 16,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: 16,
-          }}
-        >
-          <Text style={[styles.title, { marginBottom: 12 }]}>
-            {importing ? 'Importing...' : 'Import log'}
-          </Text>
-          <ScrollView style={{ maxHeight: 320, marginBottom: 12 }}>
-            {(importLog || []).map((line, i) => (
-              <Text key={i} selectable style={{ color: colors.text, fontSize: 12, marginBottom: 4 }}>
-                {line}
-              </Text>
-            ))}
-          </ScrollView>
-          <Button compact title="Close" disabled={importing} onPress={() => setImportLog(null)} />
-        </View>
-      </CenterModal>
+      <ImportLogModal state={importer} />
     </View>
   );
 }

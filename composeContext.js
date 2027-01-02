@@ -49,6 +49,7 @@ import {
   DEFAULT_DELIVERY_OPTIONS,
   HARD_LIMITS,
   MAX_SPLIT_PARTS,
+  fetchChannelThreads,
 } from './api';
 import { useAttachments } from './attachments';
 import { useJsonEditor } from './jsonEditor';
@@ -146,8 +147,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const [saveNameDraft, setSaveNameDraft] = useState('');
   const [leaveAfterSave, setLeaveAfterSave] = useState(false);
   const onLeaveAfterSaveRef = useRef(null);
-  const [newThreadModalOpen, setNewThreadModalOpen] = useState(false);
-  const [threadNameDraft, setThreadNameDraft] = useState('');
 
   const [ready, setReady] = useState(false);
   const [baselineSnapshot, setBaselineSnapshot] = useState(null);
@@ -282,7 +281,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       setSaveModalOpen(false);
       setLeaveAfterSave(false);
       onLeaveAfterSaveRef.current = null;
-      setNewThreadModalOpen(false);
       setHookOverridesOpen(false);
       setReplyOpen(false);
       setThreadModeOpen(false);
@@ -548,6 +546,12 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     clearDraft,
   ]);
 
+  useEffect(() => {
+    if (!editing && !replyOpen && !threadModeOpen && (f.threadName || '').trim()) {
+      setThreadModeOpen(true);
+    }
+  }, [editing, replyOpen, threadModeOpen, f.threadName]);
+
   const autoSplitSetting = cfg.split?.enabled !== false;
   const editPartLimit =
     editing && Array.isArray(editing.partIds) && editing.partIds.length > 1
@@ -577,11 +581,12 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   );
 
   const canReply = senderKind === 'bot' && !editing;
+  const canThread = !editing;
   const buildForm = useMemo(() => {
     if (canReply && replyOpen) return { ...f, threadId: '', threadName: '', parentLink: '' };
-    if (canReply && threadModeOpen) return { ...f, replyTo: '', threadId: '' };
+    if (canThread && threadModeOpen) return { ...f, replyTo: '', threadId: '' };
     return { ...f, replyTo: '', parentLink: '' };
-  }, [canReply, replyOpen, threadModeOpen, f]);
+  }, [canReply, canThread, replyOpen, threadModeOpen, f]);
 
   const mentionArg = mentions ? cfg.mentionTypes || DEFAULT_MENTION_TYPES : false;
   const parts = useMemo(
@@ -629,6 +634,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     effectiveFiles,
     emojis,
     canReply,
+    canThread,
     replyOpen,
     threadModeOpen,
     senderKind,
@@ -673,15 +679,11 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         setReplyOpen(false);
         showToast('Reply cleared', 'Replying to a message is only available for bots.', 'info');
       }
-      if (threadModeOpen) {
-        setThreadModeOpen(false);
-        setParentSentId('');
-        setParentSavedId('');
-        showToast('Thread mode cleared', 'Starting a thread on a message is only available for bots.', 'info');
-      }
+      setParentSentId('');
+      setParentSavedId('');
       setSenderKind('webhook');
       setHookId(found.id);
-      setF((old) => ({ ...old, threadId: '', threadName: '', replyTo: '', parentLink: '' }));
+      setF((old) => ({ ...old, threadId: '', replyTo: '', parentLink: '' }));
       if (found.channelId) {
         setChannel(found.channelId);
         const hit = list.find((x) => x.id === found.channelId);
@@ -1029,30 +1031,6 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         ? 'Checking link…'
         : replyAccessError || 'Tap ✓ to confirm.'
       : '';
-  const threadModeErr =
-    canReply && threadModeOpen
-      ? selectedParentSaved
-        ? selectedChObj?.type === 15
-          ? 'Select a text or announcement channel.'
-          : checkParts(parentParts) || (!(f.threadName || '').trim() ? 'Enter a thread name.' : '')
-        : selectedParentSent
-        ? parentAccessStatus === 'ok'
-          ? !(f.threadName || '').trim()
-            ? 'Enter a thread name.'
-            : ''
-          : parentAccessStatus === 'checking'
-          ? 'Checking selected message…'
-          : parentAccessError || 'Could not verify the selected message.'
-        : !parentInput
-        ? 'Add a link or select a message.'
-        : parentAccessStatus !== 'ok'
-        ? parentAccessStatus === 'checking'
-          ? 'Checking link…'
-          : parentAccessError || 'Tap ✓ to confirm.'
-        : !(f.threadName || '').trim()
-        ? 'Enter a thread name.'
-        : ''
-      : '';
   const partsErr = checkParts(parts, effectiveMaxParts, { isEdit: !!editing });
   const tooBig = oversizedFiles([{ files: effectiveFiles }], uploadTier);
   const fileErr = tooBig.length
@@ -1060,13 +1038,40 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         typeof uploadTier === 'number' ? ' for this server. Sync again if it was boosted recently.' : '.'
       }`
     : '';
+  const threadTargetType = list.find((x) => x.id === channel)?.type;
+  const emptyDraft = partsErr === 'Write a message or attach a file.';
+  const hasSource = !!(selectedParentSent || selectedParentSaved || parentInput);
+  const threadOnly = canThread && threadModeOpen;
+  let threadModeErr = '';
+  if (threadOnly) {
+    if (senderKind === 'webhook' && threadTargetType !== undefined && threadTargetType !== 15) {
+      threadModeErr = 'Forums only.';
+    } else if (threadTargetType === 15 && hasSource) {
+      threadModeErr = 'Remove the source link.';
+    } else if (threadTargetType === 15 && emptyDraft) {
+      threadModeErr = 'Add a message.';
+    } else if (selectedParentSaved) {
+      threadModeErr = checkParts(parentParts);
+    } else if (hasSource && parentAccessStatus !== 'ok') {
+      threadModeErr =
+        parentAccessStatus === 'checking' ? 'Checking…' : parentAccessError || 'Tap ✓ to confirm.';
+    }
+    if (!threadModeErr && !(f.threadName || '').trim()) threadModeErr = 'Enter a thread name.';
+  }
+  const forumErr =
+    canThread && !threadModeOpen && threadTargetType === 15 && !f.threadId
+      ? 'Enable thread mode.'
+      : '';
   const validationErr =
     fileErr ||
+    forumErr ||
     replyErr ||
     threadModeErr ||
     (keptAttachments.length + effectiveFiles.length > 10
       ? `This message already has ${keptAttachments.length} attachments. Discord allows 10 in total.`
       : keptAttachments.length && partsErr === 'Write a message or attach a file.'
+      ? ''
+      : threadOnly && emptyDraft
       ? ''
       : partsErr);
   const missingDestinationText =
@@ -1164,7 +1169,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           guildId: parentGuildId,
           channelName: parentChannelName,
           threadName: (f.threadName || '').trim(),
-          threadParts: parts.map((p) => ({ ...p, _mentions: !!mentions })),
+          threadParts: (emptyDraft ? [] : parts).map((p) => ({ ...p, _mentions: !!mentions })),
           botId: activeBot?.id || selectedParentSent?.botId || '',
           senderName: activeBot?.name || selectedParentSent?.senderName || 'Bot',
         },
@@ -1183,7 +1188,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
     sendProgress.start({
       editing,
-      parts,
+      parts: threadOnly && emptyDraft ? [] : parts,
       keptAttachments,
       activeToken,
       senderKind,
@@ -1199,7 +1204,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   };
 
   const handleSendPress = () => {
-    const isThreadMode = canReply && threadModeOpen;
+    const isThreadMode = threadOnly;
     const action = editing ? 'Update' : isThreadMode ? 'Create' : 'Send';
     showAlert(
       isThreadMode ? 'Create thread?' : `${action} message?`,
@@ -1208,11 +1213,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           ? `This updates the ${editPartLimit}-part message streak on Discord.`
           : 'This replaces the message on Discord.'
         : isThreadMode
-        ? selectedParentSaved
-          ? `This posts "${selectedParentSaved.title || 'Saved Message'}", creates thread "${(f.threadName || '').trim()}", and posts ${parts.length > 1 ? `${parts.length} messages` : 'your message'} inside it.`
-          : parts.length > 1
-          ? `This creates thread "${(f.threadName || '').trim()}" and posts ${parts.length} messages inside it.`
-          : `This creates thread "${(f.threadName || '').trim()}" and posts your message inside it.`
+        ? `"${(f.threadName || '').trim()}"`
         : parts.length > 1
         ? `This posts ${parts.length} messages to Discord.`
         : 'This posts the message to Discord.',
@@ -1303,7 +1304,31 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   };
 
   const textChannels = useMemo(() => list.filter((x) => !x.isThread), [list]);
-  const threadChannels = useMemo(() => list.filter((x) => x.isThread), [list]);
+  const [live, setLive] = useState({ key: '', threads: [], failed: false, loading: false });
+  const threadParent = channel || activeHook?.channelId || '';
+  const threadToken = senderKind === 'bot' ? activeBot?.token || '' : '';
+  const destinationOpen = pickerModal === 'to';
+  useEffect(() => {
+    if (!threadToken || !threadParent || !activeGuildId) return;
+    let cancelled = false;
+    setLive((old) => ({
+      key: threadParent,
+      threads: old.key === threadParent ? old.threads : [],
+      failed: false,
+      loading: true,
+    }));
+    fetchChannelThreads(threadToken, activeGuildId, threadParent).then((res) => {
+      if (!cancelled) setLive({ key: threadParent, ...res, loading: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [threadToken, threadParent, activeGuildId, destinationOpen]);
+  const threadChannels = useMemo(() => {
+    const merged = new Map(list.filter((x) => x.isThread).map((x) => [x.id, x]));
+    live.threads.forEach((t) => merged.set(t.id, t));
+    return Array.from(merged.values());
+  }, [list, live.threads]);
 
   const filteredChannels = useMemo(
     () =>
@@ -1481,6 +1506,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
+    canThread,
     replyParsed,
     attachmentsOpen: attachments.attachmentsOpen,
     setAttachmentsOpen: attachments.setAttachmentsOpen,
@@ -1594,7 +1620,8 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
         }
         selectedThreadId={f.threadId}
         threadName={f.threadName || ''}
-        threadEmptyText="No active threads found."
+        threadEmptyText={live.loading ? 'Loading…' : live.failed ? "Couldn't load threads." : 'No threads.'}
+        hideThread={threadModeOpen}
         onSelectServer={(id) => {
           if (id !== guildId) {
             setGuildId(id);
@@ -1609,55 +1636,9 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
           setF((old) => ({ ...old, threadId: '', threadName: '' }));
         }}
         onSelectThread={(id) => setF((old) => ({ ...old, threadId: id, threadName: '' }))}
-        onCreateThread={() => {
-          setThreadNameDraft(f.threadName || '');
-          setNewThreadModalOpen(true);
-        }}
         onClose={() => setPickerModal(null)}
       />
 
-      <CenterModal
-        visible={newThreadModalOpen}
-        onClose={() => setNewThreadModalOpen(false)}
-        padding={20}
-      >
-        <View style={styles.card}>
-          <Text style={[styles.title, { marginBottom: 10 }]}>New Thread</Text>
-          <Field
-            label="Thread name"
-            value={threadNameDraft}
-            onChangeText={setThreadNameDraft}
-            maxLength={100}
-            placeholder="e.g. Patch Notes Discussion"
-          />
-          <Text style={[styles.muted, { marginBottom: 10 }]}>
-            Thread is created on Send.
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 10 }}>
-            <View style={{ flex: 1 }}>
-              <Button
-                quiet
-                title="Cancel"
-                onPress={() => setNewThreadModalOpen(false)}
-              />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button
-                title="Set thread"
-                disabled={!threadNameDraft.trim()}
-                onPress={() => {
-                  setF((old) => ({
-                    ...old,
-                    threadId: '',
-                    threadName: threadNameDraft.trim(),
-                  }));
-                  setNewThreadModalOpen(false);
-                }}
-              />
-            </View>
-          </View>
-        </View>
-      </CenterModal>
 
       <CenterModal
         visible={saveModalOpen}

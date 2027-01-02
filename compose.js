@@ -1,3 +1,4 @@
+import { ImportLogModal } from './importLog';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Text, View, Keyboard } from 'react-native';
 import { Feather } from '@expo/vector-icons';
@@ -128,6 +129,7 @@ export function Compose({ navigation, route }) {
     setEditLinkModalOpen,
     setEditLinkDraft,
     canReply,
+    canThread,
     replyParsed,
     parentParsed,
     parentChannelName,
@@ -347,6 +349,7 @@ export function Compose({ navigation, route }) {
 
         <ComposeScrollArea>
           <SlideView transitionKey={mode} direction={slideDir} duration={MOTION.open}>
+            <ImportLogModal state={jsonEditor.importer} />
             {mode === 'JSON' ? (
               <JsonEditorPane
                 jsonText={jsonEditor.jsonText}
@@ -384,8 +387,9 @@ export function Compose({ navigation, route }) {
                       : null
                   }
                   threadInfo={
-                    canReply && threadModeOpen
+                    canThread && threadModeOpen
                       ? {
+                          isNewThread: !selectedParentSent && !selectedParentSaved && !f.parentLink,
                           name: (f.threadName || '').trim(),
                           parentId: selectedParentSent?.id || parentParsed?.messageId || '',
                           parentTitle: selectedParentSaved
@@ -671,7 +675,7 @@ export function Compose({ navigation, route }) {
                   },
                 }
               : null,
-            canReply
+            canThread
               ? {
                   key: 'toggle-thread-mode',
                   icon: 'message-square',

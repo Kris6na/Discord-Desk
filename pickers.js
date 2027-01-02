@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { View, Text, TextInput, Pressable, ScrollView, Dimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -381,6 +381,9 @@ export function DestinationThreePanelModal({
 }) {
   const { colors, styles } = useTheme();
   const [openSection, setOpenSection] = useState('');
+  useEffect(() => {
+    if (visible) setOpenSection(!selectedServerId ? 'server' : !selectedChannelId ? 'channel' : '');
+  }, [visible]);
 
   const toggleSection = (key) => {
     easeLayout();
@@ -434,7 +437,7 @@ export function DestinationThreePanelModal({
           onSelect={(id) => {
             onSelectChannel?.(id);
             easeLayout();
-            setOpenSection('');
+            setOpenSection(hideThread ? '' : 'thread');
           }}
           onCloseAfterSelect={false}
           onClose={onClose}
@@ -453,7 +456,7 @@ export function DestinationThreePanelModal({
               selectedId={selectedThreadId}
               emptyText={threadEmptyText}
               allowClear
-              actionLabel="New Thread"
+              actionLabel={onCreateThread ? 'New Thread' : ''}
               actionActive={!!(threadName || '').trim()}
               actionSubtitle={
                 (threadName || '').trim() ? (threadName || '').trim() : ''

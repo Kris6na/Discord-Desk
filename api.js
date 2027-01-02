@@ -328,17 +328,19 @@ export async function createThread(
     );
     return text ? JSON.parse(text) : {};
   }
-  return discord(
-    token,
-    `/channels/${channelId}/threads`,
-    {
-      name: cleanName,
-      type: isAnnouncement ? 10 : 11,
-    },
-    'POST',
-    undefined,
-    { onRetry, signal }
-  );
+  try {
+    return await discord(
+      token,
+      `/channels/${channelId}/threads`,
+      { name: cleanName, type: isAnnouncement ? 10 : 11 },
+      'POST',
+      undefined,
+      { onRetry, signal }
+    );
+  } catch (e) {
+    if (isAnnouncement && /\b400\b/.test(e.message)) throw new Error('Add a source link.');
+    throw e;
+  }
 }
 
 export async function createMessageThread(
@@ -537,4 +539,30 @@ export async function webhook(
     { onProgress, onRetry, signal }
   );
   return text ? JSON.parse(text) : {};
+}
+
+// Active and recently archived public threads of one channel
+export async function fetchChannelThreads(token, guildId, channelId) {
+  const [active, archived] = await Promise.allSettled([
+    discord(token, `/guilds/${guildId}/threads/active`),
+    discord(token, `/channels/${channelId}/threads/archived/public?limit=100`),
+  ]);
+  const seen = new Set();
+  const threads = [];
+  const add = (res, isArchived) =>
+    (res.value?.threads || []).forEach((t) => {
+      if (t.parent_id !== channelId || seen.has(t.id)) return;
+      seen.add(t.id);
+      threads.push({
+        id: t.id,
+        type: t.type,
+        isThread: true,
+        parentId: channelId,
+        guildId,
+        label: `↳ ${t.name}${isArchived ? ' (archived)' : ''}`,
+      });
+    });
+  add(active, false);
+  add(archived, true);
+  return { threads, failed: active.status === 'rejected' || archived.status === 'rejected' };
 }
