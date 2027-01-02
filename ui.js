@@ -180,6 +180,7 @@ export function FocusScrollView({
       const measureInput = (scrollTop, scrollBottom) => {
         node.measureInWindow((_x, y, _w, h) => {
           if (typeof y !== 'number' || typeof h !== 'number') return;
+          if (_x < -1000) return; // field on a tab that is moved off screen
           const winH = Dimensions.get('window').height;
           const kbH = kbHeightRef.current;
           const kbTop =

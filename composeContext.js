@@ -10,7 +10,7 @@ import {
 import { useLinkCheck, LinkStatus, readDiscord, parseLink, requireToken } from './linkCheck';
 import { linkError, linkRule, collectFormErrors, BAD_LINK, NO_TOKEN } from './errors';
 import Cache from '@react-native-async-storage/async-storage';
-import { Text, View, Keyboard } from 'react-native';
+import { Text, View, Keyboard, TextInput } from 'react-native';
 import {
   Field,
   Button,
@@ -631,6 +631,7 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
 
   const handleModeChange = (tab) => {
     if (tab === mode) return;
+    TextInput.State.currentlyFocusedInput()?.blur();
     Keyboard.dismiss();
     const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[mode] ?? 0) ? 1 : -1;
     if (tab === 'JSON') {

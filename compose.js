@@ -1,6 +1,6 @@
 import { ImportLogModal } from './importLog';
-import { useState, useEffect, useRef, useMemo } from 'react';
-import { Text, View, Keyboard } from 'react-native';
+import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
+import { Text, View, Keyboard, useWindowDimensions } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
   Button,
@@ -35,6 +35,9 @@ import { ComposeToolbar } from './composeToolbar';
 import { ComposeFromCard, ComposeToCard } from './composeDestinationCards';
 
 export { ComposeProvider };
+
+// Skips redrawing the embeds unless their content changes
+const StableEmbeds = memo(Embeds);
 
 function ComposeScrollArea({ children, onNearEnd }) {
   return (
@@ -303,6 +306,8 @@ export function Compose({ navigation, route }) {
   // Components V2 files belong to their blocks, so they aren't listed here
   const onDiscord = type === 'Components' ? [] : editing?.attachments || [];
 
+  const { width: windowWidth } = useWindowDimensions();
+  const changeEmbeds = useCallback((embeds) => setF((old) => ({ ...old, embeds })), [setF]);
   // Move the tab first, then draw its content
   const [shownMode, setShownMode] = useState(mode);
   const [previewCount, setPreviewCount] = useState(3);
@@ -325,7 +330,7 @@ export function Compose({ navigation, route }) {
 
   return (
     <SuggestionsProvider
-      enabled={suggestionsEnabled && mode === 'Normal'}
+      enabled={suggestionsEnabled}
       allowedTypes={suggestionTypes}
       channels={list}
       roles={roles}
@@ -445,8 +450,24 @@ export function Compose({ navigation, route }) {
               </View>
             ) : null}
 
-            {/* Hidden rather than removed, so open sections and cards stay as they were */}
-            <View style={mode === 'Normal' ? null : { display: 'none' }}>
+            {/* Moved off screen, not hidden, so Android does not have to lay it out again */}
+            <View
+              collapsable={false}
+              pointerEvents={mode === 'Normal' ? 'auto' : 'none'}
+              accessibilityElementsHidden={mode !== 'Normal'}
+              importantForAccessibility={mode === 'Normal' ? 'auto' : 'no-hide-descendants'}
+              style={
+                mode === 'Normal'
+                  ? null
+                  : {
+                      position: 'absolute',
+                      left: -10000,
+                      top: 0,
+                      width: windowWidth - 36,
+                      opacity: 0,
+                    }
+              }
+            >
               {/* 1. From: Sender Card */}
               <ComposeFromCard
                 isWebhookSender={isWebhookSender}
@@ -634,9 +655,9 @@ export function Compose({ navigation, route }) {
                     <Text style={styles.medium}>Embeds</Text>
                     <Pill icon="x" label="Remove" tone="danger" onPress={() => selectComposeType('Plain')} />
                   </View>
-                  <Embeds
+                  <StableEmbeds
                     embeds={f.embeds || []}
-                    onChange={(embeds) => setF((old) => ({ ...old, embeds }))}
+                    onChange={changeEmbeds}
                     files={effectiveFiles}
                     autoSplit={splitting}
                     splitOpts={splitOpts}
