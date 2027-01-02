@@ -8,13 +8,11 @@ import {
   Pill,
   PressScale,
   SegmentedTabs,
-  SlideView,
   ActionSheetMenu,
   FocusScrollView,
   ScreenHeader,
   useTheme,
   easeLayout,
-  MOTION,
   RADIUS,
   FONT,
   SIZE,
@@ -38,9 +36,12 @@ import { ComposeFromCard, ComposeToCard } from './composeDestinationCards';
 
 export { ComposeProvider };
 
-function ComposeScrollArea({ children }) {
+function ComposeScrollArea({ children, onNearEnd }) {
   return (
     <FocusScrollView
+      onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+        if (contentOffset.y + layoutMeasurement.height > contentSize.height - 600) onNearEnd?.();
+      }}
       style={{ flex: 1 }}
       contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 16 }}
     >
@@ -106,7 +107,6 @@ export function Compose({ navigation, route }) {
   const {
     type,
     mode,
-    slideDir,
     senderKind,
     activeBot,
     activeHook,
@@ -303,6 +303,26 @@ export function Compose({ navigation, route }) {
   // Components V2 files belong to their blocks, so they aren't listed here
   const onDiscord = type === 'Components' ? [] : editing?.attachments || [];
 
+  // Move the tab first, then draw its content
+  const [shownMode, setShownMode] = useState(mode);
+  const [previewCount, setPreviewCount] = useState(3);
+  const moreRef = useRef(0);
+  useEffect(() => {
+    setPreviewCount(3);
+    moreRef.current = 0;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setShownMode(mode));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [mode]);
+  const totalParts = parts?.length || 0;
+  const showMoreParts = () => {
+    // One step per batch, however many scroll events arrive
+    if (mode !== 'Preview' || moreRef.current === previewCount || previewCount >= totalParts) return;
+    moreRef.current = previewCount;
+    setPreviewCount(previewCount + 3);
+  };
+
   return (
     <SuggestionsProvider
       enabled={suggestionsEnabled && mode === 'Normal'}
@@ -347,10 +367,14 @@ export function Compose({ navigation, route }) {
           />
         </View>
 
-        <ComposeScrollArea>
-          <SlideView transitionKey={mode} direction={slideDir} duration={MOTION.open}>
+        <ComposeScrollArea onNearEnd={showMoreParts}>
+          <View>
             <ImportLogModal state={jsonEditor.importer} />
-            {mode === 'JSON' ? (
+            {mode !== 'Normal' && shownMode !== mode ? (
+              <Text style={styles.muted}>Loading…</Text>
+            ) : null}
+
+            {mode === 'JSON' && shownMode === mode ? (
               <JsonEditorPane
                 jsonText={jsonEditor.jsonText}
                 jsonUndoStack={jsonEditor.jsonUndoStack}
@@ -369,11 +393,12 @@ export function Compose({ navigation, route }) {
               />
             ) : null}
 
-            {mode === 'Preview' ? (
+            {mode === 'Preview' && shownMode === mode ? (
               <View style={{ marginBottom: 16 }}>
                 <Preview
                   message={message}
                   parts={parts}
+                  limit={previewCount}
                   channels={list}
                   roles={roles}
                   members={members}
@@ -414,6 +439,9 @@ export function Compose({ navigation, route }) {
                       : null
                   }
                 />
+                {previewCount < totalParts ? (
+                  <Button compact title="Show more" onPress={showMoreParts} />
+                ) : null}
               </View>
             ) : null}
 
@@ -643,7 +671,7 @@ export function Compose({ navigation, route }) {
                 </View>
               ) : null}
             </View>
-          </SlideView>
+          </View>
         </ComposeScrollArea>
 
         <ComposeBottomBar />

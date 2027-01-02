@@ -1104,6 +1104,7 @@ export default function Preview({
   sender = null,
   replyInfo = null,
   threadInfo = null,
+  limit = Infinity,
 }) {
   const { colors, styles } = useTheme();
   const list = parts && parts.length ? parts : [{ message, files }];
@@ -1133,7 +1134,7 @@ export default function Preview({
           },
         ]}
       >
-        {list.map((p, idx) => (
+        {list.slice(0, limit).map((p, idx) => (
           <View key={idx}>
             {list.length > 1 && (
               <Text style={[styles.smallMedium, { color: colors.accent, marginBottom: 4 }]}>

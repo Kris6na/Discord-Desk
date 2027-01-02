@@ -260,6 +260,7 @@ export function FocusScrollView({
     <FocusScrollContext.Provider value={ctx}>
       <ScrollView
         ref={scrollRef}
+        {...rest}
         style={style}
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={16}
@@ -276,7 +277,6 @@ export function FocusScrollView({
           contentContainerStyle,
           kbPaddingBottom ? { paddingBottom: kbPaddingBottom } : null,
         ]}
-        {...rest}
       >
         {children}
       </ScrollView>

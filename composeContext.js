@@ -596,7 +596,8 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
   const message =
     parts[0]?.message || buildMessage(type, buildForm, mentionArg, effectiveFiles, emojis);
 
-  const currentPayloadObject = useMemo(() => {
+  // Built only when the JSON tab is opened, not on every keystroke
+  const buildPayloadObject = () => {
     const whole = buildMessage(type, buildForm, mentionArg, effectiveFiles, emojis);
     if (canReply && replyOpen) {
       const ref = parseMessageRef(f.replyTo);
@@ -626,28 +627,14 @@ export function ComposeProvider({ cfg, savedItems = [], sentHistory = [], onRefr
       };
     }
     return whole;
-  }, [
-    type,
-    buildForm,
-    f,
-    mentionArg,
-    effectiveFiles,
-    emojis,
-    canReply,
-    canThread,
-    replyOpen,
-    threadModeOpen,
-    senderKind,
-    activeHook,
-    editing,
-  ]);
+  };
 
   const handleModeChange = (tab) => {
     if (tab === mode) return;
     Keyboard.dismiss();
     const dir = (TAB_ORDER[tab] ?? 0) >= (TAB_ORDER[mode] ?? 0) ? 1 : -1;
     if (tab === 'JSON') {
-      jsonEditor.enterJsonMode(currentPayloadObject, dir);
+      jsonEditor.enterJsonMode(buildPayloadObject(), dir);
     } else {
       setSlideDir(dir);
       setMode(tab);
