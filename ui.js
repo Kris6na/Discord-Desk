@@ -19,6 +19,7 @@ import {
   Image,
   Dimensions,
   Keyboard,
+  Platform,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -158,6 +159,7 @@ export function ScreenHeader({ title, onBack, right = null }) {
   return (
     <Pressable
       accessible={false}
+      focusable={false}
       onPress={() => dismissFocusedInput(activeField)}
       style={{
         flexDirection: 'row',
@@ -253,6 +255,7 @@ export function FocusScrollView({
   const scrollRef = useRef(null);
   const scrollYRef = useRef(0);
   const activeInputRef = useRef(null);
+  const tapStartRef = useRef(null);
   const timersRef = useRef([]);
   const activeField = useActiveField();
   const { keyboardVisible, keyboardHeight, keyboardTop } = useKeyboardHeight();
@@ -270,10 +273,14 @@ export function FocusScrollView({
 
   const ensureVisible = useCallback(
     (node) => {
-      if (!node || !node.measureInWindow || !scrollRef.current) return;
+      if (!node || node !== activeInputRef.current || !node.measureInWindow || !scrollRef.current) {
+        return;
+      }
       const measureInput = (scrollTop, scrollBottom) => {
+        if (node !== activeInputRef.current) return;
         node.measureInWindow((_x, y, _w, h) => {
-          if (typeof y !== 'number' || typeof h !== 'number') return;
+          if (node !== activeInputRef.current) return;
+          if (typeof y !== 'number' || typeof h !== 'number' || h <= 0) return;
           if (_x < -1000) return; // field on a tab that is moved off screen
           const winH = Dimensions.get('window').height;
           const kbH = kbHeightRef.current;
@@ -284,21 +291,42 @@ export function FocusScrollView({
               ? winH - kbH
               : winH;
           const visibleBottom =
-            Math.min(scrollBottom, kbTop) - extraBottomSpace - 28;
+            Math.min(scrollBottom, kbTop) - extraBottomSpace - 24;
           const visibleTop = Math.max(scrollTop + 12, 96);
-          const inputBottom = y + Math.min(h, 140);
+
+          // For tall multiline fields already visible on screen, let native cursor handling keep position
+          if (h > 160) {
+            const overlapsViewport = y < visibleBottom - 24 && y + h > visibleTop + 24;
+            if (overlapsViewport) return;
+            if (y >= visibleBottom - 24) {
+              const delta = Math.min(y + 100 - visibleBottom, Math.max(0, y - visibleTop));
+              if (delta > 4) {
+                scrollRef.current?.scrollTo({
+                  y: Math.max(0, scrollYRef.current + delta),
+                  animated: true,
+                });
+              }
+            }
+            return;
+          }
+
+          const inputBottom = y + h;
           if (inputBottom > visibleBottom) {
-            const delta = inputBottom - visibleBottom;
-            scrollRef.current?.scrollTo({
-              y: Math.max(0, scrollYRef.current + delta),
-              animated: true,
-            });
-          } else if (y < visibleTop) {
+            const delta = Math.min(inputBottom - visibleBottom, Math.max(0, y - visibleTop));
+            if (delta > 4) {
+              scrollRef.current?.scrollTo({
+                y: Math.max(0, scrollYRef.current + delta),
+                animated: true,
+              });
+            }
+          } else if (y + Math.min(h, 60) < visibleTop) {
             const delta = visibleTop - y;
-            scrollRef.current?.scrollTo({
-              y: Math.max(0, scrollYRef.current - delta),
-              animated: true,
-            });
+            if (delta > 4) {
+              scrollRef.current?.scrollTo({
+                y: Math.max(0, scrollYRef.current - delta),
+                animated: true,
+              });
+            }
           }
         });
       };
@@ -324,8 +352,8 @@ export function FocusScrollView({
     (node) => {
       clearTimers();
       timersRef.current = [
-        setTimeout(() => ensureVisible(node), 80),
-        setTimeout(() => ensureVisible(node), 220),
+        setTimeout(() => ensureVisible(node), 120),
+        setTimeout(() => ensureVisible(node), 260),
       ];
     },
     [clearTimers, ensureVisible]
@@ -339,21 +367,43 @@ export function FocusScrollView({
     [scheduleEnsure]
   );
 
+  const clearFocus = useCallback(
+    (node) => {
+      if (node !== undefined && activeInputRef.current !== node) return;
+      activeInputRef.current = null;
+      clearTimers();
+    },
+    [clearTimers]
+  );
+
   useEffect(() => {
     if (keyboardVisible && activeInputRef.current) {
       scheduleEnsure(activeInputRef.current);
     }
   }, [keyboardVisible, keyboardHeight, keyboardTop, extraBottomSpace, scheduleEnsure]);
 
-  const ctx = useMemo(() => ({ registerFocus }), [registerFocus]);
+  const ctx = useMemo(() => ({ registerFocus, clearFocus }), [registerFocus, clearFocus]);
 
   const kbPaddingBottom = keyboardVisible
-    ? Math.max(keyboardHeight + 100, 180) + extraBottomSpace
+    ? Platform.OS === 'ios'
+      ? Math.max(keyboardHeight + 100, 180) + extraBottomSpace
+      : 80 + extraBottomSpace
     : undefined;
 
-  const handleBackgroundPress = useCallback(() => {
-    dismissFocusedInput(activeField);
-  }, [activeField]);
+  const hasActiveInput = useCallback(
+    () =>
+      Boolean(
+        activeField?.getActiveId?.() ||
+          activeInputRef.current ||
+          TextInput.State.currentlyFocusedInput?.()
+      ),
+    [activeField]
+  );
+
+  const syncScrollY = (e) => {
+    const y = e?.nativeEvent?.contentOffset?.y;
+    if (typeof y === 'number') scrollYRef.current = y;
+  };
 
   return (
     <FocusScrollContext.Provider value={ctx}>
@@ -364,9 +414,17 @@ export function FocusScrollView({
         keyboardShouldPersistTaps="handled"
         scrollEventThrottle={64}
         onScroll={(e) => {
-          scrollYRef.current = e.nativeEvent.contentOffset.y;
+          syncScrollY(e);
           notifyFocusScroll();
           rest.onScroll?.(e);
+        }}
+        onScrollEndDrag={(e) => {
+          syncScrollY(e);
+          rest.onScrollEndDrag?.(e);
+        }}
+        onMomentumScrollEnd={(e) => {
+          syncScrollY(e);
+          rest.onMomentumScrollEnd?.(e);
         }}
         onContentSizeChange={(w, h) => {
           notifyFocusScroll();
@@ -378,13 +436,40 @@ export function FocusScrollView({
           kbPaddingBottom ? { paddingBottom: kbPaddingBottom } : null,
         ]}
       >
-        <Pressable
+        <View
           accessible={false}
-          onPress={handleBackgroundPress}
+          focusable={false}
           style={{ flexGrow: 1 }}
+          onStartShouldSetResponder={(e) => {
+            if (!hasActiveInput()) return false;
+            if (activeInputRef.current && e.target === activeInputRef.current) return false;
+            return true;
+          }}
+          onMoveShouldSetResponder={() => false}
+          onResponderTerminationRequest={() => true}
+          onResponderGrant={(e) => {
+            tapStartRef.current = {
+              x: e.nativeEvent.pageX,
+              y: e.nativeEvent.pageY,
+            };
+          }}
+          onResponderRelease={(e) => {
+            const start = tapStartRef.current;
+            tapStartRef.current = null;
+            if (!start) return;
+            const dx = Math.abs((e.nativeEvent.pageX ?? start.x) - start.x);
+            const dy = Math.abs((e.nativeEvent.pageY ?? start.y) - start.y);
+            if (dx < 10 && dy < 10) {
+              clearFocus();
+              dismissFocusedInput(activeField);
+            }
+          }}
+          onResponderTerminate={() => {
+            tapStartRef.current = null;
+          }}
         >
           {children}
-        </Pressable>
+        </View>
       </ScrollView>
     </FocusScrollContext.Provider>
   );
@@ -754,19 +839,32 @@ function ActiveFieldInput({
   onFocus,
   onBlur,
   onSelectionChange,
+  onLayout,
   ...rest
 }) {
   const { colors, styles } = useTheme();
   const inputRef = useRef(null);
+  const didFocusRef = useRef(false);
+  const focusRafRef = useRef(null);
   const focusScroll = useContext(FocusScrollContext);
 
   useEffect(() => {
-    if (!tapToEdit) return undefined;
-    const raf = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [tapToEdit]);
+    return () => {
+      if (focusRafRef.current != null) cancelAnimationFrame(focusRafRef.current);
+      focusScroll?.clearFocus?.(inputRef.current);
+    };
+  }, [focusScroll]);
+
+  const handleLayout = (e) => {
+    onLayout?.(e);
+    if (tapToEdit && !didFocusRef.current && e.nativeEvent.layout.height > 0) {
+      didFocusRef.current = true;
+      focusRafRef.current = requestAnimationFrame(() => {
+        focusRafRef.current = null;
+        inputRef.current?.focus();
+      });
+    }
+  };
 
   const suggestBindings =
     suggest && suggestHook
@@ -787,6 +885,7 @@ function ActiveFieldInput({
   };
 
   const handleBlur = (e) => {
+    focusScroll?.clearFocus?.(inputRef.current);
     if (suggestBindings) {
       suggestBindings.onBlur(e);
     } else {
@@ -798,11 +897,11 @@ function ActiveFieldInput({
   return (
     <TextInput
       ref={inputRef}
-      autoFocus={!!tapToEdit}
       value={suggestBindings ? undefined : value}
       onChangeText={suggestBindings ? suggestBindings.onChangeText : onChangeText}
       onFocus={handleFocus}
       onBlur={handleBlur}
+      onLayout={handleLayout}
       onSelectionChange={
         suggestBindings ? suggestBindings.onSelectionChange : onSelectionChange
       }
@@ -837,6 +936,7 @@ function IdleFieldDisplay({
 
   return (
     <Pressable
+      focusable={false}
       disabled={editable === false}
       onPress={onActivate}
       style={[

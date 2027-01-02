@@ -1,5 +1,5 @@
 import { ImportLogModal } from './importLog';
-import { useState, useEffect, useRef, useMemo, useCallback, memo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, useContext, memo } from 'react';
 import { Text, View, Pressable } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import {
@@ -9,6 +9,7 @@ import {
   PressScale,
   SegmentedTabs,
   ActionSheetMenu,
+  FocusScrollContext,
   FocusScrollView,
   ScreenHeader,
   useTheme,
@@ -128,21 +129,34 @@ function MainMessageInput({
 }) {
   const { colors } = useTheme();
   const activeField = useActiveField();
+  const focusScroll = useContext(FocusScrollContext);
   const isEditing = useIsFieldActive(MAIN_FIELD_ID, true);
   const preview = useReadableSuggestPreview(value, !isEditing);
+  const didFocusRef = useRef(false);
+  const focusRafRef = useRef(null);
 
   useEffect(() => {
-    if (!isEditing) return undefined;
-    const raf = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [isEditing, inputRef]);
+    if (!isEditing) {
+      didFocusRef.current = false;
+      if (focusRafRef.current != null) {
+        cancelAnimationFrame(focusRafRef.current);
+        focusRafRef.current = null;
+      }
+      focusScroll?.clearFocus?.(inputRef.current);
+    }
+    return () => {
+      if (focusRafRef.current != null) {
+        cancelAnimationFrame(focusRafRef.current);
+        focusRafRef.current = null;
+      }
+    };
+  }, [isEditing, focusScroll, inputRef]);
 
   if (!isEditing) {
     const hasValue = Boolean(value);
     return (
       <Pressable
+        focusable={false}
         onPress={() => activeField?.activate(MAIN_FIELD_ID)}
         style={{
           paddingHorizontal: 14,
@@ -167,11 +181,22 @@ function MainMessageInput({
   return (
     <SuggestTextInput
       inputRef={inputRef}
-      autoFocus
       allowTime
       value={value}
       onChangeText={onChangeText}
-      onBlur={() => activeField?.deactivate(MAIN_FIELD_ID)}
+      onLayout={(e) => {
+        if (!didFocusRef.current && e.nativeEvent.layout.height > 0) {
+          didFocusRef.current = true;
+          focusRafRef.current = requestAnimationFrame(() => {
+            focusRafRef.current = null;
+            inputRef.current?.focus();
+          });
+        }
+      }}
+      onBlur={() => {
+        focusScroll?.clearFocus?.(inputRef.current);
+        activeField?.deactivate(MAIN_FIELD_ID);
+      }}
       onSelectionChange={(e) => {
         const sel = e?.nativeEvent?.selection;
         if (sel) selectionRef.current = sel;

@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, useContext } from 'react';
 import { View, Text, TextInput, Pressable, ScrollView, Dimensions, Image } from 'react-native';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -17,6 +17,7 @@ import {
   getCharCountdown,
   BTN_HEIGHT,
   BTN_MEDIUM,
+  FocusScrollContext,
   useActiveField,
   useIsFieldActive,
   useReadableSuggestPreview,
@@ -36,27 +37,40 @@ function ActiveSuggestInput({
   tapToEdit,
   onDeactivate,
   onBlur,
+  onLayout,
   ...extra
 }) {
   const { colors, styles } = useTheme();
   const inputRef = useRef(null);
+  const didFocusRef = useRef(false);
+  const focusRafRef = useRef(null);
+  const focusScroll = useContext(FocusScrollContext);
 
   useEffect(() => {
-    if (!tapToEdit) return undefined;
-    const raf = requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [tapToEdit]);
+    return () => {
+      if (focusRafRef.current != null) cancelAnimationFrame(focusRafRef.current);
+      focusScroll?.clearFocus?.(inputRef.current);
+    };
+  }, [focusScroll]);
 
   return (
     <SuggestTextInput
       inputRef={inputRef}
-      autoFocus={!!tapToEdit}
       allowTime
       value={value}
       onChangeText={onChangeText}
+      onLayout={(e) => {
+        onLayout?.(e);
+        if (tapToEdit && !didFocusRef.current && e.nativeEvent.layout.height > 0) {
+          didFocusRef.current = true;
+          focusRafRef.current = requestAnimationFrame(() => {
+            focusRafRef.current = null;
+            inputRef.current?.focus();
+          });
+        }
+      }}
       onBlur={(e) => {
+        focusScroll?.clearFocus?.(inputRef.current);
         onBlur?.(e);
         if (tapToEdit) onDeactivate?.();
       }}
@@ -79,6 +93,7 @@ function IdleSuggestDisplay({ value, placeholder, style, multiline, editable = t
 
   return (
     <Pressable
+      focusable={false}
       disabled={editable === false}
       onPress={onActivate}
       style={[
